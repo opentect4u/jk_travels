@@ -1,0 +1,67 @@
+name: Deploy frontend to cPanel
+
+# Runs on every push to the `frontend` branch (or manually from the Actions tab).
+# Builds Next.js in CI and uploads ONLY the production build (.next) and public/ to
+# ~/jktravel-application/frontend. The server never builds, and the frontend source is not uploaded.
+on:
+  push:
+    branches: [frontend]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  APP_DIR: /home/jktravel/jktravel-api   # TEST folder; switch to /home/jktravel/jktravel-application for production
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build
+        env:
+          # Baked into the browser bundle at build time. Must stay the same value across deploys,
+          # otherwise previously bookmarked admin links stop working (see lib/utils/idToken.ts).
+          NEXT_PUBLIC_ID_KEY: ${{ secrets.NEXT_PUBLIC_ID_KEY }}
+          # API_BASE_URL is intentionally NOT set: in production app.js routes /api/* to the backend
+          # in the same process, so the /api rewrite must not be baked into the build.
+        run: |
+          npm run build
+          test -f .next/required-server-files.json   # app.js needs this file
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${{ secrets.SSH_PORT }}" "${{ secrets.SSH_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Upload build
+        run: |
+          SSH="ssh -i ~/.ssh/deploy_key -p ${{ secrets.SSH_PORT }}"
+          DEST="${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:${APP_DIR}/frontend"
+          # Production build output only (same exclusions as build-for-cpanel.js)
+          rsync -az --delete -e "$SSH" \
+            --exclude '/cache' --exclude '/dev' --exclude '/trace' \
+            --exclude '/trace-build' --exclude '/diagnostics' --exclude '/types' \
+            .next/ "$DEST/.next/"
+          rsync -az --delete -e "$SSH" --exclude '.DS_Store' public/ "$DEST/public/"
+          # frontend/package.json on the server is a 2-line stub; it is deliberately not uploaded.
+
+      - name: Restart app
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "${{ secrets.SSH_PORT }}" \
+            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" \
+            "mkdir -p ${APP_DIR}/tmp && touch ${APP_DIR}/tmp/restart.txt"
