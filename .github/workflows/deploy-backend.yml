@@ -1,0 +1,55 @@
+name: Deploy backend to cPanel
+
+# Runs on every push to the `backend` branch (or manually from the Actions tab).
+# Uploads ONLY the backend source to ~/jktravel-application/backend and restarts the app.
+# Dependencies are NOT installed here: they live in the root package.json (see the `deploy` branch workflow).
+on:
+  push:
+    branches: [backend]
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  APP_DIR: /home/jktravel/jktravel-api
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Syntax check
+        run: |
+          find . -name '*.js' -not -path './node_modules/*' -not -path './.git/*' -print0 \
+            | xargs -0 -n1 node --check
+
+      - name: Configure SSH
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.SSH_PRIVATE_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p "${{ secrets.SSH_PORT }}" "${{ secrets.SSH_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Upload backend
+        run: |
+          # Server-only paths are excluded so --delete never touches them:
+          #   .env (secrets), uploads (user files), node_modules (installed on server), db (migrations, not tracked in git)
+          rsync -az --delete \
+            -e "ssh -i ~/.ssh/deploy_key -p ${{ secrets.SSH_PORT }}" \
+            --exclude '/.git' --exclude '/.github' --exclude '/.env*' \
+            --exclude '/node_modules' --exclude '/uploads' --exclude '/db' \
+            --exclude '/CLAUDE.md' --exclude '/tests' --exclude '.DS_Store' \
+            ./ "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:${APP_DIR}/backend/"
+
+      - name: Restart app
+        run: |
+          ssh -i ~/.ssh/deploy_key -p "${{ secrets.SSH_PORT }}" \
+            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" \
+            "mkdir -p ${APP_DIR}/tmp && touch ${APP_DIR}/tmp/restart.txt"
