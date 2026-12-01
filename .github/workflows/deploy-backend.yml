@@ -37,6 +37,14 @@ jobs:
           chmod 600 ~/.ssh/deploy_key
           ssh-keyscan -p "${{ secrets.SSH_PORT }}" "${{ secrets.SSH_HOST }}" >> ~/.ssh/known_hosts
 
+      - name: Test SSH login (diagnostic)
+        run: |
+          # Prints only the key fingerprint (safe). Compare it with: ssh-keygen -lf ~/.ssh/jktravel_deploy
+          ssh-keygen -lf ~/.ssh/deploy_key
+          ssh -i ~/.ssh/deploy_key -p "${{ secrets.SSH_PORT }}" \
+            -o IdentitiesOnly=yes -o BatchMode=yes -v \
+            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" "echo SSH_OK" 2>&1 | grep -E "Offering public key|Authentications that can continue|Authenticated|SSH_OK|denied" || true
+
       - name: Upload backend
         run: |
           # Server-only paths are excluded so --delete never touches them:
