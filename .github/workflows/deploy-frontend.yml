@@ -1,8 +1,4 @@
 name: Deploy frontend to cPanel
-
-# Runs on every push to the `frontend` branch (or manually from the Actions tab).
-# Builds Next.js in CI and uploads ONLY the production build (.next) and public/ to
-# ~/jktravel-application/frontend. The server never builds, and the frontend source is not uploaded.
 on:
   push:
     branches: [frontend]
@@ -13,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APP_DIR: /home/jktravel/jktravel-api   # TEST folder; switch to /home/jktravel/jktravel-application for production
+  APP_DIR: /home/jktravel/jktravel-application
 
 jobs:
   deploy:
@@ -32,11 +28,7 @@ jobs:
 
       - name: Build
         env:
-          # Baked into the browser bundle at build time. Must stay the same value across deploys,
-          # otherwise previously bookmarked admin links stop working (see lib/utils/idToken.ts).
           NEXT_PUBLIC_ID_KEY: ${{ secrets.NEXT_PUBLIC_ID_KEY }}
-          # API_BASE_URL is intentionally NOT set: in production app.js routes /api/* to the backend
-          # in the same process, so the /api rewrite must not be baked into the build.
         run: |
           npm run build
           test -f .next/required-server-files.json   # app.js needs this file
