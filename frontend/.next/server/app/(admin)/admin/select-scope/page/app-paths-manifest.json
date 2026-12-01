@@ -1,0 +1,3 @@
+{
+  "/(admin)/admin/select-scope/page": "app/(admin)/admin/select-scope/page.js"
+}

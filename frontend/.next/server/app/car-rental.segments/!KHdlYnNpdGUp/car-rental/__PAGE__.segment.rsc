@@ -1,0 +1,45 @@
+3:"$Sreact.fragment"
+4:"/_next/static/chunks/0wj0noag-9_fs.js"
+5:I[39756,["$4"],"default"]
+6:I[37457,["$4"],"default"]
+b:"/_next/static/chunks/1ft0x310qnurs.js"
+c:"/_next/static/chunks/02fpa3j1jg5uj.js"
+d:"/_next/static/chunks/447qf7t6e885i.js"
+e:I[5500,["$b","$c","$d"],"Image"]
+f:I[22016,["$b","$c","$d"],""]
+10:I[80218,["$b","$c","$d"],"LazyGallery"]
+11:I[98929,["$b","$c","$d"],"EnquiryForm"]
+17:"ViewportBoundary"
+18:I[97367,["$4"],"$17"]
+19:"MetadataBoundary"
+1a:I[97367,["$4"],"$19"]
+1b:"$Sreact.suspense"
+1c:I[27201,["$4"],"IconMark"]
+8:X
+8:C
+9:X
+9:300
+9:300
+9:C
+16:X
+16:C
+a:[["children",{"s":"__PAGE__","h":49314,"d":{"r":["$","$3","c",{"children":[[["$","section",null,{"className":"relative h-56 md:h-72","children":[["$","$Le",null,{"src":"/images/car-rent-detailbg.jpg","alt":"","fill":true,"priority":true,"sizes":"100vw","className":"object-cover"}],["$","div",null,{"className":"absolute inset-0 bg-black/30"}],["$","div",null,{"className":"absolute inset-x-0 bottom-0 bg-white/40","children":["$","div",null,{"className":"mx-auto w-full max-w-7xl px-4 sm:px-6 py-4","children":[["$","h1",null,{"className":"text-2xl font-bold text-white drop-shadow md:text-3xl","children":"RENT A CAR"}],["$","ol",null,{"className":"mt-1 flex gap-2 text-sm text-white","children":[["$","li",null,{"children":["$","$Lf",null,{"href":"/","className":"hover:underline","children":"Home"}]}],["$","li",null,{"aria-hidden":true,"children":"/"}],["$","li",null,{"aria-current":"page","children":"Car Rental"}]]}]]}]}]]}],["$","section",null,{"className":"py-16","children":["$","div",null,{"className":"mx-auto w-full max-w-7xl px-4 sm:px-6","children":[["$","div",null,{"className":"mb-10 text-center","children":[[["$","$Le",null,{"src":"/images/sec-line-1.png","alt":"","width":120,"height":14,"className":"mb-2 h-auto w-auto mx-auto"}],["$","p",null,{"className":"text-sm font-semibold uppercase tracking-widest text-accent","children":"our services"}]],["$","h2",null,{"className":"mt-1 text-3xl font-light uppercase text-ink [&_b]:font-extrabold","children":"RENT A CAR"}],["$","p",null,{"className":"mx-auto mt-3 max-w-2xl text-muted","children":"We bring you convenient car rental services at the best price that you can possibly get in the market or at any of the online bookings."}]]}],["$","$L10",null,{"images":["/images/ser17.jpg","/images/ser18.jpg","/images/ser19.jpg","/images/ser20.jpg","/images/ser21.jpg","/images/ser22.jpg"],"title":"RENT A CAR"}],["$","div",null,{"className":"mx-auto mt-10 max-w-3xl space-y-4 text-center text-muted","children":[["$","p","We not only remove the hassle behind car booking but also ensure that your journey is as convenient as you have always wanted it to be. Contact us for any destination and we will do the rest for you.",{"children":"We not only remove the hassle behind car booking but also ensure that your journey is as convenient as you have always wanted it to be. Contact us for any destination and we will do the rest for you."}],["$","p","Take a car on rent from JK Travel to discover the old world charm of the city by going for a tour drive to its vintage streets. It's worthwhile to know that the Tour Drive still has awe-inspiring fantastic destinations to visit during the holiday trip.",{"children":"Take a car on rent from JK Travel to discover the old world charm of the city by going for a tour drive to its vintage streets. It's worthwhile to know that the Tour Drive still has awe-inspiring fantastic destinations to visit during the holiday trip."}]]}]]}]}],["$","section",null,{"className":"bg-surface py-16","children":["$","div",null,{"className":"mx-auto w-full max-w-7xl px-4 sm:px-6 max-w-3xl","children":[["$","h3",null,{"className":"mb-6 text-center text-2xl font-bold uppercase text-navy","children":"Book Your Car To Rent"}],["$","div",null,{"className":"rounded-lg bg-white p-6 shadow-md","children":["$","$L11",null,{"fields":[{"name":"city","placeholder":"City","type":"text","required":true},{"name":"date","placeholder":"Travel Date","type":"date","required":true},{"name":"carType","placeholder":"Car Type","type":"select","options":["SWIFT DZIRE","TOYOTA ETIOS","TOYOTA INNOVA","TOYOTA INNOVA CRYSTA","HONDA CITY","TOYOTA FORTUNER","TOYOTA CAMRY","AUDI A4","BMW 5","AUDI A6","MERCEDES E-CLASS","JAGUAR XE","AUDI Q7","JAGUAR XF","BMW 7","MERCEDES S CLASS","MERCEDES E CABRIOLET"]},{"name":"name","placeholder":"Name","type":"text","required":true},{"name":"mobile","placeholder":"Mobile Number","type":"tel","required":true},{"name":"email","placeholder":"Email Id","type":"email"},{"name":"message","placeholder":"Message / Requirement","type":"textarea"}],"intent":"enquiry","service":"car-rental"}]}]]}]}],"$L12"],["$L13"],"$L14"]}],"p":"$@15","v":"$16","s":"$9"}}]]
+2:[["children",{"s":"car-rental","h":49218,"d":{"r":["$","$3","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+1:[["children",{"s":"(website)","h":49202,"c":"$Q2"}]]
+1e:X
+1e:C
+21:X
+21:C
+0:{"t":{"t":{"s":"","h":49234,"c":"$Q1"},"h":{"r":["$","$3","h",{"children":[null,["$","$L18",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]}],["$","$L1a",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$1b",null,{"name":"Next.Metadata","children":[["$","title","0",{"children":"Car Rental | JK Travels"}],["$","meta","1",{"name":"description","content":"JK Travels - family-owned travel company in Kolkata offering car rental, air, train, bus and hotel bookings and tour packages across India since 1993."}],["$","link","2",{"rel":"icon","href":"/favicon.ico?favicon.117ezoe8m31dk.ico","sizes":"48x48","type":"image/x-icon"}],["$","link","3",{"rel":"icon","href":"/images/favicon.png"}],["$","$L1c","4",{}]]}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@1d","v":"$1e","s":"$9"}},"a":"$@1f","u":"$@20","b":"HOVCVXIC5fEstXeOvWuQg","r":"$21"}
+22:"LazyTestimonials"
+23:I[80218,["$b","$c","$d"],"$22"]
+24:I[97367,["$4"],"OutletBoundary"]
+12:["$","$L23",null,{"items":[{"id":"nila","name":"Nila Saha","avatar":"/images/testimonial_girl.jpg","quote":"I've been taking my service from Jk Travels for a number of years and have always had a good experience. Customer service is excellent and they are always recommendable."},{"id":"saroj","name":"Saroj Saha","avatar":"/images/testimonial_boy.png","quote":"Prompt, honest and good person to work with. Always reasonable prices with the great service provided by them."},{"id":"tulsi","name":"Tulsi Das","avatar":"/images/testimonial_girl.jpg","quote":"I've been taking my service from Jk Travels for a number of years and have always had a good experience. Customer service is excellent and they are always recommendable."}]}]
+13:["$","script","script-0",{"src":"/_next/static/chunks/447qf7t6e885i.js","async":true}]
+14:["$","$L24",null,{"children":["$","$1b",null,{"name":"Next.MetadataOutlet","children":"$@25"}]}]
+20:false
+25:null
+1f:null
+7:"$undefined"
+1d:"$undefined"
+15:"$undefined"

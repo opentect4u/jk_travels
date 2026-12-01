@@ -1,0 +1,56 @@
+{
+  "status": 200,
+  "headers": {
+    "link": "</_next/static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\"",
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(admin)/layout,_N_T_/(admin)/admin/layout,_N_T_/(admin)/admin/(portal)/layout,_N_T_/(admin)/admin/(portal)/master/layout,_N_T_/(admin)/admin/(portal)/master/vehicles/layout,_N_T_/(admin)/admin/(portal)/master/vehicles/page,_N_T_/admin/master/vehicles"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/_full",
+    "/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/vehicles/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 49216,
+    "slots": {
+      "children": {
+        "hints": 49248,
+        "slots": {
+          "children": {
+            "hints": 49248,
+            "slots": {
+              "children": {
+                "hints": 49248,
+                "slots": {
+                  "children": {
+                    "hints": 49248,
+                    "slots": {
+                      "children": {
+                        "hints": 49248,
+                        "slots": {
+                          "children": {
+                            "hints": 49312,
+                            "slots": null
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/a2f4b1ce7b8df7a6bf446b03adde7cb4f4f774b535b34acbf59e689f0685be20/$/admin/master/vehicles",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(admin)/admin/(portal)/master/vehicles/page"
+    },
+    "isFallback": false
+  }
+}

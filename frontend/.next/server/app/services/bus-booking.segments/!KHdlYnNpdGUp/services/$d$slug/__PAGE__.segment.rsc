@@ -1,0 +1,46 @@
+3:"$Sreact.fragment"
+4:"/_next/static/chunks/0wj0noag-9_fs.js"
+5:I[39756,["$4"],"default"]
+6:I[37457,["$4"],"default"]
+d:"$Sreact.suspense"
+f:I[97367,["$4"],"OutletBoundary"]
+13:"ViewportBoundary"
+14:I[97367,["$4"],"$13"]
+15:"MetadataBoundary"
+16:I[97367,["$4"],"$15"]
+8:X
+8:C
+9:X
+9:300
+9:300
+12:X
+c:[["children",{"s":"__PAGE__","h":49314,"d":{"r":["$","$3","c",{"children":[["$","$d",null,{"children":"$Le"}],[["$","script","script-0",{"src":"/_next/static/chunks/447qf7t6e885i.js","async":true}]],["$","$Lf",null,{"children":["$","$d",null,{"name":"Next.MetadataOutlet","children":"$@10"}]}]]}],"p":"$@11","v":"$12","s":"$9"}}]]
+a:[["children",{"s":{"n":"slug","t":"d","k":null,"s":[]},"h":49250,"d":{"r":["$","$3","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@b","v":"$8","s":"$9"},"c":"$Qc"}]]
+2:[["children",{"s":"services","h":49218,"d":{"r":["$","$3","c",{"children":[null,["$","$L5",null,{"parallelRouterKey":"children","template":["$","$L6",null,{}]}]]}],"p":"$@7","v":"$8","s":"$9"},"c":"$Qa"}]]
+1:[["children",{"s":"(website)","h":49202,"c":"$Q2"}]]
+19:X
+1c:X
+0:{"t":{"t":{"s":"","h":49234,"c":"$Q1"},"h":{"r":["$","$3","h",{"children":[null,["$","$L14",null,{"children":[["$","meta","0",{"charSet":"utf-8"}],["$","meta","1",{"name":"viewport","content":"width=device-width, initial-scale=1"}]]}],["$","$L16",null,{"children":[["$","div",null,{"hidden":true,"children":["$","$d",null,{"name":"Next.Metadata","children":"$L17"}]}],null]}],["$","meta",null,{"name":"next-size-adjust","content":""}]]}],"p":"$@18","v":"$19","s":"$9"}},"a":"$@1a","u":"$@1b","b":"HOVCVXIC5fEstXeOvWuQg","r":"$1c"}
+1d:I[27201,["$4"],"IconMark"]
+1e:"/_next/static/chunks/1ft0x310qnurs.js"
+1f:"/_next/static/chunks/02fpa3j1jg5uj.js"
+20:"/_next/static/chunks/447qf7t6e885i.js"
+21:I[5500,["$1e","$1f","$20"],"Image"]
+22:I[22016,["$1e","$1f","$20"],""]
+23:I[80218,["$1e","$1f","$20"],"LazyGallery"]
+24:I[98929,["$1e","$1f","$20"],"EnquiryForm"]
+25:"LazyTestimonials"
+26:I[80218,["$1e","$1f","$20"],"$25"]
+12:T4,slug19:T4,slug9:C
+19:C
+1c:C
+12:C
+17:[["$","title","0",{"children":"Bus Booking | JK Travels"}],["$","meta","1",{"name":"description","content":"We bring you convenient bus ticket services which are at the best price that you can possibly get in the market or at any of the online bookings."}],["$","link","2",{"rel":"icon","href":"/favicon.ico?favicon.117ezoe8m31dk.ico","sizes":"48x48","type":"image/x-icon"}],["$","link","3",{"rel":"icon","href":"/images/favicon.png"}],["$","$L1d","4",{}]]
+10:null
+e:[["$","section",null,{"className":"relative h-56 md:h-72","children":[["$","$L21",null,{"src":"/images/bus-book-bg.jpg","alt":"","fill":true,"priority":true,"sizes":"100vw","className":"object-cover"}],["$","div",null,{"className":"absolute inset-0 bg-black/30"}],["$","div",null,{"className":"absolute inset-x-0 bottom-0 bg-white/40","children":["$","div",null,{"className":"mx-auto w-full max-w-7xl px-4 sm:px-6 py-4","children":[["$","h1",null,{"className":"text-2xl font-bold text-white drop-shadow md:text-3xl","children":"BUS BOOKING"}],["$","ol",null,{"className":"mt-1 flex gap-2 text-sm text-white","children":[["$","li",null,{"children":["$","$L22",null,{"href":"/","className":"hover:underline","children":"Home"}]}],["$","li",null,{"aria-hidden":true,"children":"/"}],["$","li",null,{"aria-current":"page","children":"Bus Booking"}]]}]]}]}]]}],["$","section",null,{"className":"py-16","children":["$","div",null,{"className":"mx-auto w-full max-w-7xl px-4 sm:px-6","children":[["$","div",null,{"className":"mb-10 text-center","children":[[["$","$L21",null,{"src":"/images/sec-line-1.png","alt":"","width":120,"height":14,"className":"mb-2 h-auto w-auto mx-auto"}],["$","p",null,{"className":"text-sm font-semibold uppercase tracking-widest text-accent","children":"our services"}]],["$","h2",null,{"className":"mt-1 text-3xl font-light uppercase text-ink [&_b]:font-extrabold","children":"BUS BOOKING"}],["$","p",null,{"className":"mx-auto mt-3 max-w-2xl text-muted","children":"We bring you convenient bus ticket services which are at the best price that you can possibly get in the market or at any of the online bookings."}]]}],["$","$L23",null,{"images":["/images/ser11.jpg","/images/ser12.jpg","/images/ser13.jpg"],"title":"BUS BOOKING"}],["$","div",null,{"className":"mx-auto mt-10 max-w-3xl space-y-4 text-center text-muted","children":[["$","p","We not only remove the hassle behind bus ticketing but also ensure that your journey is as convenient as you have always wanted it to be.",{"children":"We not only remove the hassle behind bus ticketing but also ensure that your journey is as convenient as you have always wanted it to be."}],["$","p","There are many advantages of online bus ticket booking. You can choose your preferred seats. Online bus ticket booking keeps you away from the long queues of the offline ticket counters.",{"children":"There are many advantages of online bus ticket booking. You can choose your preferred seats. Online bus ticket booking keeps you away from the long queues of the offline ticket counters."}]]}]]}]}],["$","section",null,{"className":"bg-surface py-16","children":["$","div",null,{"className":"mx-auto w-full max-w-7xl px-4 sm:px-6 max-w-3xl","children":[["$","h3",null,{"className":"mb-6 text-center text-2xl font-bold uppercase text-navy","children":"Fill Up Form To Book.."}],["$","div",null,{"className":"rounded-lg bg-white p-6 shadow-md","children":["$","$L24",null,{"fields":[{"name":"from","placeholder":"Journey From","type":"text","required":true},{"name":"to","placeholder":"Journey To","type":"text","required":true},{"name":"date","placeholder":"Journey Date","type":"date","required":true},{"name":"name","placeholder":"Name","type":"text","required":true},{"name":"mobile","placeholder":"Mobile Number","type":"tel","required":true},{"name":"email","placeholder":"Email Id","type":"email"},{"name":"message","placeholder":"Message / Requirement","type":"textarea"}],"intent":"enquiry","service":"bus-booking"}]}]]}]}],["$","$L26",null,{"items":[{"id":"nila","name":"Nila Saha","avatar":"/images/testimonial_girl.jpg","quote":"I've been taking my service from Jk Travels for a number of years and have always had a good experience. Customer service is excellent and they are always recommendable."},{"id":"saroj","name":"Saroj Saha","avatar":"/images/testimonial_boy.png","quote":"Prompt, honest and good person to work with. Always reasonable prices with the great service provided by them."},{"id":"tulsi","name":"Tulsi Das","avatar":"/images/testimonial_girl.jpg","quote":"I've been taking my service from Jk Travels for a number of years and have always had a good experience. Customer service is excellent and they are always recommendable."}]}]]
+1b:false
+1a:1671
+b:"$undefined"
+7:"$undefined"
+18:"$undefined"
+11:"$undefined"

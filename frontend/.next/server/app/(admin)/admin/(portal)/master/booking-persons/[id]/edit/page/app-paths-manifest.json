@@ -1,0 +1,3 @@
+{
+  "/(admin)/admin/(portal)/master/booking-persons/[id]/edit/page": "app/(admin)/admin/(portal)/master/booking-persons/[id]/edit/page.js"
+}

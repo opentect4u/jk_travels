@@ -1,0 +1,66 @@
+{
+  "status": 200,
+  "headers": {
+    "link": "</_next/static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\"",
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(admin)/layout,_N_T_/(admin)/admin/layout,_N_T_/(admin)/admin/(portal)/layout,_N_T_/(admin)/admin/(portal)/master/layout,_N_T_/(admin)/admin/(portal)/master/divisions/layout,_N_T_/(admin)/admin/(portal)/master/divisions/[id]/layout,_N_T_/(admin)/admin/(portal)/master/divisions/[id]/billing-guests/layout,_N_T_/(admin)/admin/(portal)/master/divisions/[id]/billing-guests/page"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/_full",
+    "/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/$d$id/billing-guests/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 49216,
+    "slots": {
+      "children": {
+        "hints": 49248,
+        "slots": {
+          "children": {
+            "hints": 49248,
+            "slots": {
+              "children": {
+                "hints": 49248,
+                "slots": {
+                  "children": {
+                    "hints": 49248,
+                    "slots": {
+                      "children": {
+                        "hints": 49248,
+                        "slots": {
+                          "children": {
+                            "hints": 49248,
+                            "slots": {
+                              "children": {
+                                "hints": 49248,
+                                "slots": {
+                                  "children": {
+                                    "hints": 49312,
+                                    "slots": null
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/e390c3539e0281b244ff233737c397e62d93653fded6dfa7b9db8071d39f3db8/$/admin/master/divisions/[id]/billing-guests",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(admin)/admin/(portal)/master/divisions/[id]/billing-guests/page"
+    },
+    "isFallback": true
+  }
+}

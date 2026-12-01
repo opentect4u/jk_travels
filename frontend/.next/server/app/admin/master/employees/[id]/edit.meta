@@ -1,0 +1,66 @@
+{
+  "status": 200,
+  "headers": {
+    "link": "</_next/static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\"",
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(admin)/layout,_N_T_/(admin)/admin/layout,_N_T_/(admin)/admin/(portal)/layout,_N_T_/(admin)/admin/(portal)/master/layout,_N_T_/(admin)/admin/(portal)/master/employees/layout,_N_T_/(admin)/admin/(portal)/master/employees/[id]/layout,_N_T_/(admin)/admin/(portal)/master/employees/[id]/edit/layout,_N_T_/(admin)/admin/(portal)/master/employees/[id]/edit/page"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/_full",
+    "/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/employees/$d$id/edit/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 49216,
+    "slots": {
+      "children": {
+        "hints": 49248,
+        "slots": {
+          "children": {
+            "hints": 49248,
+            "slots": {
+              "children": {
+                "hints": 49248,
+                "slots": {
+                  "children": {
+                    "hints": 49248,
+                    "slots": {
+                      "children": {
+                        "hints": 49248,
+                        "slots": {
+                          "children": {
+                            "hints": 49248,
+                            "slots": {
+                              "children": {
+                                "hints": 49248,
+                                "slots": {
+                                  "children": {
+                                    "hints": 49312,
+                                    "slots": null
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/f8cf4ec3699e6e01bf8fada627a26e22d72bdf0699e655d7e4e4f68a56f81826/$/admin/master/employees/[id]/edit",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(admin)/admin/(portal)/master/employees/[id]/edit/page"
+    },
+    "isFallback": true
+  }
+}

@@ -1,0 +1,214 @@
+{
+  "app": {
+    "[project]/app/(admin)/admin/(portal)/[...slug]/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/dashboard/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/[master]/[id]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/[master]/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/[master]/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/booking-persons/[id]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/booking-persons/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/booking-persons/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/companies/[id]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/companies/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/companies/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/customers/[id]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/customers/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/customers/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/division-rates/[id]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/division-rates/[id]/rates/[setId]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/division-rates/[id]/rates/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/division-rates/[id]/rates/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/division-rates/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/division-rates/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/divisions/[id]/addresses/[addressId]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/divisions/[id]/addresses/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/divisions/[id]/addresses/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/divisions/[id]/billing-guests/[personId]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/divisions/[id]/billing-guests/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/divisions/[id]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/divisions/[id]/guests/[personId]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/divisions/[id]/guests/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/divisions/[id]/rate-view/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/divisions/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/divisions/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/drivers/[id]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/drivers/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/drivers/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/employees/[id]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/employees/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/employees/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/supplier-rate-details/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/supplier-rates/[id]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/supplier-rates/[id]/rates/[setId]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/supplier-rates/[id]/rates/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/supplier-rates/[id]/rates/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/supplier-rates/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/supplier-rates/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/suppliers/[id]/drivers/[driverId]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/suppliers/[id]/drivers/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/suppliers/[id]/drivers/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/suppliers/[id]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/suppliers/[id]/vehicles/[vehicleId]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/suppliers/[id]/vehicles/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/suppliers/[id]/vehicles/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/suppliers/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/suppliers/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/vehicles/[id]/edit/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/vehicles/new/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/master/vehicles/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/(portal)/report/vendor-rates/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/login/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(admin)/admin/select-scope/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(website)/about-us/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(website)/car-rental/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(website)/contact/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(website)/fleet/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(website)/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(website)/payment/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(website)/privacy-policy/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(website)/services/[slug]/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ],
+    "[project]/app/(website)/terms-and-conditions/page": [
+      "static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2"
+    ]
+  },
+  "appUsingSizeAdjust": true,
+  "pages": {},
+  "pagesUsingSizeAdjust": false
+}

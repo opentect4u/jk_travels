@@ -1,0 +1,7 @@
+uploads/
+.env*
+CLAUDE.md
+tests
+db
+node_modules
+.DS_Store

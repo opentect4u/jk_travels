@@ -1,0 +1,20 @@
+const router = require("express").Router();
+
+router.get("/health", (req, res) => res.json({ success: true, data: { status: "ok" } }));
+router.use("/auth", require("./auth.routes"));
+router.use("/roles", require("./role.routes"));
+router.use("/branches", require("./branch.routes"));
+router.use("/employees", require("./employee.routes"));
+router.use("/drivers", require("./driver.routes"));
+router.use("/customers", require("./customer.routes"));
+router.use("/divisions", require("./division.routes"));
+router.use("/division-rates", require("./divisionRate.routes"));
+router.use("/booking-persons", require("./bookingPerson.routes"));
+router.use("/suppliers", require("./supplier.routes"));
+router.use("/supplier-rates", require("./supplierRate.routes"));
+router.use("/supplier-rate-view", require("./supplierRateView.routes"));
+router.use("/vehicles", require("./vehicle.routes"));
+router.use("/masters", require("./master.routes"));
+// router.use("/bookings", require("./booking.routes"));   // next modules plug in here
+
+module.exports = router;

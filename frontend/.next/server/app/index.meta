@@ -1,0 +1,37 @@
+{
+  "status": 200,
+  "headers": {
+    "link": "</_next/static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\"",
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(website)/layout,_N_T_/(website)/page,_N_T_/,_N_T_/index,services,hero-slides,features,cars,destinations,testimonials"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/_full",
+    "/!KHdlYnNpdGUp",
+    "/!KHdlYnNpdGUp/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 49216,
+    "slots": {
+      "children": {
+        "hints": 49184,
+        "slots": {
+          "children": {
+            "hints": 49280,
+            "slots": null
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/4d93b534643a108e3c659d11184769181a14b3df734ec1d2bd88fd9f1ad1f9c3/$/index",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(website)/page"
+    },
+    "isFallback": false
+  }
+}

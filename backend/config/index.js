@@ -1,0 +1,395 @@
+/**
+ * GLOBAL CONFIGURATION - the single place for every tunable value in the backend.
+ * Change a number here (or override it with the env var shown beside it) and the
+ * whole backend follows. Nothing else in the code base hard-codes these values.
+ */
+require("dotenv").config();
+
+const num = (value, fallback) => (value !== undefined && value !== "" && !Number.isNaN(Number(value)) ? Number(value) : fallback);
+const bool = (value, fallback) => (value === undefined || value === "" ? fallback : ["1", "true", "yes"].includes(String(value).toLowerCase()));
+
+const SECOND = 1000;
+const MINUTE = 60 * SECOND;
+const HOUR = 60 * MINUTE;
+
+const env = process.env.NODE_ENV || "development";
+const isProd = env === "production";
+
+module.exports = {
+  env,
+  isProd,
+
+  server: {
+    port: num(process.env.PORT, 3001),
+    /** Number of reverse proxies in front of the app (0 = none). Needed for a correct client IP. */
+    trustProxy: num(process.env.TRUST_PROXY, 0),
+    jsonBodyLimit: "10kb",
+    /**
+     * How long an idle keep-alive connection is kept open. Node's default (5 s) is SHORTER than what proxies assume, so the
+     * Next.js /api proxy (and nginx / cPanel proxies) sometimes reuse a connection the server just closed -> "read ECONNRESET".
+     * Keep this longer than any proxy's idle timeout; headersTimeout must be larger still.
+     */
+    keepAliveTimeoutMs: num(process.env.SERVER_KEEP_ALIVE_SEC, 65) * SECOND,
+  },
+
+  db: {
+    host: process.env.PG_HOST,
+    port: num(process.env.PG_PORT, 5432),
+    user: process.env.PG_USER,
+    password: process.env.PG_PASSWORD,
+    database: process.env.PG_DATABASE,
+    ssl: bool(process.env.PG_SSL, false),
+    poolMax: num(process.env.PG_POOL_MAX, 10),
+    schemaAuth: "auth",
+  },
+
+  auth: {
+    /** Roles allowed to unlock a locked account. */
+    unlockRoles: ["SUPERADMIN", "ADMIN"],
+
+    /** Consecutive wrong passwords before the account is locked (admin must unlock). */
+    maxFailedAttempts: num(process.env.AUTH_MAX_FAILED_ATTEMPTS, 5),
+
+    /** "replace" = a new login signs the old device out, "deny" = a second login is refused. */
+    singleSessionPolicy: process.env.AUTH_SINGLE_SESSION_POLICY || "replace",
+
+    session: {
+      idleTimeoutMs: num(process.env.AUTH_IDLE_TIMEOUT_MIN, 20) * MINUTE, // inactivity limit (20-25 min)
+      absoluteTimeoutMs: num(process.env.AUTH_ABSOLUTE_TIMEOUT_HOURS, 8) * HOUR, // hard limit
+      touchIntervalMs: num(process.env.AUTH_TOUCH_INTERVAL_SEC, 60) * SECOND, // last_seen_at written at most this often
+      cleanupIntervalMs: num(process.env.AUTH_CLEANUP_INTERVAL_MIN, 15) * MINUTE,
+      revokedRetentionMs: num(process.env.AUTH_REVOKED_RETENTION_MIN, 60) * MINUTE, // keep revoked rows briefly so the old device learns why
+      idBytes: 32, // 256-bit session id
+      csrfBytes: 32,
+    },
+
+    cookie: {
+      // "__Host-" prefix = browser enforces Secure + Path=/ + no Domain (production only; needs HTTPS)
+      name: isProd ? "__Host-jkt_sid" : "jkt_sid",
+      httpOnly: true,
+      secure: isProd,
+      sameSite: "lax",
+      path: "/",
+    },
+
+    csrf: {
+      headerName: "x-csrf-token",
+      safeMethods: ["GET", "HEAD", "OPTIONS"],
+    },
+
+    captcha: {
+      length: 5,
+      ttlMs: num(process.env.AUTH_CAPTCHA_TTL_MIN, 3) * MINUTE,
+      alphabet: "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", // no look-alikes (0/O, 1/I)
+      width: 160,
+      height: 48,
+    },
+
+    password: {
+      /** Passwords must arrive RSA-encrypted; plain-text login requests are refused. */
+      encryptionRequired: bool(process.env.AUTH_PASSWORD_ENCRYPTION_REQUIRED, true),
+      /** PEM private key (use \n for newlines in .env). Dev: generated at start-up if empty. Production: required. */
+      rsaPrivateKey: (process.env.AUTH_RSA_PRIVATE_KEY || "").replace(/\\n/g, "\n"),
+      rsaModulusBits: 2048,
+      payloadMaxAgeMs: 2 * MINUTE, // an encrypted payload older than this is rejected (anti-replay)
+      maxLength: 100, // keeps the payload inside RSA-OAEP's size limit
+      newPasswordMinLength: 8,
+      scrypt: { N: 16384, r: 8, p: 1, keyLength: 64, saltBytes: 16 },
+    },
+
+    rateLimit: {
+      // per IP, in-memory; protects the login/captcha endpoints from floods
+      windowMs: num(process.env.AUTH_RATE_WINDOW_MIN, 10) * MINUTE,
+      loginMax: num(process.env.AUTH_RATE_LOGIN_MAX, 30),
+      captchaMax: num(process.env.AUTH_RATE_CAPTCHA_MAX, 60),
+    },
+  },
+
+  /** Codes used by the legacy `md_employee_details` table. */
+  legacy: {
+    activeStatus: "1", // md_employee_details.status
+    loginAllowed: "1", // md_employee_details.login_status
+  },
+
+  /** The four application roles (codes in public.md_roles.role_code). Use these constants, never string literals. */
+  roles: {
+    SUPERADMIN: "SUPERADMIN",
+    ADMIN: "ADMIN",
+    EMPLOYEE: "EMPLOYEE",
+    OTHER: "OTHER",
+  },
+
+  /** Server-side pagination for every list/data table (see utils/listQuery.js). The frontend asks for page + pageSize + sort + search. */
+  list: {
+    defaultPageSize: 10,
+    pageSizes: [10, 25, 50, 100], // the only page sizes the API accepts
+    maxSearchLength: 100,
+    maxSearchTerms: 5, // words in the search box, each must match
+  },
+
+  /** Simple masters built from one definition each (backend/masters/*). */
+  masters: {
+    /** Reference data shared by every branch (states, cities, labels...): only a Superadmin edits it. */
+    sharedRoles: ["SUPERADMIN"],
+    /** Data that can belong to one branch or be global (vehicle types, duty types...): an Admin can manage their own branch's records. */
+    branchRoles: ["SUPERADMIN", "ADMIN"],
+    nameMaxLength: 100,
+  },
+
+  /** Vehicle master (public.md_vehicle_details). */
+  vehicle: {
+    /** Roles allowed to open the vehicle master. A vehicle belongs to one branch. */
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    /** A document that ends within this many days is shown as "expiring soon". */
+    expiryWarnDays: 30,
+    maxLength: { owner: 100, chassis: 30, engine: 30, carNo: 15 },
+    /** The six documents that have a validity date: form field, table column, label. (legacy column "polution" is a misspelling and is kept) */
+    documents: [
+      { key: "rc", field: "rcUpto", column: "rc_date", label: "RC" },
+      { key: "roadTax", field: "roadTaxUpto", column: "road_tax", label: "Road tax" },
+      { key: "pollution", field: "pollutionUpto", column: "polution", label: "Pollution" },
+      { key: "cf", field: "cfUpto", column: "cf", label: "CF" },
+      { key: "insurance", field: "insuranceUpto", column: "insurance", label: "Insurance" },
+      { key: "permit", field: "permitUpto", column: "permit", label: "Road permit" },
+    ],
+    /** Uploaded files, one folder per kind under `upload.dir` (folder names are the legacy ones, so legacy files import as they are). Only the photo is required. */
+    upload: {
+      dir: "uploads/vehicles",
+      groups: {
+        image: [".jpg", ".jpeg", ".png", ".webp"],
+        document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"],
+      },
+      kinds: {
+        image: { column: "image", folder: "car_image", label: "Photo", group: "image", maxBytes: 1 * 1024 * 1024 },
+        rc: { column: "rc_copy", folder: "rc", label: "RC copy", group: "document", maxBytes: 2 * 1024 * 1024 },
+        roadTax: { column: "road_tax_attachment", folder: "road_tax", label: "Road tax copy", group: "document", maxBytes: 2 * 1024 * 1024 },
+        pollution: { column: "polution_attachment", folder: "polution", label: "Pollution certificate", group: "document", maxBytes: 2 * 1024 * 1024 },
+        cf: { column: "cf_attachment", folder: "cf", label: "CF certificate", group: "document", maxBytes: 2 * 1024 * 1024 },
+        insurance: { column: "insurance_attachment", folder: "insurance", label: "Insurance copy", group: "document", maxBytes: 2 * 1024 * 1024 },
+        permit: { column: "permit_attachment", folder: "permit", label: "Road permit copy", group: "document", maxBytes: 2 * 1024 * 1024 },
+      },
+    },
+  },
+
+  /** Customer master (public.md_company_customer_details). A customer belongs to one real branch; it may also be a supplier. */
+  customer: {
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    maxLength: { name: 100, email: 100, address: 500, phone: 10 },
+  },
+
+  /** Division master (public.md_company_customer_division_details). A division belongs to a customer and takes that customer's branch. */
+  division: {
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    maxLength: { name: 100, contactPerson: 100, email: 100, phone: 10 },
+  },
+
+  /**
+   * Division addresses (public.md_company_customer_division_address_details): one billing address (GST / PAN) of a division per city.
+   * Rules follow the division's branch (its customer's).
+   */
+  divisionAddress: {
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    maxLength: { address: 500 },
+    /** The GST certificate (optional). One folder under `upload.dir` (legacy folder name kept: assets/customer_details/gst). */
+    upload: {
+      dir: "uploads/division-addresses",
+      groups: { document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
+      kinds: { gstAttach: { column: "gst_attach", folder: "gst", label: "GST certificate", group: "document", maxBytes: 2 * 1024 * 1024 } },
+    },
+  },
+
+  /**
+   * Division guests (public.md_booking_passengers_master_details) and billing guests (public.md_booking_billing_guest_master_details): the people a
+   * division has booked for / billed to before. The old app only listed and edited them (they are created from bookings).
+   */
+  divisionGuest: {
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    maxLength: { name: 100, email: 100, address: 500, phone: 15 },
+    phoneLength: { min: 8, max: 12 },
+  },
+
+  /**
+   * Division car rate agreements (public.md_division_car_rate_agreement) with their rate sets (md_division_car_rate_details: one per city + vehicle type)
+   * and duty charts (md_division_car_rate_chart_details: one row per duty type). An agreement belongs to a division and takes its branch.
+   */
+  divisionRate: {
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    /** Largest amount / distance / hours accepted in a rate field (the columns are 32-bit integers). */
+    maxAmount: 9_999_999,
+    maxPerKm: 99_999.99,
+    /** The signed agreement (optional). One folder under `upload.dir`; only the generated name is stored in the database. */
+    upload: {
+      dir: "uploads/division-rates",
+      groups: { document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
+      kinds: { agreementCopy: { column: "agreement_copy", folder: "agreement", label: "Agreement copy", group: "document", maxBytes: 2 * 1024 * 1024 } },
+    },
+  },
+
+  /** Booking person master (public.md_booking_person_details): the people of a customer division who make bookings. */
+  bookingPerson: {
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    maxLength: { name: 100, email: 100 },
+    phoneDigits: { min: 8, max: 12 }, // landlines with the area code are allowed, as in the old app
+    maxPeoplePerSave: 20,
+  },
+
+  /** Supplier master (public.md_vendor_details): vehicle / driver suppliers, with their bank details. A supplier belongs to one real branch and may also be a customer. */
+  supplier: {
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    maxLength: { name: 100, owner: 100, email: 100, bankText: 100, branchCode: 20, ifsc: 11, address: 300 },
+    accountNoDigits: { min: 9, max: 18 },
+  },
+
+  /** Supplier addresses (public.md_vendor_address_details): billing address, GST / PAN / TDS details of a supplier per city. Rules follow the supplier's branch. */
+  supplierAddress: {
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    maxLength: { address: 500 },
+    maxPercent: 99, // the old form allowed two digits for GST % and TDS %
+    /** The GST certificate (optional). One folder under `upload.dir`; only the generated name is stored in the database. */
+    upload: {
+      dir: "uploads/supplier-addresses",
+      groups: { document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
+      kinds: { gstAttach: { column: "gst_attach", folder: "gst", label: "GST certificate", group: "document", maxBytes: 2 * 1024 * 1024 } },
+    },
+  },
+
+  /** Supplier vehicles (public.md_vendor_car_details): the cars a supplier provides, by vehicle type and registration number. Rules follow the supplier's branch. */
+  supplierVehicle: {
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    /** Registration number length (the old app allowed a bare last-4-digits number as well as the full one). */
+    numberLength: { min: 4, max: 12 },
+    /** A supplier cannot have two vehicles of the same type whose numbers end the same way (the old app's duplicate check). */
+    duplicateSuffix: 4,
+  },
+
+  /** Supplier drivers (public.md_vendor_driver_details): the drivers a supplier provides. Rules follow the supplier's branch. */
+  supplierDriver: {
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    maxLength: { name: 100 },
+  },
+
+  /**
+   * Supplier rate agreements (public.md_vendor_car_rate_agreement) with their rate sets (md_vendor_car_rate_details: one per city + vehicle type)
+   * and duty charts (md_vendor_car_rate_chart_details). The same structure as the division agreements, but held by a supplier: what the supplier charges us.
+   */
+  supplierRate: {
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    maxAmount: 9_999_999,
+    maxPerKm: 99_999.99,
+    upload: {
+      dir: "uploads/supplier-rates",
+      groups: { document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
+      kinds: { agreementCopy: { column: "agreement_copy", folder: "agreement", label: "Agreement copy", group: "document", maxBytes: 2 * 1024 * 1024 } },
+    },
+  },
+
+  /** Driver master (public.md_driver_details). */
+  driver: {
+    /** Roles allowed to open the driver master. A driver belongs to one branch. */
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    /** A licence that ends within this many days is shown as "expiring soon". */
+    licenceWarnDays: 30,
+    maxLength: { name: 100, email: 100, address: 500, phone: 10, dlNo: 30, aadharNo: 12, panNo: 10, voterIdNo: 20, money: 12 },
+    /** Uploaded files, one folder per kind under `upload.dir`. Photo and licence are required when adding a driver. */
+    upload: {
+      dir: "uploads/drivers",
+      groups: {
+        image: [".jpg", ".jpeg", ".png", ".webp"],
+        document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"],
+      },
+      kinds: {
+        image: { column: "image", folder: "image", label: "Photo", group: "image", maxBytes: 1 * 1024 * 1024 },
+        dl: { column: "dl", folder: "dl", label: "Driving licence", group: "document", maxBytes: 2 * 1024 * 1024 },
+        aadhar: { column: "aadhar", folder: "aadhar", label: "Aadhar", group: "document", maxBytes: 2 * 1024 * 1024 },
+        pan: { column: "pan", folder: "pan", label: "PAN card", group: "document", maxBytes: 2 * 1024 * 1024 },
+        voterId: { column: "voter_id", folder: "voter_id", label: "Voter ID card", group: "document", maxBytes: 2 * 1024 * 1024 },
+      },
+    },
+  },
+
+  /** Employee master (public.md_employee_details). */
+  employee: {
+    /** Roles allowed to open the employee master. An Admin can only manage people of a LOWER level than their own. */
+    manageRoles: ["SUPERADMIN", "ADMIN"],
+    /** The only role that may change an employee code after it was generated. */
+    codeEditRoles: ["SUPERADMIN"],
+    /** Employee code: 3 digits, incremental (next = highest + 1). */
+    codeMin: 100,
+    codeMax: 999,
+    maxLength: { name: 100, email: 100, address: 500, phone: 10, aadharNo: 12, panNo: 10, voterIdNo: 20 },
+    /**
+     * Uploaded files, one folder per kind under `upload.dir`. Only the stored file name goes into the database column.
+     * `group` picks the allowed extensions; `maxBytes` is checked per kind.
+     */
+    upload: {
+      dir: "uploads/employees",
+      groups: {
+        image: [".jpg", ".jpeg", ".png", ".webp"],
+        document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"],
+      },
+      kinds: {
+        image: { column: "image", folder: "image", label: "Photo", group: "image", maxBytes: 1 * 1024 * 1024 },
+        signature: { column: "signature", folder: "signature", label: "Signature", group: "image", maxBytes: 1 * 1024 * 1024 },
+        aadhar: { column: "aadhar", folder: "aadhar", label: "Aadhar", group: "document", maxBytes: 2 * 1024 * 1024 },
+        pan: { column: "pan", folder: "pan", label: "PAN card", group: "document", maxBytes: 2 * 1024 * 1024 },
+        voterId: { column: "voter_id", folder: "voter_id", label: "Voter ID card", group: "document", maxBytes: 2 * 1024 * 1024 },
+      },
+    },
+  },
+
+  /** Branch master (public.md_company_details). */
+  branch: {
+    /** Roles allowed to view / add / edit branches. */
+    manageRoles: ["SUPERADMIN"],
+    codeMinLength: 2,
+    codeMaxLength: 3, // legacy form limit
+    maxLength: { name: 100, type: 50, code: 3, mobile: 20, email: 100, address: 500, gstNo: 15, panNo: 10 },
+    /** GST / PAN attachments (stored on disk, only the generated file name is saved in the database). */
+    upload: {
+      dir: "uploads/branches", // relative to the backend folder
+      maxFileBytes: num(process.env.BRANCH_UPLOAD_MAX_MB, 2) * 1024 * 1024,
+      /** Allowed extensions and the content type each is served with. (No svg/doc: they can carry scripts.) */
+      types: { ".pdf": "application/pdf", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".webp": "image/webp" },
+    },
+  },
+
+  /**
+   * Branch scope. After login the user works GLOBALLY or inside ONE branch (a row of public.md_company_details),
+   * and every list / report / master is filtered by that choice until they switch.
+   */
+  scope: {
+    GLOBAL: "GLOBAL",
+    BRANCH: "BRANCH",
+    /** Roles that may work in global mode (and see every branch). */
+    globalRoles: ["SUPERADMIN"],
+    /** Roles that always see the chooser after login, even if only one branch exists. Everyone else with exactly one branch goes straight in. */
+    alwaysChooseRoles: ["SUPERADMIN"],
+    /** company_details_id stored on a master record to mean "global" (visible in every branch). Real branches must never use this id. */
+    globalBranchId: 0,
+  },
+
+  /** Event names written to auth.login_history. */
+  events: {
+    LOGIN_SUCCESS: "LOGIN_SUCCESS",
+    LOGIN_FAILED: "LOGIN_FAILED",
+    LOGIN_BLOCKED: "LOGIN_BLOCKED",
+    CAPTCHA_FAILED: "CAPTCHA_FAILED",
+    ACCOUNT_LOCKED: "ACCOUNT_LOCKED",
+    ACCOUNT_UNLOCKED: "ACCOUNT_UNLOCKED",
+    SESSION_REPLACED: "SESSION_REPLACED",
+    LOGOUT: "LOGOUT",
+    PASSWORD_CHANGED: "PASSWORD_CHANGED",
+    SCOPE_SELECTED: "SCOPE_SELECTED",
+    EMPLOYEE_CREATED: "EMPLOYEE_CREATED",
+    EMPLOYEE_UPDATED: "EMPLOYEE_UPDATED",
+  },
+
+  /** Reasons stored in auth.sessions.revoke_reason. */
+  revokeReasons: {
+    LOGOUT: "LOGOUT",
+    NEW_LOGIN: "NEW_LOGIN",
+    PASSWORD_CHANGED: "PASSWORD_CHANGED",
+    USER_DEACTIVATED: "USER_DEACTIVATED",
+    ACCOUNT_LOCKED: "ACCOUNT_LOCKED",
+  },
+};

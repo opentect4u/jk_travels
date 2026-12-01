@@ -1,0 +1,66 @@
+{
+  "status": 200,
+  "headers": {
+    "link": "</_next/static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\"",
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(admin)/layout,_N_T_/(admin)/admin/layout,_N_T_/(admin)/admin/(portal)/layout,_N_T_/(admin)/admin/(portal)/master/layout,_N_T_/(admin)/admin/(portal)/master/divisions/layout,_N_T_/(admin)/admin/(portal)/master/divisions/[id]/layout,_N_T_/(admin)/admin/(portal)/master/divisions/[id]/rate-view/layout,_N_T_/(admin)/admin/(portal)/master/divisions/[id]/rate-view/page"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/_full",
+    "/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/$d$id/rate-view/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 49216,
+    "slots": {
+      "children": {
+        "hints": 49248,
+        "slots": {
+          "children": {
+            "hints": 49248,
+            "slots": {
+              "children": {
+                "hints": 49248,
+                "slots": {
+                  "children": {
+                    "hints": 49248,
+                    "slots": {
+                      "children": {
+                        "hints": 49248,
+                        "slots": {
+                          "children": {
+                            "hints": 49248,
+                            "slots": {
+                              "children": {
+                                "hints": 49248,
+                                "slots": {
+                                  "children": {
+                                    "hints": 49312,
+                                    "slots": null
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/ee8f7b1751158e4ff8389da3610418468c401c2bf9c88eed5292c9eecbfc91a9/$/admin/master/divisions/[id]/rate-view",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(admin)/admin/(portal)/master/divisions/[id]/rate-view/page"
+    },
+    "isFallback": true
+  }
+}

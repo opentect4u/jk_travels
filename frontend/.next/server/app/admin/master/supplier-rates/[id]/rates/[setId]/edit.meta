@@ -1,0 +1,76 @@
+{
+  "status": 200,
+  "headers": {
+    "link": "</_next/static/media/4f87460e5ea55fa0-s.p.1q3-y3vmyf3p6.woff2>; rel=preload; as=\"font\"; crossorigin=\"\"; type=\"font/woff2\"",
+    "x-nextjs-stale-time": "300",
+    "x-nextjs-prerender": "1",
+    "x-next-cache-tags": "_N_T_/layout,_N_T_/(admin)/layout,_N_T_/(admin)/admin/layout,_N_T_/(admin)/admin/(portal)/layout,_N_T_/(admin)/admin/(portal)/master/layout,_N_T_/(admin)/admin/(portal)/master/supplier-rates/layout,_N_T_/(admin)/admin/(portal)/master/supplier-rates/[id]/layout,_N_T_/(admin)/admin/(portal)/master/supplier-rates/[id]/rates/layout,_N_T_/(admin)/admin/(portal)/master/supplier-rates/[id]/rates/[setId]/layout,_N_T_/(admin)/admin/(portal)/master/supplier-rates/[id]/rates/[setId]/edit/layout,_N_T_/(admin)/admin/(portal)/master/supplier-rates/[id]/rates/[setId]/edit/page"
+  },
+  "segmentPaths": [
+    "/_tree",
+    "/_full",
+    "/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/supplier-rates/$d$id/rates/$d$setId/edit/__PAGE__"
+  ],
+  "prefetchHints": {
+    "hints": 49216,
+    "slots": {
+      "children": {
+        "hints": 49248,
+        "slots": {
+          "children": {
+            "hints": 49248,
+            "slots": {
+              "children": {
+                "hints": 49248,
+                "slots": {
+                  "children": {
+                    "hints": 49248,
+                    "slots": {
+                      "children": {
+                        "hints": 49248,
+                        "slots": {
+                          "children": {
+                            "hints": 49248,
+                            "slots": {
+                              "children": {
+                                "hints": 49248,
+                                "slots": {
+                                  "children": {
+                                    "hints": 49248,
+                                    "slots": {
+                                      "children": {
+                                        "hints": 49248,
+                                        "slots": {
+                                          "children": {
+                                            "hints": 49312,
+                                            "slots": null
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "routeCache": {
+    "key": "/route-cache/APP_PAGE/e6cbe414ff11202eea0147acae9fb37ada7f3b88aa0b697fb88b6f9dd486cb08/$/admin/master/supplier-rates/[id]/rates/[setId]/edit",
+    "owner": {
+      "kind": "APP_PAGE",
+      "sourceRoute": "/(admin)/admin/(portal)/master/supplier-rates/[id]/rates/[setId]/edit/page"
+    },
+    "isFallback": true
+  }
+}

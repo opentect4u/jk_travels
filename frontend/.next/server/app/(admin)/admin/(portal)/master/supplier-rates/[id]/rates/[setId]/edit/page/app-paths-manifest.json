@@ -1,0 +1,3 @@
+{
+  "/(admin)/admin/(portal)/master/supplier-rates/[id]/rates/[setId]/edit/page": "app/(admin)/admin/(portal)/master/supplier-rates/[id]/rates/[setId]/edit/page.js"
+}

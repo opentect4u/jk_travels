@@ -1,0 +1,970 @@
+{
+  "version": 3,
+  "pages404": true,
+  "appType": "app",
+  "caseSensitive": false,
+  "basePath": "",
+  "redirects": [
+    {
+      "source": "/:path+/",
+      "destination": "/:path+",
+      "internal": true,
+      "priority": true,
+      "statusCode": 308,
+      "regex": "^(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))/$"
+    },
+    {
+      "source": "/index.html",
+      "destination": "/",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/index\\.html(?:/)?$"
+    },
+    {
+      "source": "/about-us.html",
+      "destination": "/about-us",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/about-us\\.html(?:/)?$"
+    },
+    {
+      "source": "/car-rental.html",
+      "destination": "/car-rental",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/car-rental\\.html(?:/)?$"
+    },
+    {
+      "source": "/fleet.html",
+      "destination": "/fleet",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/fleet\\.html(?:/)?$"
+    },
+    {
+      "source": "/payment.html",
+      "destination": "/payment",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/payment\\.html(?:/)?$"
+    },
+    {
+      "source": "/contact.html",
+      "destination": "/contact",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/contact\\.html(?:/)?$"
+    },
+    {
+      "source": "/privacy-policy.html",
+      "destination": "/privacy-policy",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/privacy-policy\\.html(?:/)?$"
+    },
+    {
+      "source": "/terms&conditions.html",
+      "destination": "/terms-and-conditions",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/terms&conditions\\.html(?:/)?$"
+    },
+    {
+      "source": "/flight-booking.html",
+      "destination": "/services/flight-booking",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/flight-booking\\.html(?:/)?$"
+    },
+    {
+      "source": "/train-booking.html",
+      "destination": "/services/train-booking",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/train-booking\\.html(?:/)?$"
+    },
+    {
+      "source": "/hotel-booking.html",
+      "destination": "/services/hotel-booking",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/hotel-booking\\.html(?:/)?$"
+    },
+    {
+      "source": "/bus-booking.html",
+      "destination": "/services/bus-booking",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/bus-booking\\.html(?:/)?$"
+    },
+    {
+      "source": "/tour-booking.html",
+      "destination": "/services/tour-booking",
+      "statusCode": 308,
+      "regex": "^(?!/_next)/tour-booking\\.html(?:/)?$"
+    }
+  ],
+  "headers": [],
+  "onMatchHeaders": [],
+  "rewrites": {
+    "beforeFiles": [],
+    "afterFiles": [
+      {
+        "source": "/api/:path*",
+        "destination": "http://192.168.1.7:3012/api/:path*",
+        "regex": "^/api(?:/((?:[^/]+?)(?:/(?:[^/]+?))*))?(?:/)?$"
+      }
+    ],
+    "fallback": []
+  },
+  "dynamicRoutes": [
+    {
+      "page": "/admin/master/booking-persons/[id]/edit",
+      "regex": "^/admin/master/booking\\-persons/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/booking\\-persons/(?<nxtPid>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/booking-persons/[id]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/booking-persons/$d$id/edit$segment",
+          "source": "^/admin/master/booking\\-persons/(?<nxtPid>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/booking\\-persons/\\$d\\$id/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/companies/[id]/edit",
+      "regex": "^/admin/master/companies/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/companies/(?<nxtPid>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/companies/[id]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/companies/$d$id/edit$segment",
+          "source": "^/admin/master/companies/(?<nxtPid>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/companies/\\$d\\$id/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/customers/[id]/edit",
+      "regex": "^/admin/master/customers/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/customers/(?<nxtPid>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/customers/[id]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/customers/$d$id/edit$segment",
+          "source": "^/admin/master/customers/(?<nxtPid>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/customers/\\$d\\$id/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/division-rates/[id]/edit",
+      "regex": "^/admin/master/division\\-rates/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/division\\-rates/(?<nxtPid>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/division-rates/[id]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/division-rates/$d$id/edit$segment",
+          "source": "^/admin/master/division\\-rates/(?<nxtPid>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/division\\-rates/\\$d\\$id/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/division-rates/[id]/rates",
+      "regex": "^/admin/master/division\\-rates/([^/]+?)/rates(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/division\\-rates/(?<nxtPid>[^/]+?)/rates(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/division-rates/[id]/rates.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/division-rates/$d$id/rates$segment",
+          "source": "^/admin/master/division\\-rates/(?<nxtPid>[^/]+?)/rates\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/division\\-rates/\\$d\\$id/rates(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/division-rates/[id]/rates/new",
+      "regex": "^/admin/master/division\\-rates/([^/]+?)/rates/new(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/division\\-rates/(?<nxtPid>[^/]+?)/rates/new(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/division-rates/[id]/rates/new.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/division-rates/$d$id/rates/new$segment",
+          "source": "^/admin/master/division\\-rates/(?<nxtPid>[^/]+?)/rates/new\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/division\\-rates/\\$d\\$id/rates/new(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/division-rates/[id]/rates/[setId]/edit",
+      "regex": "^/admin/master/division\\-rates/([^/]+?)/rates/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid",
+        "nxtPsetId": "nxtPsetId"
+      },
+      "namedRegex": "^/admin/master/division\\-rates/(?<nxtPid>[^/]+?)/rates/(?<nxtPsetId>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/division-rates/[id]/rates/[setId]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/division-rates/$d$id/rates/$d$setId/edit$segment",
+          "source": "^/admin/master/division\\-rates/(?<nxtPid>[^/]+?)/rates/(?<nxtPsetId>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/division\\-rates/\\$d\\$id/rates/\\$d\\$setId/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid",
+            "nxtPsetId": "nxtPsetId"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/divisions/[id]/addresses",
+      "regex": "^/admin/master/divisions/([^/]+?)/addresses(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/addresses(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/divisions/[id]/addresses.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/$d$id/addresses$segment",
+          "source": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/addresses\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/\\$d\\$id/addresses(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/divisions/[id]/addresses/new",
+      "regex": "^/admin/master/divisions/([^/]+?)/addresses/new(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/addresses/new(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/divisions/[id]/addresses/new.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/$d$id/addresses/new$segment",
+          "source": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/addresses/new\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/\\$d\\$id/addresses/new(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/divisions/[id]/addresses/[addressId]/edit",
+      "regex": "^/admin/master/divisions/([^/]+?)/addresses/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid",
+        "nxtPaddressId": "nxtPaddressId"
+      },
+      "namedRegex": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/addresses/(?<nxtPaddressId>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/divisions/[id]/addresses/[addressId]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/$d$id/addresses/$d$addressId/edit$segment",
+          "source": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/addresses/(?<nxtPaddressId>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/\\$d\\$id/addresses/\\$d\\$addressId/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid",
+            "nxtPaddressId": "nxtPaddressId"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/divisions/[id]/billing-guests",
+      "regex": "^/admin/master/divisions/([^/]+?)/billing\\-guests(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/billing\\-guests(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/divisions/[id]/billing-guests.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/$d$id/billing-guests$segment",
+          "source": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/billing\\-guests\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/\\$d\\$id/billing\\-guests(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/divisions/[id]/billing-guests/[personId]/edit",
+      "regex": "^/admin/master/divisions/([^/]+?)/billing\\-guests/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid",
+        "nxtPpersonId": "nxtPpersonId"
+      },
+      "namedRegex": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/billing\\-guests/(?<nxtPpersonId>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/divisions/[id]/billing-guests/[personId]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/$d$id/billing-guests/$d$personId/edit$segment",
+          "source": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/billing\\-guests/(?<nxtPpersonId>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/\\$d\\$id/billing\\-guests/\\$d\\$personId/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid",
+            "nxtPpersonId": "nxtPpersonId"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/divisions/[id]/edit",
+      "regex": "^/admin/master/divisions/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/divisions/[id]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/$d$id/edit$segment",
+          "source": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/\\$d\\$id/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/divisions/[id]/guests",
+      "regex": "^/admin/master/divisions/([^/]+?)/guests(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/guests(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/divisions/[id]/guests.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/$d$id/guests$segment",
+          "source": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/guests\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/\\$d\\$id/guests(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/divisions/[id]/guests/[personId]/edit",
+      "regex": "^/admin/master/divisions/([^/]+?)/guests/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid",
+        "nxtPpersonId": "nxtPpersonId"
+      },
+      "namedRegex": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/guests/(?<nxtPpersonId>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/divisions/[id]/guests/[personId]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/$d$id/guests/$d$personId/edit$segment",
+          "source": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/guests/(?<nxtPpersonId>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/\\$d\\$id/guests/\\$d\\$personId/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid",
+            "nxtPpersonId": "nxtPpersonId"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/divisions/[id]/rate-view",
+      "regex": "^/admin/master/divisions/([^/]+?)/rate\\-view(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/rate\\-view(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/divisions/[id]/rate-view.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/$d$id/rate-view$segment",
+          "source": "^/admin/master/divisions/(?<nxtPid>[^/]+?)/rate\\-view\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/divisions/\\$d\\$id/rate\\-view(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/drivers/[id]/edit",
+      "regex": "^/admin/master/drivers/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/drivers/(?<nxtPid>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/drivers/[id]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/drivers/$d$id/edit$segment",
+          "source": "^/admin/master/drivers/(?<nxtPid>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/drivers/\\$d\\$id/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/employees/[id]/edit",
+      "regex": "^/admin/master/employees/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/employees/(?<nxtPid>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/employees/[id]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/employees/$d$id/edit$segment",
+          "source": "^/admin/master/employees/(?<nxtPid>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/employees/\\$d\\$id/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/supplier-rates/[id]/edit",
+      "regex": "^/admin/master/supplier\\-rates/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/supplier\\-rates/(?<nxtPid>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/supplier-rates/[id]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/supplier-rates/$d$id/edit$segment",
+          "source": "^/admin/master/supplier\\-rates/(?<nxtPid>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/supplier\\-rates/\\$d\\$id/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/supplier-rates/[id]/rates",
+      "regex": "^/admin/master/supplier\\-rates/([^/]+?)/rates(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/supplier\\-rates/(?<nxtPid>[^/]+?)/rates(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/supplier-rates/[id]/rates.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/supplier-rates/$d$id/rates$segment",
+          "source": "^/admin/master/supplier\\-rates/(?<nxtPid>[^/]+?)/rates\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/supplier\\-rates/\\$d\\$id/rates(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/supplier-rates/[id]/rates/new",
+      "regex": "^/admin/master/supplier\\-rates/([^/]+?)/rates/new(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/supplier\\-rates/(?<nxtPid>[^/]+?)/rates/new(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/supplier-rates/[id]/rates/new.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/supplier-rates/$d$id/rates/new$segment",
+          "source": "^/admin/master/supplier\\-rates/(?<nxtPid>[^/]+?)/rates/new\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/supplier\\-rates/\\$d\\$id/rates/new(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/supplier-rates/[id]/rates/[setId]/edit",
+      "regex": "^/admin/master/supplier\\-rates/([^/]+?)/rates/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid",
+        "nxtPsetId": "nxtPsetId"
+      },
+      "namedRegex": "^/admin/master/supplier\\-rates/(?<nxtPid>[^/]+?)/rates/(?<nxtPsetId>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/supplier-rates/[id]/rates/[setId]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/supplier-rates/$d$id/rates/$d$setId/edit$segment",
+          "source": "^/admin/master/supplier\\-rates/(?<nxtPid>[^/]+?)/rates/(?<nxtPsetId>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/supplier\\-rates/\\$d\\$id/rates/\\$d\\$setId/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid",
+            "nxtPsetId": "nxtPsetId"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/suppliers/[id]/drivers",
+      "regex": "^/admin/master/suppliers/([^/]+?)/drivers(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/drivers(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/suppliers/[id]/drivers.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/$d$id/drivers$segment",
+          "source": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/drivers\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/\\$d\\$id/drivers(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/suppliers/[id]/drivers/new",
+      "regex": "^/admin/master/suppliers/([^/]+?)/drivers/new(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/drivers/new(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/suppliers/[id]/drivers/new.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/$d$id/drivers/new$segment",
+          "source": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/drivers/new\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/\\$d\\$id/drivers/new(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/suppliers/[id]/drivers/[driverId]/edit",
+      "regex": "^/admin/master/suppliers/([^/]+?)/drivers/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid",
+        "nxtPdriverId": "nxtPdriverId"
+      },
+      "namedRegex": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/drivers/(?<nxtPdriverId>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/suppliers/[id]/drivers/[driverId]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/$d$id/drivers/$d$driverId/edit$segment",
+          "source": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/drivers/(?<nxtPdriverId>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/\\$d\\$id/drivers/\\$d\\$driverId/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid",
+            "nxtPdriverId": "nxtPdriverId"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/suppliers/[id]/edit",
+      "regex": "^/admin/master/suppliers/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/suppliers/[id]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/$d$id/edit$segment",
+          "source": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/\\$d\\$id/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/suppliers/[id]/vehicles",
+      "regex": "^/admin/master/suppliers/([^/]+?)/vehicles(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/vehicles(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/suppliers/[id]/vehicles.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/$d$id/vehicles$segment",
+          "source": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/vehicles\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/\\$d\\$id/vehicles(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/suppliers/[id]/vehicles/new",
+      "regex": "^/admin/master/suppliers/([^/]+?)/vehicles/new(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/vehicles/new(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/suppliers/[id]/vehicles/new.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/$d$id/vehicles/new$segment",
+          "source": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/vehicles/new\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/\\$d\\$id/vehicles/new(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/suppliers/[id]/vehicles/[vehicleId]/edit",
+      "regex": "^/admin/master/suppliers/([^/]+?)/vehicles/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid",
+        "nxtPvehicleId": "nxtPvehicleId"
+      },
+      "namedRegex": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/vehicles/(?<nxtPvehicleId>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/suppliers/[id]/vehicles/[vehicleId]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/$d$id/vehicles/$d$vehicleId/edit$segment",
+          "source": "^/admin/master/suppliers/(?<nxtPid>[^/]+?)/vehicles/(?<nxtPvehicleId>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/suppliers/\\$d\\$id/vehicles/\\$d\\$vehicleId/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid",
+            "nxtPvehicleId": "nxtPvehicleId"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/vehicles/[id]/edit",
+      "regex": "^/admin/master/vehicles/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/vehicles/(?<nxtPid>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/vehicles/[id]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/vehicles/$d$id/edit$segment",
+          "source": "^/admin/master/vehicles/(?<nxtPid>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/vehicles/\\$d\\$id/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/[master]",
+      "regex": "^/admin/master/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPmaster": "nxtPmaster"
+      },
+      "namedRegex": "^/admin/master/(?<nxtPmaster>[^/]+?)(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/[master].segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/$d$master$segment",
+          "source": "^/admin/master/(?<nxtPmaster>[^/]+?)\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/\\$d\\$master(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPmaster": "nxtPmaster"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/[master]/new",
+      "regex": "^/admin/master/([^/]+?)/new(?:/)?$",
+      "routeKeys": {
+        "nxtPmaster": "nxtPmaster"
+      },
+      "namedRegex": "^/admin/master/(?<nxtPmaster>[^/]+?)/new(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/[master]/new.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/$d$master/new$segment",
+          "source": "^/admin/master/(?<nxtPmaster>[^/]+?)/new\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/\\$d\\$master/new(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPmaster": "nxtPmaster"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/master/[master]/[id]/edit",
+      "regex": "^/admin/master/([^/]+?)/([^/]+?)/edit(?:/)?$",
+      "routeKeys": {
+        "nxtPmaster": "nxtPmaster",
+        "nxtPid": "nxtPid"
+      },
+      "namedRegex": "^/admin/master/(?<nxtPmaster>[^/]+?)/(?<nxtPid>[^/]+?)/edit(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/master/[master]/[id]/edit.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/$d$master/$d$id/edit$segment",
+          "source": "^/admin/master/(?<nxtPmaster>[^/]+?)/(?<nxtPid>[^/]+?)/edit\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/master/\\$d\\$master/\\$d\\$id/edit(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPmaster": "nxtPmaster",
+            "nxtPid": "nxtPid"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/admin/[...slug]",
+      "regex": "^/admin/(.+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/admin/(?<nxtPslug>.+?)(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/admin/[...slug].segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/$c$slug$segment",
+          "source": "^/admin/(?<nxtPslug>.+?)\\.segments/!KGFkbWluKQ/admin/!KHBvcnRhbCk/\\$c\\$slug(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPslug": "nxtPslug"
+          }
+        }
+      ]
+    },
+    {
+      "page": "/services/[slug]",
+      "regex": "^/services/([^/]+?)(?:/)?$",
+      "routeKeys": {
+        "nxtPslug": "nxtPslug"
+      },
+      "namedRegex": "^/services/(?<nxtPslug>[^/]+?)(?:/)?$",
+      "prefetchSegmentDataRoutes": [
+        {
+          "destination": "/services/[slug].segments/!KHdlYnNpdGUp/services/$d$slug$segment",
+          "source": "^/services/(?<nxtPslug>[^/]+?)\\.segments/!KHdlYnNpdGUp/services/\\$d\\$slug(?<segment>/__PAGE__\\.segment\\.rsc|\\.segment\\.rsc)(?:/)?$",
+          "routeKeys": {
+            "nxtPslug": "nxtPslug"
+          }
+        }
+      ]
+    }
+  ],
+  "staticRoutes": [
+    {
+      "page": "/",
+      "regex": "^/(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/(?:/)?$"
+    },
+    {
+      "page": "/_global-error",
+      "regex": "^/_global\\-error(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/_global\\-error(?:/)?$"
+    },
+    {
+      "page": "/_not-found",
+      "regex": "^/_not\\-found(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/_not\\-found(?:/)?$"
+    },
+    {
+      "page": "/about-us",
+      "regex": "^/about\\-us(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/about\\-us(?:/)?$"
+    },
+    {
+      "page": "/admin",
+      "regex": "^/admin(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin(?:/)?$"
+    },
+    {
+      "page": "/admin/dashboard",
+      "regex": "^/admin/dashboard(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/dashboard(?:/)?$"
+    },
+    {
+      "page": "/admin/login",
+      "regex": "^/admin/login(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/login(?:/)?$"
+    },
+    {
+      "page": "/admin/master/booking-persons",
+      "regex": "^/admin/master/booking\\-persons(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/booking\\-persons(?:/)?$"
+    },
+    {
+      "page": "/admin/master/booking-persons/new",
+      "regex": "^/admin/master/booking\\-persons/new(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/booking\\-persons/new(?:/)?$"
+    },
+    {
+      "page": "/admin/master/companies",
+      "regex": "^/admin/master/companies(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/companies(?:/)?$"
+    },
+    {
+      "page": "/admin/master/companies/new",
+      "regex": "^/admin/master/companies/new(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/companies/new(?:/)?$"
+    },
+    {
+      "page": "/admin/master/customers",
+      "regex": "^/admin/master/customers(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/customers(?:/)?$"
+    },
+    {
+      "page": "/admin/master/customers/new",
+      "regex": "^/admin/master/customers/new(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/customers/new(?:/)?$"
+    },
+    {
+      "page": "/admin/master/division-rates",
+      "regex": "^/admin/master/division\\-rates(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/division\\-rates(?:/)?$"
+    },
+    {
+      "page": "/admin/master/division-rates/new",
+      "regex": "^/admin/master/division\\-rates/new(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/division\\-rates/new(?:/)?$"
+    },
+    {
+      "page": "/admin/master/divisions",
+      "regex": "^/admin/master/divisions(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/divisions(?:/)?$"
+    },
+    {
+      "page": "/admin/master/divisions/new",
+      "regex": "^/admin/master/divisions/new(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/divisions/new(?:/)?$"
+    },
+    {
+      "page": "/admin/master/drivers",
+      "regex": "^/admin/master/drivers(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/drivers(?:/)?$"
+    },
+    {
+      "page": "/admin/master/drivers/new",
+      "regex": "^/admin/master/drivers/new(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/drivers/new(?:/)?$"
+    },
+    {
+      "page": "/admin/master/employees",
+      "regex": "^/admin/master/employees(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/employees(?:/)?$"
+    },
+    {
+      "page": "/admin/master/employees/new",
+      "regex": "^/admin/master/employees/new(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/employees/new(?:/)?$"
+    },
+    {
+      "page": "/admin/master/supplier-rate-details",
+      "regex": "^/admin/master/supplier\\-rate\\-details(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/supplier\\-rate\\-details(?:/)?$"
+    },
+    {
+      "page": "/admin/master/supplier-rates",
+      "regex": "^/admin/master/supplier\\-rates(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/supplier\\-rates(?:/)?$"
+    },
+    {
+      "page": "/admin/master/supplier-rates/new",
+      "regex": "^/admin/master/supplier\\-rates/new(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/supplier\\-rates/new(?:/)?$"
+    },
+    {
+      "page": "/admin/master/suppliers",
+      "regex": "^/admin/master/suppliers(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/suppliers(?:/)?$"
+    },
+    {
+      "page": "/admin/master/suppliers/new",
+      "regex": "^/admin/master/suppliers/new(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/suppliers/new(?:/)?$"
+    },
+    {
+      "page": "/admin/master/vehicles",
+      "regex": "^/admin/master/vehicles(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/vehicles(?:/)?$"
+    },
+    {
+      "page": "/admin/master/vehicles/new",
+      "regex": "^/admin/master/vehicles/new(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/master/vehicles/new(?:/)?$"
+    },
+    {
+      "page": "/admin/report/vendor-rates",
+      "regex": "^/admin/report/vendor\\-rates(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/report/vendor\\-rates(?:/)?$"
+    },
+    {
+      "page": "/admin/select-scope",
+      "regex": "^/admin/select\\-scope(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/admin/select\\-scope(?:/)?$"
+    },
+    {
+      "page": "/car-rental",
+      "regex": "^/car\\-rental(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/car\\-rental(?:/)?$"
+    },
+    {
+      "page": "/contact",
+      "regex": "^/contact(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/contact(?:/)?$"
+    },
+    {
+      "page": "/favicon.ico",
+      "regex": "^/favicon\\.ico(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/favicon\\.ico(?:/)?$"
+    },
+    {
+      "page": "/fleet",
+      "regex": "^/fleet(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/fleet(?:/)?$"
+    },
+    {
+      "page": "/payment",
+      "regex": "^/payment(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/payment(?:/)?$"
+    },
+    {
+      "page": "/privacy-policy",
+      "regex": "^/privacy\\-policy(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/privacy\\-policy(?:/)?$"
+    },
+    {
+      "page": "/terms-and-conditions",
+      "regex": "^/terms\\-and\\-conditions(?:/)?$",
+      "routeKeys": {},
+      "namedRegex": "^/terms\\-and\\-conditions(?:/)?$"
+    }
+  ],
+  "dataRoutes": [],
+  "rsc": {
+    "header": "rsc",
+    "varyHeader": "rsc, next-router-state-tree, next-router-prefetch, next-router-segment-prefetch",
+    "prefetchHeader": "next-router-prefetch",
+    "didPostponeHeader": "x-nextjs-postponed",
+    "contentTypeHeader": "text/x-component",
+    "suffix": ".rsc",
+    "prefetchSegmentHeader": "next-router-segment-prefetch",
+    "prefetchSegmentSuffix": ".segment.rsc",
+    "prefetchSegmentDirSuffix": ".segments",
+    "clientParamParsing": true,
+    "dynamicRSCPrerender": true
+  },
+  "rewriteHeaders": {
+    "pathHeader": "x-nextjs-rewritten-path",
+    "queryHeader": "x-nextjs-rewritten-query"
+  },
+  "ppr": {
+    "chain": {
+      "headers": {
+        "next-resume": "1"
+      }
+    }
+  }
+}
