@@ -1,8 +1,4 @@
 name: Deploy backend to cPanel
-
-# Runs on every push to the `backend` branch (or manually from the Actions tab).
-# Uploads ONLY the backend source to ~/jktravel-application/backend and restarts the app.
-# Dependencies are NOT installed here: they live in the root package.json (see the `deploy` branch workflow).
 on:
   push:
     branches: [backend]
@@ -13,7 +9,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  APP_DIR: /home/jktravel/jktravel-api
+  APP_DIR: /home/jktravel/jktravel-application
 
 jobs:
   deploy:
