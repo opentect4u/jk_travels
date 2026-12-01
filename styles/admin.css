@@ -1,0 +1,76 @@
+@import "tailwindcss";
+@import "./theme.css";
+
+body {
+  background: #f3f5f9;
+  color: #1f2937;
+  font-family: var(--font-sans);
+}
+
+/* ---------- Login screen animations (see components/admin/auth) ---------- */
+@keyframes auth-float {
+  0%, 100% { transform: translateY(0) rotate(var(--r, 0deg)); }
+  50% { transform: translateY(-14px) rotate(var(--r, 0deg)); }
+}
+@keyframes auth-drift {
+  from { transform: translateX(-12vw); }
+  to { transform: translateX(110%); }
+}
+@keyframes auth-dash {
+  to { stroke-dashoffset: -60; }
+}
+@keyframes auth-rise {
+  from { opacity: 0; transform: translateY(18px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes auth-shake {
+  0%, 100% { transform: translateX(0); }
+  20%, 60% { transform: translateX(-8px); }
+  40%, 80% { transform: translateX(8px); }
+}
+@keyframes auth-spin {
+  to { transform: rotate(360deg); }
+}
+@keyframes auth-pulse-ring {
+  0% { transform: scale(0.9); opacity: 0.6; }
+  100% { transform: scale(1.8); opacity: 0; }
+}
+
+.auth-float { animation: auth-float 6s ease-in-out infinite; }
+.auth-drift { animation: auth-drift 38s linear infinite; }
+.auth-dash { stroke-dasharray: 6 8; animation: auth-dash 2.4s linear infinite; }
+.auth-rise { opacity: 0; animation: auth-rise 0.7s cubic-bezier(0.22, 1, 0.36, 1) forwards; }
+.auth-shake { animation: auth-shake 0.45s ease-in-out; }
+.auth-spin { animation: auth-spin 0.8s linear infinite; }
+.auth-ring { animation: auth-pulse-ring 2.2s ease-out infinite; }
+
+/* ---------- Top bar dropdowns ---------- */
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-6px); }
+  to { opacity: 1; transform: none; }
+}
+.menu-in { animation: menu-in 0.16s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-in { animation: none; }
+  .auth-float, .auth-drift, .auth-dash, .auth-ring, .auth-shake { animation: none; }
+  .auth-route g { display: none; }
+  .auth-rise { animation-duration: 0.01s; }
+}
+
+/* keep browser autofill readable on the glass inputs */
+.auth-field input:-webkit-autofill {
+  -webkit-text-fill-color: #fff;
+  caret-color: #fff;
+  transition: background-color 99999s ease-in-out 0s;
+}
+
+/* ---------- Printing a dialog (components/admin/ui/Modal.tsx) ---------- */
+@page { size: A4; margin: 12mm; }
+@media print {
+  /* everything except the open dialog disappears, so window.print() prints just the dialog's content */
+  body > *:not([data-print-root]) { display: none !important; }
+  html, body { background: #fff !important; }
+  * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  .print-avoid-break { break-inside: avoid; }
+}

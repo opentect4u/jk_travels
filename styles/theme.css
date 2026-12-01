@@ -1,0 +1,18 @@
+/*
+ * Shared design tokens for BOTH the public website and the admin portal.
+ * Change a colour/font here and it propagates everywhere. Imported by
+ * website.css and admin.css (each of which is the entry for one root layout).
+ */
+@theme inline {
+  --color-brand: #006fff;
+  --color-brand-dark: #0a58c9;
+  --color-accent: #62ac1e;
+  --color-accent-dark: #4f8d17;
+  --color-navy: #093479;
+  --color-ink: #4e4e4d;
+  --color-muted: #777777;
+  --color-surface: #f5f5f5;
+  --color-line: #e5e7eb;
+
+  --font-sans: var(--font-raleway), ui-sans-serif, system-ui, sans-serif;
+}
