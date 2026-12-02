@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { Suspense, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { ArrowLeft, CalendarRange, IndianRupee, Layers, MapPin, Pencil, Plus, Search, SearchX, Truck } from "lucide-react";
@@ -84,7 +85,7 @@ export function RateSetsPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Link href={RATES_HREF} className={btnOutline}><ArrowLeft className="size-4" /> Agreements</Link>
-            <Link href={`${RATES_HREF}/${token}/rates/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add rates</Link>
+            <Can page="division-rates" op="add"><Link href={`${RATES_HREF}/${token}/rates/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add rates</Link></Can>
           </div>
         }
       />
@@ -103,7 +104,7 @@ export function RateSetsPage() {
             <span className="grid size-14 place-items-center rounded-full bg-slate-100 text-slate-400"><IndianRupee className="size-7" /></span>
             <h2 className="font-bold text-slate-900">No rates yet</h2>
             <p className="max-w-sm text-sm text-slate-500">Add the rates for each city and vehicle type this agreement covers.</p>
-            <Link href={`${RATES_HREF}/${token}/rates/new`} prefetch={false} className={cn(btnPrimary, "mt-2")}><Plus className="size-4" /> Add rates</Link>
+            <Can page="division-rates" op="add"><Link href={`${RATES_HREF}/${token}/rates/new`} prefetch={false} className={cn(btnPrimary, "mt-2")}><Plus className="size-4" /> Add rates</Link></Can>
           </div>
         ) : shown.length === 0 ? (
           <p className="px-6 py-12 text-center text-sm text-slate-500">No rate sets match your search.</p>
@@ -121,7 +122,7 @@ export function RateSetsPage() {
                     <td className="hidden px-4 py-3 md:table-cell text-slate-700">{r.billingPattern ?? "—"}</td>
                     <td className="hidden px-4 py-3 sm:table-cell font-bold tabular-nums text-slate-900">{r.duties}</td>
                     <td className="hidden px-4 py-3 lg:table-cell tabular-nums text-slate-700">{r.minRate === null ? "—" : formatMoney(r.minRate)}</td>
-                    <td className="px-4 py-3 text-right"><Link href={`${RATES_HREF}/${token}/rates/${r.ref}/edit`} prefetch={false} className={btnSmall} aria-label={`Edit rates of ${r.city} ${r.vehicleType}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></td>
+                    <td className="px-4 py-3 text-right"><Can page="division-rates" op="edit"><Link href={`${RATES_HREF}/${token}/rates/${r.ref}/edit`} prefetch={false} className={btnSmall} aria-label={`Edit rates of ${r.city} ${r.vehicleType}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can></td>
                   </tr>
                 ))}
               </tbody>

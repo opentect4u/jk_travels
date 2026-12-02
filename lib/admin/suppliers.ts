@@ -70,6 +70,7 @@ export interface SupplierFormOptions {
   cities: { id: number; stateId: number; name: string }[];
   maxPercent: number;
   file: { label: string; maxBytes: number; extensions: string[] };
+  panFile: { label: string; maxBytes: number; extensions: string[] };
 }
 
 export const supplierKeys = {

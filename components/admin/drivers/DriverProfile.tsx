@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
-import { Banknote, CalendarDays, Clock, FileCheck2, FileX2, IdCard, Mail, MapPin, Phone, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
+import { Banknote, CalendarDays, Clock, FileCheck2, FileX2, IdCard, Mail, MapPin, Phone, ScrollText, ShieldCheck, TriangleAlert, UserRound } from "lucide-react";
 import { BrandLogo } from "@/components/admin/ui/BrandLogo";
 import { Block, Row } from "@/components/admin/ui/ProfileParts";
 import { fetchDriverFile, openDriverFile, type DriverDetail, type DriverFileKind } from "@/lib/admin/drivers";
@@ -85,12 +85,19 @@ export function DriverProfile({ driver }: { driver: DriverDetail }) {
           <Row icon={<Clock className="size-4" />} label="Duty time">{driver.startTime && driver.endTime ? `${normalizeTime(driver.startTime)} – ${normalizeTime(driver.endTime)}` : ""}</Row>
         </Block>
 
+        <Block title="Driver authorised letter" icon={<ScrollText className="size-4" />}>
+          <Row label="Authorised no."><span className="font-mono tracking-wide">{driver.authLetterNo}</span></Row>
+          <Row label="Valid up to">{driver.authLetterValidUpto ? <span className="flex flex-wrap items-center gap-2">{formatDate(driver.authLetterValidUpto)}{driver.authLetterStatus && <LicencePill status={driver.authLetterStatus} />}</span> : ""}</Row>
+          <Doc driver={driver} kind="authLetter" has={driver.hasAuthLetter} label="Authorised letter" />
+        </Block>
+
         <Block title="Pay & allowances" icon={<Banknote className="size-4" />}>
           <Row label="Salary / month">{formatMoney(driver.salary)}</Row>
           <Row label="Overtime / hour">{formatMoney(driver.overtime)}</Row>
           <Row label="Night allowance">{formatMoney(driver.nightAllowance)}</Row>
           <Row label="Over night allowance">{formatMoney(driver.overNightAllowance)}</Row>
           <Row label="KM allowance">{driver.kmAllowance}</Row>
+          <Row label="Car washing charge">{formatMoney(driver.carWashingCharge)}</Row>
         </Block>
 
         <Block title="Addresses" icon={<MapPin className="size-4" />} className="md:col-span-2 print:col-span-2">

@@ -2,7 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { BadgeCheck, Banknote, CalendarClock, CircleAlert, FileCheck2, Loader2, MapPin, Phone, Save, SlidersHorizontal, TriangleAlert, UserRound } from "lucide-react";
+import { BadgeCheck, Banknote, CalendarClock, CircleAlert, FileCheck2, Loader2, MapPin, Phone, Save, ScrollText, SlidersHorizontal, TriangleAlert, UserRound } from "lucide-react";
 import { FormField, FormSection, PreviewFileField, SearchableSelect, SegmentedField, ToggleField, inputClass } from "@/components/admin/form/controls";
 import { ApiError } from "@/lib/api/client";
 import { fetchDriverFile, useDriverFormOptions, useSaveDriver, type DriverDetail, type DriverFileKind } from "@/lib/admin/drivers";
@@ -14,25 +14,25 @@ export const DRIVERS_HREF = "/admin/master/drivers";
 interface Values {
   name: string; gender: string; dob: string; mobile: string; mobile2: string; email: string; permanentAddress: string; presentAddress: string;
   dlNo: string; dlExpire: string; startTime: string; endTime: string; aadharNo: string; panNo: string; voterIdNo: string;
-  salary: string; overtime: string; nightAllowance: string; overNightAllowance: string; kmAllowance: string; active: boolean; branchId: string;
+  salary: string; overtime: string; nightAllowance: string; overNightAllowance: string; kmAllowance: string; carWashingCharge: string; authLetterNo: string; authLetterValidUpto: string; active: boolean; branchId: string;
 }
 type Errors = Partial<Record<keyof Values | DriverFileKind, string>>;
 
 const BLANK: Values = {
   name: "", gender: "", dob: "", mobile: "", mobile2: "", email: "", permanentAddress: "", presentAddress: "", dlNo: "", dlExpire: "", startTime: "", endTime: "",
-  aadharNo: "", panNo: "", voterIdNo: "", salary: "", overtime: "", nightAllowance: "", overNightAllowance: "", kmAllowance: "", active: true, branchId: "",
+  aadharNo: "", panNo: "", voterIdNo: "", salary: "", overtime: "", nightAllowance: "", overNightAllowance: "", kmAllowance: "", carWashingCharge: "", authLetterNo: "", authLetterValidUpto: "", active: true, branchId: "",
 };
 const fromDriver = (d: DriverDetail): Values => ({
   name: d.name, gender: d.gender, dob: d.dob ?? "", mobile: d.mobile, mobile2: d.mobile2, email: d.email, permanentAddress: d.permanentAddress, presentAddress: d.presentAddress,
   dlNo: d.dlNo, dlExpire: d.dlExpire, startTime: /^\d\d:\d\d$/.test(normalizeTime(d.startTime)) ? normalizeTime(d.startTime) : "", endTime: /^\d\d:\d\d$/.test(normalizeTime(d.endTime)) ? normalizeTime(d.endTime) : "",
   aadharNo: d.aadharNo, panNo: d.panNo, voterIdNo: d.voterIdNo, salary: d.salary, overtime: d.overtime, nightAllowance: d.nightAllowance, overNightAllowance: d.overNightAllowance,
-  kmAllowance: d.kmAllowance, active: d.active, branchId: String(d.branchId),
+  kmAllowance: d.kmAllowance, carWashingCharge: d.carWashingCharge === "0.00" ? "" : d.carWashingCharge, authLetterNo: d.authLetterNo, authLetterValidUpto: d.authLetterValidUpto ?? "", active: d.active, branchId: String(d.branchId),
 });
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const MONEY = /^\d{1,9}(\.\d{1,2})?$/;
-const KINDS: DriverFileKind[] = ["image", "dl", "aadhar", "pan", "voterId"];
-const REMOVE_FLAG: Partial<Record<DriverFileKind, string>> = { aadhar: "removeAadhar", pan: "removePan", voterId: "removeVoterId" };
+const KINDS: DriverFileKind[] = ["image", "dl", "aadhar", "pan", "voterId", "authLetter"];
+const REMOVE_FLAG: Partial<Record<DriverFileKind, string>> = { aadhar: "removeAadhar", pan: "removePan", voterId: "removeVoterId", authLetter: "removeAuthLetter" };
 const today = () => new Date().toISOString().slice(0, 10);
 const money = (v: string) => { const [a, b] = v.replace(/[^\d.]/g, "").split("."); return b === undefined ? a.slice(0, 9) : `${a.slice(0, 9)}.${b.slice(0, 2)}`; };
 
@@ -71,7 +71,7 @@ export function DriverForm({ driver }: { driver?: DriverDetail }) {
   const branchOptions = useMemo(() => (opts?.branches ?? []).map((b) => ({ value: String(b.id), label: `${b.name} (${b.code})` })), [opts]);
 
   const loaders = useMemo(() => {
-    const has: Record<DriverFileKind, boolean> = { image: driver?.hasImage ?? false, dl: driver?.hasDl ?? false, aadhar: driver?.hasAadhar ?? false, pan: driver?.hasPan ?? false, voterId: driver?.hasVoterId ?? false };
+    const has: Record<DriverFileKind, boolean> = { image: driver?.hasImage ?? false, dl: driver?.hasDl ?? false, aadhar: driver?.hasAadhar ?? false, pan: driver?.hasPan ?? false, voterId: driver?.hasVoterId ?? false, authLetter: driver?.hasAuthLetter ?? false };
     return Object.fromEntries(KINDS.map((k) => [k, driver && has[k] ? () => fetchDriverFile(driver.id, k) : null])) as Record<DriverFileKind, (() => Promise<Blob>) | null>;
   }, [driver]);
 
@@ -114,6 +114,13 @@ export function DriverForm({ driver }: { driver?: DriverDetail }) {
       if (values[k] && changed(k, values[k]) && !MONEY.test(values[k])) e[k] = `${label} must be an amount (up to 2 decimals).`;
     }
     if (values.kmAllowance && changed("kmAllowance", values.kmAllowance) && !/^\d{1,9}$/.test(values.kmAllowance)) e.kmAllowance = "KM allowance must be a whole number.";
+    if (values.carWashingCharge && changed("carWashingCharge", values.carWashingCharge) && !MONEY.test(values.carWashingCharge)) e.carWashingCharge = "Car washing charge must be an amount (up to 2 decimals).";
+    // authorised letter: optional as a whole; once any part is given the number and the valid-up-to date are both needed
+    const savedLetter = Boolean(driver?.hasAuthLetter) && !removed.authLetter;
+    if (values.authLetterNo.trim() || values.authLetterValidUpto || files.authLetter || savedLetter) {
+      if (!values.authLetterNo.trim()) e.authLetterNo = "Enter the authorised letter number.";
+      if (!values.authLetterValidUpto) e.authLetterValidUpto = "Enter the date the letter is valid up to.";
+    }
     if (!locked && !values.branchId) e.branchId = "Select the branch this driver belongs to.";
     if (!editing) {
       if (!files.image) e.image = "Upload the driver's photo.";
@@ -140,8 +147,8 @@ export function DriverForm({ driver }: { driver?: DriverDetail }) {
       name: values.name.trim(), gender: values.gender, dob: values.dob, mobile: values.mobile.trim(), mobile2: values.mobile2.trim(), email: values.email.trim(),
       permanentAddress: values.permanentAddress.trim(), presentAddress: presentAddress.trim(), dlNo: values.dlNo.trim().toUpperCase(), dlExpire: values.dlExpire,
       startTime: values.startTime, endTime: values.endTime, aadharNo: values.aadharNo.replace(/\s/g, ""), panNo: values.panNo.trim().toUpperCase(), voterIdNo: values.voterIdNo.trim().toUpperCase(),
-      salary: values.salary, overtime: values.overtime, nightAllowance: values.nightAllowance, overNightAllowance: values.overNightAllowance, kmAllowance: values.kmAllowance,
-      active: values.active ? "1" : "0",
+      salary: values.salary, overtime: values.overtime, nightAllowance: values.nightAllowance, overNightAllowance: values.overNightAllowance, kmAllowance: values.kmAllowance, carWashingCharge: values.carWashingCharge,
+      authLetterNo: values.authLetterNo.trim(), authLetterValidUpto: values.authLetterValidUpto, active: values.active ? "1" : "0",
     };
     for (const [k, v] of Object.entries(text)) body.append(k, v);
     if (!locked) body.append("branchId", values.branchId);
@@ -170,6 +177,9 @@ export function DriverForm({ driver }: { driver?: DriverDetail }) {
   // licence validity hint (a notice, not an error)
   const days = values.dlExpire ? daysUntil(values.dlExpire) : null;
   const licenceNote = days === null ? null : days < 0 ? { tone: "bad", text: `This licence expired on ${formatDate(values.dlExpire)}.` } : days <= (opts?.licenceWarnDays ?? 30) ? { tone: "warn", text: `This licence expires in ${days} day${days === 1 ? "" : "s"} (${formatDate(values.dlExpire)}).` } : null;
+
+  const authDays = values.authLetterValidUpto ? daysUntil(values.authLetterValidUpto) : null;
+  const authNote = authDays === null ? null : authDays < 0 ? { tone: "bad", text: `This authorised letter expired on ${formatDate(values.authLetterValidUpto)}.` } : authDays <= (opts?.licenceWarnDays ?? 30) ? { tone: "warn", text: `This authorised letter expires in ${authDays} day${authDays === 1 ? "" : "s"} (${formatDate(values.authLetterValidUpto)}).` } : null;
 
   return (
     <form ref={formRef} onSubmit={onSubmit} noValidate className="space-y-5 pb-24">
@@ -239,6 +249,21 @@ export function DriverForm({ driver }: { driver?: DriverDetail }) {
             </FormField>
           </FormSection>
 
+          <FormSection icon={<ScrollText className="size-5" />} title="Driver authorised letter" description="Optional. If you fill any part, the number and the valid-up-to date are both needed.">
+            <FormField label="Authorised no." error={errors.authLetterNo}>
+              {(a) => <input {...a} name="authLetterNo" value={values.authLetterNo} onChange={(e) => set({ authLetterNo: e.target.value.toUpperCase() })} maxLength={50} placeholder="e.g. AUTH/2026/0123" className={cn(inputClass(errors.authLetterNo), "font-mono uppercase tracking-wide")} autoComplete="off" />}
+            </FormField>
+            <FormField label="Valid up to" error={errors.authLetterValidUpto}>
+              {(a) => <input {...a} name="authLetterValidUpto" type="date" value={values.authLetterValidUpto} onChange={(e) => set({ authLetterValidUpto: e.target.value })} className={inputClass(errors.authLetterValidUpto)} />}
+            </FormField>
+            {authNote && (
+              <p role="status" className={cn("flex items-start gap-2 rounded-lg px-3 py-2 text-xs font-semibold sm:col-span-2", authNote.tone === "bad" ? "bg-red-50 text-red-700 ring-1 ring-red-200" : "bg-amber-50 text-amber-800 ring-1 ring-amber-200")}>
+                <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /> {authNote.text}
+              </p>
+            )}
+            <div className="sm:col-span-2">{fileField("authLetter", "Authorised letter", "document")}</div>
+          </FormSection>
+
           <FormSection icon={<Banknote className="size-5" />} title="Pay & allowances" description="Used when duties are costed.">
             <FormField label="Salary / month" required error={errors.salary}>
               {(a) => <Affix prefix="₹"><input {...a} name="salary" inputMode="decimal" value={values.salary} onChange={(e) => set({ salary: money(e.target.value) })} placeholder="0.00" className={cn(inputClass(errors.salary), "pl-8")} autoComplete="off" /></Affix>}
@@ -252,8 +277,11 @@ export function DriverForm({ driver }: { driver?: DriverDetail }) {
             <FormField label="Over night allowance" required error={errors.overNightAllowance}>
               {(a) => <Affix prefix="₹"><input {...a} name="overNightAllowance" inputMode="decimal" value={values.overNightAllowance} onChange={(e) => set({ overNightAllowance: money(e.target.value) })} placeholder="0.00" className={cn(inputClass(errors.overNightAllowance), "pl-8")} autoComplete="off" /></Affix>}
             </FormField>
-            <FormField label="KM allowance" required error={errors.kmAllowance} className="sm:col-span-2" hint="Whole number">
+            <FormField label="KM allowance" required error={errors.kmAllowance} hint="Whole number">
               {(a) => <input {...a} name="kmAllowance" inputMode="numeric" value={values.kmAllowance} onChange={(e) => set({ kmAllowance: e.target.value.replace(/\D/g, "").slice(0, 9) })} placeholder="0" className={inputClass(errors.kmAllowance)} autoComplete="off" />}
+            </FormField>
+            <FormField label="Car washing charge" error={errors.carWashingCharge} hint="Optional · 0 if none">
+              {(a) => <Affix prefix="₹"><input {...a} name="carWashingCharge" inputMode="decimal" value={values.carWashingCharge} onChange={(e) => set({ carWashingCharge: money(e.target.value) })} placeholder="0.00" className={cn(inputClass(errors.carWashingCharge), "pl-8")} autoComplete="off" /></Affix>}
             </FormField>
           </FormSection>
 

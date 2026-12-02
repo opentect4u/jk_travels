@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect } from "react";
 import { CircleCheck, Mail, MapPin, Paperclip, Pencil, Phone, Plus, X } from "lucide-react";
@@ -58,7 +59,7 @@ const columns: Column<BranchRow>[] = [
   { key: "panNo", header: "PAN No", sortable: true, hideBelow: "xl", width: "w-[13%]", cell: (b) => <Doc value={b.panNo} attached={b.hasPanAttach} /> },
   {
     key: "actions", header: <><span className="sr-only sm:not-sr-only">Action</span></>, align: "right", width: "w-20 sm:w-28",
-    cell: (b) => <Link href={`${BRANCHES_HREF}/${b.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${b.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link>,
+    cell: (b) => <Can page="companies" op="edit"><Link href={`${BRANCHES_HREF}/${b.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${b.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can>,
   },
 ];
 
@@ -113,7 +114,7 @@ export function BranchList() {
         description={inBranch ? `Showing only ${session?.scope?.branchName ?? "your branch"} because you are working in a single branch.` : "All branches (companies) of JK Travels"}
         actions={
           canAdd ? (
-            <Link href={`${BRANCHES_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add branch</Link>
+            <Can page="companies" op="add"><Link href={`${BRANCHES_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add branch</Link></Can>
           ) : (
             <button type="button" disabled title="Switch to Global mode (avatar menu) to add a branch" className={cn(btnPrimary, "cursor-not-allowed")}><Plus className="size-4" /> Add branch</button>
           )

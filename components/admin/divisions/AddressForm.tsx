@@ -10,7 +10,7 @@ import { cn } from "@/lib/utils/cn";
 import { DIVISIONS_HREF } from "./DivisionForm";
 
 interface Values { stateId: string; cityId: string; billingAddress: string; gstApplicable: string; gstNo: string; panNo: string; active: boolean }
-type Errors = Partial<Record<keyof Values | "gstAttach", string>>;
+type Errors = Partial<Record<keyof Values | "gstAttach" | "panAttach", string>>;
 
 const BLANK: Values = { stateId: "", cityId: "", billingAddress: "", gstApplicable: "1", gstNo: "", panNo: "", active: true };
 const fromAddress = (a: DivisionAddressRow): Values => ({ stateId: String(a.stateId), cityId: String(a.cityId), billingAddress: a.billingAddress, gstApplicable: a.gstApplicable ? "1" : "2", gstNo: a.gstNo, panNo: a.panNo, active: a.active });
@@ -34,6 +34,8 @@ export function DivisionAddressForm({ divisionId, divisionToken, address }: { di
   const [values, setValues] = useState<Values>(address ? fromAddress(address) : BLANK);
   const [file, setFile] = useState<File | null>(null);
   const [removed, setRemoved] = useState(false);
+  const [panFile, setPanFile] = useState<File | null>(null);
+  const [panRemoved, setPanRemoved] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const set = (patch: Partial<Values>) => {
@@ -48,15 +50,19 @@ export function DivisionAddressForm({ divisionId, divisionToken, address }: { di
   const gstOn = values.gstApplicable === "1";
 
   const loadSaved = useMemo(() => (address?.hasGstAttach ? () => fetchDivisionAddressFile(divisionId, address.id) : null), [address, divisionId]);
-  const pickFile = (f: File | null) => {
-    if (f && opts) {
+  const loadSavedPan = useMemo(() => (address?.hasPanAttach ? () => fetchDivisionAddressFile(divisionId, address.id, "pan") : null), [address, divisionId]);
+  const picker = (field: "gstAttach" | "panAttach", rule: "file" | "panFile", setter: (f: File | null) => void) => (f: File | null) => {
+    const r = opts?.[rule];
+    if (f && r) {
       const ext = `.${f.name.split(".").pop()?.toLowerCase()}`;
-      if (!opts.file.extensions.includes(ext)) return setErrors((e) => ({ ...e, gstAttach: `Only ${opts.file.extensions.map((x) => x.slice(1).toUpperCase()).join(", ")} files are allowed.` }));
-      if (f.size > opts.file.maxBytes) return setErrors((e) => ({ ...e, gstAttach: `File is larger than ${Math.round((opts.file.maxBytes / 1048576) * 10) / 10} MB.` }));
+      if (!r.extensions.includes(ext)) return setErrors((e) => ({ ...e, [field]: `Only ${r.extensions.map((x) => x.slice(1).toUpperCase()).join(", ")} files are allowed.` }));
+      if (f.size > r.maxBytes) return setErrors((e) => ({ ...e, [field]: `File is larger than ${Math.round((r.maxBytes / 1048576) * 10) / 10} MB.` }));
     }
-    setErrors((e) => { const n = { ...e }; delete n.gstAttach; return n; });
-    setFile(f);
+    setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
+    setter(f);
   };
+  const pickFile = picker("gstAttach", "file", setFile);
+  const pickPanFile = picker("panAttach", "panFile", setPanFile);
 
   /** Unchanged legacy values are not re-checked (old records may hold values that would not pass today's rules). */
   const changed = (key: "gstNo" | "panNo", value: string) => !address || String(address[key] ?? "").toUpperCase() !== value;
@@ -74,6 +80,7 @@ export function DivisionAddressForm({ divisionId, divisionToken, address }: { di
     const pan = values.panNo.trim().toUpperCase();
     if (pan && changed("panNo", pan) && !PAN.test(pan)) e.panNo = "Enter a valid 10-character PAN (e.g. ABCDE1234F).";
     if (errors.gstAttach) e.gstAttach = errors.gstAttach;
+    if (errors.panAttach) e.panAttach = errors.panAttach;
     return e;
   }
   const focusFirst = (e: Errors) => {
@@ -93,6 +100,7 @@ export function DivisionAddressForm({ divisionId, divisionToken, address }: { di
     if (!editing) { text.stateId = values.stateId; text.cityId = values.cityId; }
     for (const [k, v] of Object.entries(text)) body.append(k, v);
     if (gstOn) { if (file) body.append("gstAttach", file); else if (removed) body.append("removeGstAttach", "1"); }
+    if (panFile) body.append("panAttach", panFile); else if (panRemoved) body.append("removePanAttach", "1");
     try {
       await save.mutateAsync(body);
       router.push(`${backHref}?saved=${editing ? "updated" : "created"}`);
@@ -129,6 +137,13 @@ export function DivisionAddressForm({ divisionId, divisionToken, address }: { di
             <FormField label="PAN no." error={errors.panNo} hint="10 characters, e.g. ABCDE1234F" className="sm:col-span-2">
               {(a) => <input {...a} name="panNo" value={values.panNo} onChange={(e) => set({ panNo: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10) })} placeholder="Optional" className={cn(inputClass(errors.panNo), "font-mono uppercase tracking-wide")} autoComplete="off" />}
             </FormField>
+            <div className="sm:col-span-2">
+              <PreviewFileField
+                label="PAN card" accept={(opts?.panFile.extensions ?? [".pdf", ".jpg", ".jpeg", ".png", ".webp"]).join(",")} shape="document" file={panFile} onFile={pickPanFile}
+                loadExisting={loadSavedPan} cacheKey={`division-address-pan:${address?.id ?? "new"}`} removed={panRemoved} onRemoveExisting={setPanRemoved} error={errors.panAttach}
+                hint={opts ? `Optional · ${opts.panFile.extensions.map((x) => x.slice(1).toUpperCase()).join(", ")} · up to ${Math.round((opts.panFile.maxBytes / 1048576) * 10) / 10} MB` : undefined}
+              />
+            </div>
           </FormSection>
         </div>
 

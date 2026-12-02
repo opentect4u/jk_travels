@@ -20,8 +20,11 @@ export interface MenuLink {
   module?: string;
   permission?: string;
   description?: string;
-  /** Only these roles see the link. Omitted = everyone who sees the group. */
-  roles?: RoleCode[];
+  /**
+   * The page key in the backend's permission catalog (backend/config/permissions.js). The link shows for a user who has "<perm>.view"; the Superadmin sees everything.
+   * A link WITHOUT `perm` is a screen that is not built yet: only the Superadmin sees it.
+   */
+  perm?: string;
 }
 /** A titled block of links inside a dropdown. `label` may be omitted when a group has only one block. */
 export interface MenuSection {
@@ -39,8 +42,6 @@ export interface MenuGroup {
   sections?: MenuSection[];
   /** Wide dropdown laid out in several columns (many sections). */
   wide?: boolean;
-  /** Only these roles see the group. Omitted = everyone. */
-  roles?: RoleCode[];
 }
 
 export const HOME_HREF = "/admin/dashboard";
@@ -109,7 +110,7 @@ export const adminMenu: MenuGroup[] = [
       {
         links: [
           { label: "Expense List", href: "/admin/report/expenses", module: "expenses", permission: "expence_list" },
-          { label: "Suppliers / Vendor Rate Details", href: "/admin/report/vendor-rates", roles: ["SUPERADMIN", "ADMIN"], description: "What a supplier charges, by city and vehicle" },
+          { label: "Suppliers / Vendor Rate Details", href: "/admin/report/vendor-rates", perm: "supplier-rate-view", description: "What a supplier charges, by city and vehicle" },
         ],
       },
     ],
@@ -125,57 +126,57 @@ export const adminMenu: MenuGroup[] = [
         label: "Customer",
         icon: UsersRound,
         links: [
-          { label: "Customer Details", href: "/admin/master/customers", roles: ["SUPERADMIN", "ADMIN"], description: "Companies you bill and their supplier link" },
+          { label: "Customer Details", href: "/admin/master/customers", perm: "customers", description: "Companies you bill and their supplier link" },
         ],
       },
       {
         label: "Location",
         icon: MapPin,
         links: [
-          { label: "State Details", href: "/admin/master/states", roles: ["SUPERADMIN"] },
-          { label: "City Details", href: "/admin/master/cities", roles: ["SUPERADMIN"] },
+          { label: "State Details", href: "/admin/master/states", perm: "states" },
+          { label: "City Details", href: "/admin/master/cities", perm: "cities" },
         ],
       },
       {
         label: "Vehicle",
         icon: CarFront,
         links: [
-          { label: "Vehicle Type Details", href: "/admin/master/vehicle-types", roles: ["SUPERADMIN", "ADMIN"] },
-          { label: "Vehicle Details", href: "/admin/master/vehicles", roles: ["SUPERADMIN", "ADMIN"], description: "Vehicles, drivers and document validity" },
+          { label: "Vehicle Type Details", href: "/admin/master/vehicle-types", perm: "vehicle-types" },
+          { label: "Vehicle Details", href: "/admin/master/vehicles", perm: "vehicles", description: "Vehicles, drivers and document validity" },
         ],
       },
       {
         label: "Accounts",
         icon: Landmark,
         links: [
-          { label: "Bank Account Details", href: "/admin/master/banks", roles: ["SUPERADMIN", "ADMIN"] },
-          { label: "Billing Items", href: "/admin/master/billing-items", roles: ["SUPERADMIN"] },
-          { label: "Expense Heads", href: "/admin/master/expense-heads", roles: ["SUPERADMIN"] },
+          { label: "Bank Account Details", href: "/admin/master/banks", perm: "banks" },
+          { label: "Billing Items", href: "/admin/master/billing-items", perm: "billing-items" },
+          { label: "Expense Heads", href: "/admin/master/expense-heads", perm: "expense-heads" },
         ],
       },
       {
         label: "Suppliers",
         icon: Truck,
         links: [
-          { label: "Suppliers Details", href: "/admin/master/suppliers", roles: ["SUPERADMIN", "ADMIN"], description: "Suppliers, their contacts and bank details" },
+          { label: "Suppliers Details", href: "/admin/master/suppliers", perm: "suppliers", description: "Suppliers, their contacts and bank details" },
         ],
       },
       {
         label: "My Company",
         icon: Building2,
         links: [
-          { label: "Branch Master", href: "/admin/master/companies", roles: ["SUPERADMIN"], description: "Branches (companies) of JK Travels" },
-          { label: "Employee Details", href: "/admin/master/employees", roles: ["SUPERADMIN", "ADMIN"], description: "Staff, roles and branch access" },
-          { label: "Driver Details", href: "/admin/master/drivers", roles: ["SUPERADMIN", "ADMIN"], description: "Drivers, licences and duty hours" },
+          { label: "Branch Master", href: "/admin/master/companies", perm: "companies", description: "Branches (companies) of JK Travels" },
+          { label: "Employee Details", href: "/admin/master/employees", perm: "employees", description: "Staff, roles and branch access" },
+          { label: "Driver Details", href: "/admin/master/drivers", perm: "drivers", description: "Drivers, licences and duty hours" },
         ],
       },
       {
         label: "Others",
         icon: Settings2,
         links: [
-          { label: "Labels", href: "/admin/master/labels", roles: ["SUPERADMIN"] },
-          { label: "Duty Types", href: "/admin/master/duty-types", roles: ["SUPERADMIN", "ADMIN"] },
-          { label: "Service Types", href: "/admin/master/service-types", roles: ["SUPERADMIN"] },
+          { label: "Labels", href: "/admin/master/labels", perm: "labels" },
+          { label: "Duty Types", href: "/admin/master/duty-types", perm: "duty-types" },
+          { label: "Service Types", href: "/admin/master/service-types", perm: "service-types" },
         ],
       },
     ],
@@ -183,10 +184,12 @@ export const adminMenu: MenuGroup[] = [
 
   {
     key: "role",
-    label: "Role",
+    label: "User Management",
     icon: ShieldCheck,
-    roles: ["SUPERADMIN", "ADMIN"], // legacy: only ADMIN saw "Role Management"
-    sections: [{ links: [{ label: "Employee List", href: "/admin/role/employees", module: "permissions" }] }],
+    sections: [{ links: [
+      { label: "User Management", href: "/admin/role/users", perm: "users", description: "Users, lock / unlock accounts and reset passwords" },
+      { label: "Audit Trail", href: "/admin/role/audit-trail", perm: "audit", description: "Everything every user does, and the system log" },
+    ] }],
   },
 ];
 
@@ -209,12 +212,15 @@ const SUB_PAGES: { href: string; menuHref: string; trail: { label: string; href?
 ];
 const subPageOf = (path: string) => SUB_PAGES.find((s) => path === s.href || path.startsWith(`${s.href}/`));
 
-/** Groups, sections and links this role may see (empty sections / groups are dropped). */
-export const menuForRole = (role: RoleCode | undefined): MenuGroup[] => {
-  const allowed = (roles?: RoleCode[]) => !roles || (role !== undefined && roles.includes(role));
+/**
+ * Groups, sections and links this user may see: a link needs "<perm>.view"; the Superadmin ("*") sees everything, including screens that are not built yet
+ * (links without `perm`). Empty sections / groups are dropped. The dashboard is for everybody.
+ */
+export const menuForUser = (permissions: readonly string[] | undefined): MenuGroup[] => {
+  const all = Boolean(permissions?.includes("*"));
+  const allowed = (l: MenuLink) => all || Boolean(l.perm && permissions?.includes(`${l.perm}.view`));
   return adminMenu
-    .filter((g) => allowed(g.roles))
-    .map((g) => (g.sections ? { ...g, sections: g.sections.map((s) => ({ ...s, links: s.links.filter((l) => allowed(l.roles)) })).filter((s) => s.links.length) } : g))
+    .map((g) => (g.sections ? { ...g, sections: g.sections.map((s) => ({ ...s, links: s.links.filter(allowed) })).filter((s) => s.links.length) } : g))
     .filter((g) => g.href || g.sections?.length);
 };
 

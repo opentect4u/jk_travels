@@ -2,11 +2,12 @@
 
 import { useEffect, useMemo } from "react";
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCustomer } from "@/lib/admin/customers";
 import { useDecodedId } from "@/lib/admin/useDecodedId";
 import { btnOutline } from "@/components/admin/ui/buttons";
-import { ArrowLeft, FileSpreadsheet, IndianRupee, Layers, Mail, MapPin, MapPinPlus, MessageCircle, Pencil, Phone, Plus, Receipt, Smartphone, UsersRound } from "lucide-react";
+import { ArrowLeft, FileSpreadsheet, IndianRupee, Layers, Mail, MapPin, MessageCircle, Pencil, Phone, Plus, Receipt, Smartphone, UsersRound } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { SavedBanner } from "@/components/admin/ui/SavedBanner";
 import { btnPrimary, btnSmall } from "@/components/admin/ui/buttons";
@@ -38,13 +39,12 @@ function Notifications({ r }: { r: DivisionRow }) {
   );
 }
 
-/** The sub-screens of a division (address add / list, guests, billing guests, rate view). */
+/** The sub-screens of a division (address list, guests, billing guests, rate view). */
 const manageItems = (r: DivisionRow): ActionItem[] => [
-  { label: "Add address", href: `${DIVISIONS_HREF}/${r.ref}/addresses/new`, icon: <MapPinPlus className="size-4" /> },
-  { label: "Address details", href: `${DIVISIONS_HREF}/${r.ref}/addresses`, icon: <MapPin className="size-4" />, count: r.addresses },
-  { label: "Guest details", href: `${DIVISIONS_HREF}/${r.ref}/guests`, icon: <UsersRound className="size-4" />, count: r.guests },
-  { label: "Billing guest details", href: `${DIVISIONS_HREF}/${r.ref}/billing-guests`, icon: <Receipt className="size-4" />, count: r.billingGuests },
-  { label: "Car rate details (agreement wise)", href: `${DIVISIONS_HREF}/${r.ref}/rate-view`, icon: <FileSpreadsheet className="size-4" />, count: r.agreements },
+  { label: "Address details", href: `${DIVISIONS_HREF}/${r.ref}/addresses`, icon: <MapPin className="size-4" />, count: r.addresses, perm: { page: "divisions" } },
+  { label: "Guest details", href: `${DIVISIONS_HREF}/${r.ref}/guests`, icon: <UsersRound className="size-4" />, count: r.guests, perm: { page: "divisions" } },
+  { label: "Billing guest details", href: `${DIVISIONS_HREF}/${r.ref}/billing-guests`, icon: <Receipt className="size-4" />, count: r.billingGuests, perm: { page: "divisions" } },
+  { label: "Car rate details (agreement wise)", href: `${DIVISIONS_HREF}/${r.ref}/rate-view`, icon: <FileSpreadsheet className="size-4" />, count: r.agreements, perm: { page: "divisions" } },
 ];
 
 const columns: Column<DivisionRow>[] = [
@@ -79,8 +79,8 @@ const columns: Column<DivisionRow>[] = [
     key: "actions", header: <span className="sr-only sm:not-sr-only">Action</span>, align: "right", width: "w-40 sm:w-64",
     cell: (r) => (
       <div className="flex justify-end gap-2">
-        <Link href={`${DIVISIONS_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link>
-        <Link href={`/admin/master/division-rates?division=${r.ref}`} prefetch={false} className={btnSmall} title={`Rates of ${r.name}`} aria-label={`Rates of ${r.name}`}><IndianRupee className="size-3.5" /> <span className="hidden sm:inline">Rate</span></Link>
+        <Can page="divisions" op="edit"><Link href={`${DIVISIONS_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can>
+        <Can page="division-rates"><Link href={`/admin/master/division-rates?division=${r.ref}`} prefetch={false} className={btnSmall} title={`Rates of ${r.name}`} aria-label={`Rates of ${r.name}`}><IndianRupee className="size-3.5" /> <span className="hidden sm:inline">Rate</span></Link></Can>
         <ActionMenu items={manageItems(r)} ariaLabel={`Addresses, guests and rates of ${r.name}`} />
       </div>
     ),
@@ -93,14 +93,16 @@ const lastCustomer = () => { try { return sessionStorage.getItem(LAST_CUSTOMER_K
 /** The list is always for ONE customer: /admin/master/divisions?customer=<encrypted customer id> (opened from Customer Details). */
 export function DivisionList() {
   const router = useRouter();
-  const fromUrl = useSearchParams().get("customer");
+  const search = useSearchParams();
+  const fromUrl = search.get("customer");
+  const saved = search.get("saved");
   // Back / save links point at the plain list: send them to the customer opened last (or to the customers list).
   const token = fromUrl;
   useEffect(() => {
     if (fromUrl) { try { sessionStorage.setItem(LAST_CUSTOMER_KEY, fromUrl); } catch { /* private mode: only the fallback is lost */ } return; }
     const t = lastCustomer();
-    router.replace(t ? `${DIVISIONS_HREF}?customer=${t}` : "/admin/master/customers");
-  }, [fromUrl, router]);
+    router.replace(t ? `${DIVISIONS_HREF}?customer=${t}${saved ? `&saved=${encodeURIComponent(saved)}` : ""}` : "/admin/master/customers"); // keep the "saved" banner
+  }, [fromUrl, saved, router]);
 
   const decoded = useDecodedId("customer", token ?? "");
   const customer = useCustomer(decoded.id);
@@ -122,7 +124,7 @@ export function DivisionList() {
       <PageHeader
         title={customerName ? `Divisions of ${customerName}` : "Divisions"}
         description="The units of this customer, their contact person and who is notified"
-        actions={<div className="flex flex-wrap gap-2"><Link href="/admin/master/customers" className={btnOutline}><ArrowLeft className="size-4" /> Customers</Link><Link href={`${DIVISIONS_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add division</Link></div>}
+        actions={<div className="flex flex-wrap gap-2"><Link href="/admin/master/customers" className={btnOutline}><ArrowLeft className="size-4" /> Customers</Link><Can page="divisions" op="add"><Link href={`${DIVISIONS_HREF}/new?customer=${token}`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add division</Link></Can></div>}
       />
       <SavedBanner messages={{ created: "Division added successfully.", updated: "Division details saved." }} />
       <ServerDataTable<DivisionRow>

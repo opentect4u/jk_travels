@@ -5,10 +5,11 @@
 export interface SessionUser {
   id: number;
   name: string;
-  roleId: number; // 1 Superadmin, 2 Admin, 3 Employee, 4 Other
-  role: "SUPERADMIN" | "ADMIN" | "EMPLOYEE" | "OTHER";
-  roleName: string; // label to display
-  roleLevel: number; // 1 = most powerful
+  /** All four are null while the employee has no role yet: the portal then shows a "no role assigned" dashboard with the menus disabled. */
+  roleId: number | null; // 1 Superadmin, 2 Admin, 3 Employee, 4 Other
+  role: "SUPERADMIN" | "ADMIN" | "EMPLOYEE" | "OTHER" | null;
+  roleName: string | null; // label to display
+  roleLevel: number | null; // 1 = most powerful
 }
 
 /** Where the user is working: everything (Superadmin only) or one branch. null = not chosen yet. */
@@ -31,6 +32,8 @@ export type ScopeInput = { mode: "GLOBAL" } | { mode: "BRANCH"; branchId: number
 
 export interface SessionData {
   user: SessionUser;
+  /** What the user may do: "<page>.<operation>" keys, or ["*"] for the Superadmin (see config/permissions.ts). */
+  permissions: string[];
   scope: Scope | null;
   scopeOptions: ScopeOptions;
   csrfToken: string;

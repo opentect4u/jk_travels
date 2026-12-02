@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { Car, IndianRupee, Link2, Mail, UserRound, MapPin, Pencil, Phone, Plus, Truck } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { SavedBanner } from "@/components/admin/ui/SavedBanner";
@@ -18,8 +19,8 @@ const n = (v: number) => v.toLocaleString("en-IN");
 
 /** The "Manage" menu of a supplier row: its drivers and vehicles. */
 const manageItems = (r: SupplierRow): ActionItem[] => [
-  { label: "Drivers List", href: `${SUPPLIERS_HREF}/${r.ref}/drivers`, icon: <UserRound className="size-4" />, count: r.drivers },
-  { label: "Vehicles", href: `${SUPPLIERS_HREF}/${r.ref}/vehicles`, icon: <Car className="size-4" />, count: r.vehicles },
+  { label: "Drivers List", href: `${SUPPLIERS_HREF}/${r.ref}/drivers`, icon: <UserRound className="size-4" />, count: r.drivers, perm: { page: "supplier-drivers" } },
+  { label: "Vehicles", href: `${SUPPLIERS_HREF}/${r.ref}/vehicles`, icon: <Car className="size-4" />, count: r.vehicles, perm: { page: "supplier-vehicles" } },
 ];
 
 const columns: Column<SupplierRow>[] = [
@@ -66,8 +67,8 @@ const columns: Column<SupplierRow>[] = [
     key: "actions", header: <span className="sr-only sm:not-sr-only">Action</span>, align: "right", width: "w-40 sm:w-64",
     cell: (r) => (
       <div className="flex justify-end gap-1.5">
-        <Link href={`${SUPPLIERS_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link>
-        <Link href={`/admin/master/supplier-rates?supplier=${r.ref}`} prefetch={false} className={btnSmall} title={`Rates of ${r.name}`} aria-label={`Rates of ${r.name}`}><IndianRupee className="size-3.5" /> <span className="hidden sm:inline">Rate</span></Link>
+        <Can page="suppliers" op="edit"><Link href={`${SUPPLIERS_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can>
+        <Can page="supplier-rates"><Link href={`/admin/master/supplier-rates?supplier=${r.ref}`} prefetch={false} className={btnSmall} title={`Rates of ${r.name}`} aria-label={`Rates of ${r.name}`}><IndianRupee className="size-3.5" /> <span className="hidden sm:inline">Rate</span></Link></Can>
         <ActionMenu items={manageItems(r)} ariaLabel={`Drivers and vehicles of ${r.name}`} />
       </div>
     ),
@@ -80,7 +81,7 @@ export function SupplierList() {
       <PageHeader
         title="Suppliers Details"
         description="Vehicle and driver suppliers, and the ones that are also your customers"
-        actions={<Link href={`${SUPPLIERS_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add supplier</Link>}
+        actions={<Can page="suppliers" op="add"><Link href={`${SUPPLIERS_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add supplier</Link></Can>}
       />
       <SavedBanner messages={{ created: "Supplier added successfully.", updated: "Supplier details saved." }} />
       <ServerDataTable<SupplierRow>

@@ -46,7 +46,7 @@ function Channel({ on, label, icon, onChange }: { on: boolean; label: string; ic
  * ONE form for both screens. Add: `division` is undefined. Edit: pass the saved division. The customer is chosen when a division is added
  * and cannot change afterwards (the division takes the customer's branch; addresses and rates belong to it). The backend validates again.
  */
-export function DivisionForm({ division }: { division?: DivisionDetail }) {
+export function DivisionForm({ division, initialCustomerId = "" }: { division?: DivisionDetail; initialCustomerId?: string }) {
   const router = useRouter();
   const editing = Boolean(division);
   const options = useDivisionFormOptions();
@@ -54,7 +54,7 @@ export function DivisionForm({ division }: { division?: DivisionDetail }) {
   const opts = options.data;
   const formRef = useRef<HTMLFormElement>(null);
 
-  const [values, setValues] = useState<Values>(division ? fromDivision(division) : BLANK);
+  const [values, setValues] = useState<Values>(division ? fromDivision(division) : { ...BLANK, customerId: initialCustomerId });
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const set = (patch: Partial<Omit<Values, "notify">>) => {

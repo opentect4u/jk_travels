@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { Globe2, Lock, Pencil, Plus } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { SavedBanner } from "@/components/admin/ui/SavedBanner";
@@ -70,7 +71,7 @@ function buildColumns(def: MasterDef): Column<MasterRow>[] {
     key: "actions", header: <span className="sr-only sm:not-sr-only">Action</span>, align: "right", width: "w-20 sm:w-28",
     cell: (r) =>
       r.canEdit ? (
-        <Link href={`${MASTER_BASE}/${def.slug}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${text(r, "name")}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link>
+        <Can page={def.slug} op="edit"><Link href={`${MASTER_BASE}/${def.slug}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${text(r, "name")}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can>
       ) : (
         <span className="inline-flex h-8 cursor-not-allowed items-center rounded-lg px-3 text-xs font-semibold text-slate-400 ring-1 ring-slate-200" title="This is shared by all branches. Switch to Global mode to change it." aria-label="Editing not allowed"><Lock className="size-3.5" /></span>
       ),
@@ -86,7 +87,7 @@ export function MasterList({ def }: { def: MasterDef }) {
       <PageHeader
         title={def.title}
         description={def.description}
-        actions={<Link href={`${MASTER_BASE}/${def.slug}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add {def.singular}</Link>}
+        actions={<Can page={def.slug} op="add"><Link href={`${MASTER_BASE}/${def.slug}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add {def.singular}</Link></Can>}
       />
       <SavedBanner messages={{ created: `${def.singular[0].toUpperCase()}${def.singular.slice(1)} added successfully.`, updated: "Changes saved." }} />
       <ServerDataTable<MasterRow>

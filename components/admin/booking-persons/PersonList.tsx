@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { Mail, MapPin, Pencil, Phone, Plus, UserRound } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { SavedBanner } from "@/components/admin/ui/SavedBanner";
@@ -44,7 +45,7 @@ const columns: Column<PersonRow>[] = [
   { key: "status", header: "Status", sortable: true, hideBelow: "sm", width: "w-28", cell: (r) => <span className={cn(pill, r.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600")}>{r.active ? "Active" : "Inactive"}</span> },
   {
     key: "actions", header: <span className="sr-only sm:not-sr-only">Action</span>, align: "right", width: "w-20 sm:w-28",
-    cell: (r) => <div className="flex justify-end"><Link href={`${PERSONS_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></div>,
+    cell: (r) => <div className="flex justify-end"><Can page="booking-persons" op="edit"><Link href={`${PERSONS_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can></div>,
   },
 ];
 
@@ -54,7 +55,7 @@ export function PersonList() {
       <PageHeader
         title="Booking Person Details"
         description="The people of each customer division who make bookings"
-        actions={<Link href={`${PERSONS_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add booking person</Link>}
+        actions={<Can page="booking-persons" op="add"><Link href={`${PERSONS_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add booking person</Link></Can>}
       />
       <SavedBanner messages={{ created: (p) => (Number(p.get("n")) > 1 ? `${p.get("n")} booking persons added successfully.` : "Booking person added successfully."), updated: "Booking person details saved." }} />
       <ServerDataTable<PersonRow>

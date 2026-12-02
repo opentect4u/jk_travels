@@ -43,7 +43,7 @@ export function UserMenu({ ctl }: { ctl: MenuController }) {
             <p className="text-xs text-slate-500">Welcome back,</p>
             <p className="truncate text-base font-bold text-slate-900">{user.name}</p>
             <p className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-slate-600">
-              <span className="rounded-full bg-brand/10 px-2 py-0.5 font-semibold text-brand">{user.roleName}</span>
+              <span className="rounded-full bg-brand/10 px-2 py-0.5 font-semibold text-brand">{user.roleName ?? "No role"}</span>
               <span className="inline-flex min-w-0 items-center gap-1"><WhereIcon className="size-3.5 shrink-0" aria-hidden /> <span className="truncate">{where}</span></span>
             </p>
           </div>

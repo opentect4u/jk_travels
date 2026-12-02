@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { Pencil, Printer, TriangleAlert } from "lucide-react";
 import { Modal } from "@/components/admin/ui/Modal";
 import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
@@ -20,7 +21,7 @@ export function EmployeeViewModal({ row, onClose }: { row: EmployeeRow | null; o
       title={row ? `${row.name} · ${row.empCode}` : "Employee"}
       actions={
         <>
-          {data?.canEdit && row && <Link href={`${EMPLOYEES_HREF}/${row.ref}/edit`} prefetch={false} className={`${btnOutline} h-9`}><Pencil className="size-4" /> Edit</Link>}
+          {data?.canEdit && row && <Can page="employees" op="edit"><Link href={`${EMPLOYEES_HREF}/${row.ref}/edit`} prefetch={false} className={`${btnOutline} h-9`}><Pencil className="size-4" /> Edit</Link></Can>}
           <button type="button" onClick={() => window.print()} disabled={!data} className={`${btnPrimary} h-9`}><Printer className="size-4" /> Print</button>
         </>
       }

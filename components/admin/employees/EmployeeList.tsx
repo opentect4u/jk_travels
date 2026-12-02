@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { useState } from "react";
 import { Eye, Lock, LockKeyhole, Mail, Pencil, Phone, Plus } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
@@ -57,7 +58,7 @@ export function EmployeeList() {
         </div>
       ),
     },
-    { key: "role", header: "Role", sortable: true, hideBelow: "lg", width: "w-[11%]", cell: (r) => <span className={cn(pill, r.role === "SUPERADMIN" || r.role === "ADMIN" ? "bg-brand/10 text-brand" : "bg-slate-100 text-slate-700")}>{r.roleName}</span> },
+    { key: "role", header: "Role", sortable: true, hideBelow: "lg", width: "w-[11%]", cell: (r) => <span className={cn(pill, r.role === "SUPERADMIN" || r.role === "ADMIN" ? "bg-brand/10 text-brand" : "bg-slate-100 text-slate-700")}>{r.roleName ?? "No role"}</span> },
     {
       key: "branches", header: "Branches", hideBelow: "xl", width: "w-[17%]",
       cell: (r) =>
@@ -83,7 +84,7 @@ export function EmployeeList() {
         <div className="flex justify-end gap-1.5">
           <button type="button" onClick={() => setViewing(r)} className={btnSmall} title="View" aria-label={`View ${r.name}`}><Eye className="size-3.5" /> <span className="hidden sm:inline">View</span></button>
           {r.canEdit ? (
-            <Link href={`${EMPLOYEES_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link>
+            <Can page="employees" op="edit"><Link href={`${EMPLOYEES_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can>
           ) : (
             <span className="inline-flex h-8 cursor-not-allowed items-center gap-1.5 rounded-lg px-3 text-xs font-semibold text-slate-400 ring-1 ring-slate-200" title="You cannot edit someone with the same or a higher role" aria-label="Editing not allowed"><Lock className="size-3.5" /></span>
           )}
@@ -97,7 +98,7 @@ export function EmployeeList() {
       <PageHeader
         title="Employee Details"
         description="Staff of JK Travels, their roles and branch access"
-        actions={<Link href={`${EMPLOYEES_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add employee</Link>}
+        actions={<Can page="employees" op="add"><Link href={`${EMPLOYEES_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add employee</Link></Can>}
       />
       <SavedBanner messages={{ created: (p) => `Employee added.${p.get("code") ? ` Employee code: ${p.get("code")}.` : ""}`, updated: "Employee details saved." }} />
       <ServerDataTable<EmployeeRow>

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { useRouter, useParams } from "next/navigation";
 import { Suspense, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, CircleAlert, Loader2, Mail, MapPin, Pencil, Phone, Save, SlidersHorizontal, UserRound } from "lucide-react";
@@ -67,7 +68,7 @@ export function PeopleListPage({ kind }: { kind: PersonKind }) {
     { key: "status", header: "Status", sortable: true, hideBelow: "sm", width: "w-28", cell: (r) => <span className={cn(pill, r.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600")}>{r.active ? "Active" : "Inactive"}</span> },
     {
       key: "actions", header: <span className="sr-only sm:not-sr-only">Action</span>, align: "right", width: "w-20 sm:w-28",
-      cell: (r) => <div className="flex justify-end"><Link href={`${DIVISIONS_HREF}/${token}/${kind}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></div>,
+      cell: (r) => <div className="flex justify-end"><Can page="divisions" op="edit"><Link href={`${DIVISIONS_HREF}/${token}/${kind}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can></div>,
     },
   ], [k, kind, token]);
 

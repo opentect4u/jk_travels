@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { Suspense } from "react";
 import { useParams } from "next/navigation";
 import { ArrowLeft, Pencil, Phone, Plus, UserRound } from "lucide-react";
@@ -56,7 +57,7 @@ export function SupplierDriversPage() {
     { key: "status", header: "Status", sortable: true, width: "w-28", cell: (r) => <span className={cn(pill, r.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600")}>{r.active ? "Active" : "Inactive"}</span> },
     {
       key: "actions", header: <span className="sr-only sm:not-sr-only">Action</span>, align: "right", width: "w-20 sm:w-28",
-      cell: (r) => <div className="flex justify-end"><Link href={`${SUPPLIERS_HREF}/${token}/drivers/${r.ref}/edit`} prefetch={false} className={btnSmall} aria-label={`Edit driver ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></div>,
+      cell: (r) => <div className="flex justify-end"><Can page="supplier-drivers" op="edit"><Link href={`${SUPPLIERS_HREF}/${token}/drivers/${r.ref}/edit`} prefetch={false} className={btnSmall} aria-label={`Edit driver ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can></div>,
     },
   ];
 
@@ -68,7 +69,7 @@ export function SupplierDriversPage() {
         actions={
           <div className="flex flex-wrap gap-2">
             <Link href={SUPPLIERS_HREF} className={btnOutline}><ArrowLeft className="size-4" /> Suppliers</Link>
-            <Link href={`${SUPPLIERS_HREF}/${token}/drivers/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add driver</Link>
+            <Can page="supplier-drivers" op="add"><Link href={`${SUPPLIERS_HREF}/${token}/drivers/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add driver</Link></Can>
           </div>
         }
       />

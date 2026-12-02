@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/api/client";
 import { useCsrfToken } from "./auth";
 
-export type DriverFileKind = "image" | "dl" | "aadhar" | "pan" | "voterId";
+export type DriverFileKind = "image" | "dl" | "aadhar" | "pan" | "voterId" | "authLetter";
 export type LicenceStatus = "expired" | "expiring" | "valid";
 
 /** One row of the driver table (GET /drivers). */
@@ -51,6 +51,12 @@ export interface DriverDetail {
   nightAllowance: string;
   overNightAllowance: string;
   kmAllowance: string;
+  carWashingCharge: string;
+  authLetterNo: string;
+  authLetterValidUpto: string | null;
+  /** null while no validity date is saved. */
+  authLetterStatus: LicenceStatus | null;
+  hasAuthLetter: boolean;
   startTime: string;
   endTime: string;
   active: boolean;

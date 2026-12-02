@@ -17,7 +17,7 @@ interface Values {
   /** The supplier's one address (sent as `addr_*`). */
   addr_stateId: string; addr_cityId: string; addr_billingAddress: string; addr_gstApplicable: string; addr_gstNo: string; addr_gstPer: string; addr_panNo: string; addr_tds: string; addr_tdsPer: string;
 }
-type Errors = Partial<Record<keyof Values | "addr_gstAttach", string>>;
+type Errors = Partial<Record<keyof Values | "addr_gstAttach" | "addr_panAttach", string>>;
 
 const BLANK: Values = { name: "", owner: "", billingPatternId: "", mobile: "", mobile2: "", email: "", isCustomer: "0", customerId: "", active: true, branchId: "", bankName: "", bankBranch: "", branchCode: "", accountTypeId: "", holderName: "", accountNo: "", ifscCode: "", bankAddress: "",
   addr_stateId: "", addr_cityId: "", addr_billingAddress: "", addr_gstApplicable: "1", addr_gstNo: "", addr_gstPer: "0", addr_panNo: "", addr_tds: "1", addr_tdsPer: "" };
@@ -48,6 +48,8 @@ export function SupplierForm({ supplier }: { supplier?: SupplierDetail }) {
   const [values, setValues] = useState<Values>(supplier ? fromSupplier(supplier) : BLANK);
   const [file, setFile] = useState<File | null>(null); // a new GST certificate
   const [removed, setRemoved] = useState(false);
+  const [panFile, setPanFile] = useState<File | null>(null); // a new PAN card
+  const [panRemoved, setPanRemoved] = useState(false);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const set = (patch: Partial<Values>) => {
@@ -69,15 +71,19 @@ export function SupplierForm({ supplier }: { supplier?: SupplierDetail }) {
   const cityOptions = useMemo(() => (opts?.cities ?? []).filter((c) => String(c.stateId) === values.addr_stateId).map((c) => ({ value: String(c.id), label: c.name })), [opts, values.addr_stateId]);
   const gstOn = values.addr_gstApplicable === "1", tdsOn = values.addr_tds === "1";
   const loadSaved = useMemo(() => (supplier && address?.hasGstAttach ? () => fetchAddressFile(supplier.id) : null), [supplier, address]);
-  const pickFile = (f: File | null) => {
-    if (f && opts) {
+  const loadSavedPan = useMemo(() => (supplier && address?.hasPanAttach ? () => fetchAddressFile(supplier.id, "pan") : null), [supplier, address]);
+  const picker = (field: "addr_gstAttach" | "addr_panAttach", rule: "file" | "panFile", setter: (f: File | null) => void) => (f: File | null) => {
+    const r = opts?.[rule];
+    if (f && r) {
       const ext = `.${f.name.split(".").pop()?.toLowerCase()}`;
-      if (!opts.file.extensions.includes(ext)) return setErrors((e) => ({ ...e, addr_gstAttach: `Only ${opts.file.extensions.map((x) => x.slice(1).toUpperCase()).join(", ")} files are allowed.` }));
-      if (f.size > opts.file.maxBytes) return setErrors((e) => ({ ...e, addr_gstAttach: `File is larger than ${Math.round((opts.file.maxBytes / 1048576) * 10) / 10} MB.` }));
+      if (!r.extensions.includes(ext)) return setErrors((e) => ({ ...e, [field]: `Only ${r.extensions.map((x) => x.slice(1).toUpperCase()).join(", ")} files are allowed.` }));
+      if (f.size > r.maxBytes) return setErrors((e) => ({ ...e, [field]: `File is larger than ${Math.round((r.maxBytes / 1048576) * 10) / 10} MB.` }));
     }
-    setErrors((e) => { const n = { ...e }; delete n.addr_gstAttach; return n; });
-    setFile(f);
+    setErrors((e) => { const n = { ...e }; delete n[field]; return n; });
+    setter(f);
   };
+  const pickFile = picker("addr_gstAttach", "file", setFile);
+  const pickPanFile = picker("addr_panAttach", "panFile", setPanFile);
 
   /** Unchanged legacy values are not re-checked (old records may hold values that would not pass today's rules). */
   const changed = (key: keyof SupplierDetail & keyof Values, value: string) => !supplier || String(supplier[key] ?? "") !== value;
@@ -113,6 +119,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierDetail }) {
     if (pan && savedAddr("panNo", pan) && !PAN.test(pan)) e.addr_panNo = "Enter a valid 10-character PAN (e.g. ABCDE1234F).";
     if (tdsOn && (values.addr_tdsPer === "" || (Number(values.addr_tdsPer) === 0 && !(address && address.tdsPer === 0)))) e.addr_tdsPer = "Enter the TDS % (1 to 99).";
     if (errors.addr_gstAttach) e.addr_gstAttach = errors.addr_gstAttach;
+    if (errors.addr_panAttach) e.addr_panAttach = errors.addr_panAttach;
     return e;
   }
   const focusFirst = (e: Errors) => {
@@ -142,6 +149,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierDetail }) {
     const body = new FormData();
     for (const [k, v] of Object.entries(text)) body.append(k, v);
     if (gstOn) { if (file) body.append("gstAttach", file); else if (removed) body.append("addr_removeGstAttach", "1"); }
+    if (panFile) body.append("panAttach", panFile); else if (panRemoved) body.append("addr_removePanAttach", "1");
     try {
       await save.mutateAsync(body);
       router.push(`${SUPPLIERS_HREF}?saved=${editing ? "updated" : "created"}`);
@@ -256,6 +264,13 @@ export function SupplierForm({ supplier }: { supplier?: SupplierDetail }) {
             <FormField label="PAN no." error={errors.addr_panNo} hint="10 characters, e.g. ABCDE1234F" className="sm:col-span-2">
               {(a) => <input {...a} name="addr_panNo" value={values.addr_panNo} onChange={(e) => set({ addr_panNo: e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 10) })} placeholder="Optional" className={cn(inputClass(errors.addr_panNo), "font-mono uppercase tracking-wide")} autoComplete="off" />}
             </FormField>
+            <div className="sm:col-span-2">
+              <PreviewFileField
+                label="PAN card" accept={(opts?.panFile.extensions ?? [".pdf", ".jpg", ".jpeg", ".png", ".webp"]).join(",")} shape="document" file={panFile} onFile={pickPanFile}
+                loadExisting={loadSavedPan} cacheKey={`supplier-address-pan:${supplier?.id ?? "new"}`} removed={panRemoved} onRemoveExisting={setPanRemoved} error={errors.addr_panAttach}
+                hint={opts ? `Optional · ${opts.panFile.extensions.map((x) => x.slice(1).toUpperCase()).join(", ")} · up to ${Math.round((opts.panFile.maxBytes / 1048576) * 10) / 10} MB` : undefined}
+              />
+            </div>
             <FormField label="TDS applicable" required error={errors.addr_tds}>
               {(a) => <SegmentedField {...a} name="addr_tds" value={values.addr_tds} onChange={(v) => set({ addr_tds: v })} options={YES_NO} error={errors.addr_tds} />}
             </FormField>

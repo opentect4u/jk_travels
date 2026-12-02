@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, CalendarPlus, CalendarRange, CheckCircle2, CircleAlert, Clock, IndianRupee, ListChecks, Loader2, Pencil, Save } from "lucide-react";
+import { ArrowLeft, CalendarPlus, CalendarRange, CheckCircle2, CircleAlert, Clock, IndianRupee, ListChecks, Loader2, Lock, Pencil, Save } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { btnOutline, btnPrimary, btnSmall } from "@/components/admin/ui/buttons";
 import { FormField, FormSection, SearchableSelect, inputClass } from "@/components/admin/form/controls";
@@ -13,6 +13,10 @@ import {
   type Contract, type SupplierContracts, type Period, type RateCard,
 } from "@/lib/admin/supplierRates";
 import { cn } from "@/lib/utils/cn";
+import { CopyRatesButton } from "@/components/admin/rate-shared/CopyRates";
+import type { CopyResult } from "@/lib/admin/contractFiles";
+import { ContractDocuments } from "@/components/admin/rate-shared/ContractDocuments";
+import { RatePrintSection } from "@/components/admin/rate-shared/RatePrint";
 import { formatDate } from "@/lib/utils/format";
 
 const PERIOD_LABEL: Record<Period, string> = { current: "Running", upcoming: "Starts later", expired: "Ended" };
@@ -53,6 +57,7 @@ function Loaded({ data }: { data: SupplierContracts }) {
   const [vehicle, setVehicle] = useState<string | null>(null);
   const [city, setCity] = useState("0"); // 0 = all cities
   const [notice, setNotice] = useState<string | null>(null);
+  const [copied, setCopied] = useState<(CopyResult & { contractId: number }) | null>(null); // where the last copy came from (shown until another contract is chosen)
 
   const contract = contracts.find((c) => String(c.id) === picked) ?? contracts.find((c) => c.period === "current") ?? contracts[0] ?? null;
   const options = useRateFormOptions(contract?.id ?? null);
@@ -87,17 +92,33 @@ function Loaded({ data }: { data: SupplierContracts }) {
       {header}
       {notice && notice !== "Rates saved." && <div role="status" className="mb-4 flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"><CheckCircle2 className="size-5 shrink-0" /> {notice}</div>}
 
+      {copied && copied.contractId === contract.id && (
+        <div role="status" className="mb-4 flex items-start gap-3 rounded-xl bg-emerald-50 px-4 py-3 text-sm text-emerald-900 ring-1 ring-emerald-200">
+          <CheckCircle2 className="mt-0.5 size-5 shrink-0" />
+          <div className="min-w-0 space-y-1">
+            <p className="font-semibold">Rates copied from {copied.source.title}{copied.source.subtitle ? ` · ${copied.source.subtitle}` : ""} ({formatDate(copied.source.fromDate)} – {formatDate(copied.source.toDate)}).</p>
+            <p>Copied into this contract ({formatDate(contract.fromDate)} – {formatDate(contract.toDate)}): {copied.sets} {copied.sets === 1 ? "rate set" : "rate sets"} ({copied.added} added, {copied.replaced} replaced).</p>
+            <p><span className="font-semibold">Vehicle groups:</span> {copied.vehicleGroups.join(", ")}. <span className="font-semibold">Cities:</span> {copied.cities.join(", ")}.</p>
+          </div>
+          <button type="button" onClick={() => setCopied(null)} className="ml-auto shrink-0 text-xs font-semibold text-emerald-800 hover:underline">Dismiss</button>
+        </div>
+      )}
+
       <section className="mb-5 rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:p-5" aria-label="Contract dates">
         <div className="flex flex-wrap items-end gap-3">
           <FormField label="Contract dates" className="min-w-[16rem] flex-1">
-            {(a) => <SearchableSelect {...a} name="contract" value={String(contract.id)} onChange={(v) => { setPicked(v); setPanel("none"); setNotice(null); }} options={contractOptions} placeholder="Select contract" searchPlaceholder="Search dates…" />}
+            {(a) => <SearchableSelect {...a} name="contract" value={String(contract.id)} onChange={(v) => { setPicked(v); setPanel("none"); setNotice(null); setCopied(null); }} options={contractOptions} placeholder="Select contract" searchPlaceholder="Search dates…" />}
           </FormField>
           <button type="button" onClick={() => setPanel(panel === "edit" ? "none" : "edit")} className={cn(btnSmall, "h-11")}><Pencil className="size-3.5" /> Edit dates</button>
           <button type="button" onClick={() => setPanel(panel === "add" ? "none" : "add")} disabled={!lastEnd} className={cn(btnSmall, "h-11")}><CalendarPlus className="size-3.5" /> Add new date</button>
+          <CopyRatesButton api="supplier-rates" contract={contract} onCopied={(res) => { setCopied({ ...res, contractId: contract.id }); setNotice(null); }} />
         </div>
         {panel === "edit" && <div className="mt-4 border-t border-slate-100 pt-4"><DatesPanel key={`edit-${contract.id}`} mode="edit" supplierId={supplier.id} contract={contract} onCancel={() => setPanel("none")} onDone={() => { setPanel("none"); setNotice("Contract dates saved."); }} /></div>}
         {panel === "add" && lastEnd && <div className="mt-4 border-t border-slate-100 pt-4"><DatesPanel key="add" mode="add" supplierId={supplier.id} lastEnd={lastEnd} onCancel={() => setPanel("none")} onDone={(id) => { setPicked(String(id)); setPanel("none"); setNotice("New contract dates saved. Enter its rates below."); }} /></div>}
       </section>
+
+      <ContractDocuments key={`docs-${contract.id}`} api="supplier-rates" agreementId={contract.id} />
+      <RatePrintSection key={`print-${contract.id}`} api="supplier-rates" agreementId={contract.id} />
 
       <section className="mb-5 grid gap-4 rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:grid-cols-2 sm:p-5" aria-label="Vehicle group and city">
         <FormField label="Vehicle group" required>
@@ -182,9 +203,10 @@ function DatesPanel({ mode, supplierId, contract, lastEnd, onDone, onCancel }: {
 
 // ---- the rates of one vehicle group + city -----------------------------------------------------------------------------------------
 interface DutyState { dutyTypeId: number; name: string; minHr: string; minKm: string; basicRate: string; extraKmRate: string; extraHrRate: string; applicable: boolean }
+// Column order of the duty chart: Duty type, Min. hours, Min. KM, Basic rate, Extra hour, Extra KM, Status.
 const DUTY_FIELDS = [
   { key: "minHr", label: "Min. hours", kind: "whole" }, { key: "minKm", label: "Min. KM", kind: "whole" }, { key: "basicRate", label: "Basic rate ₹", kind: "whole" },
-  { key: "extraKmRate", label: "Extra / KM ₹", kind: "decimal" }, { key: "extraHrRate", label: "Extra / hour ₹", kind: "whole" },
+  { key: "extraHrRate", label: "Extra / hour ₹", kind: "whole" }, { key: "extraKmRate", label: "Extra / KM ₹", kind: "decimal" },
 ] as const;
 const MONEY = [["overTime", "Overtime / hour"], ["driverDaily", "Driver daily allowance"], ["outstation", "Outstation allowance"], ["outstationOvernight", "Outstation overnight allowance"], ["sunday", "Sunday allowance"], ["extraDuty", "Extra duty allowance"]] as const;
 type MoneyKey = (typeof MONEY)[number][0] | "earlyStart" | "night";
@@ -194,10 +216,10 @@ function initial(card: RateCard) {
   const s = card.set;
   const values: Values = s
     ? { overTime: String(s.overTime), outstation: String(s.outstation), outstationOvernight: String(s.outstationOvernight), sunday: String(s.sunday), earlyStart: String(s.earlyStart), earlyStartTime: s.earlyStartTime, night: String(s.night), nightTime: s.nightTime, extraDuty: String(s.extraDuty), driverDaily: String(s.driverDaily) }
-    : { overTime: "", outstation: "", outstationOvernight: "", sunday: "", earlyStart: "", earlyStartTime: "06:00", night: "", nightTime: "22:00", extraDuty: "", driverDaily: "" };
+    : { overTime: "0", outstation: "0", outstationOvernight: "0", sunday: "0", earlyStart: "0", earlyStartTime: "06:00", night: "0", nightTime: "22:00", extraDuty: "0", driverDaily: "0" }; // nothing is mandatory: 0 until the client has the figures
   const duties: DutyState[] = card.dutyTypes.map((t) => {
     const row = s?.duties.find((d) => d.dutyTypeId === t.id);
-    return { dutyTypeId: t.id, name: t.name, minHr: String(t.minHr ?? ""), minKm: String(t.minKm ?? ""), basicRate: String(row?.basicRate ?? ""), extraKmRate: row?.extraKmRate ?? "", extraHrRate: String(row?.extraHrRate ?? ""), applicable: row?.applicable ?? false };
+    return { dutyTypeId: t.id, name: t.name, minHr: String(t.minHr ?? ""), minKm: String(t.minKm ?? ""), basicRate: String(row?.basicRate ?? ""), extraKmRate: row?.extraKmRate ?? "", extraHrRate: String(row?.extraHrRate ?? ""), applicable: row?.applicable ?? true }; // a duty type is "Applicable" until it is switched off
   });
   return { values, duties };
 }
@@ -226,12 +248,9 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
     clear(...Object.keys(patch).map((f) => `duties.${i}.${f}`));
   };
 
+  /** Allowances, early start and night are optional: a blank amount is saved as 0 and a blank time as 06:00 / 22:00 (the server does the same). */
   function validate() {
-    const e: Record<string, string> = {};
-    for (const k of ["overTime", "outstation", "outstationOvernight", "sunday", "earlyStart", "night", "extraDuty", "driverDaily"] as const) if (values[k] === "") e[k] = "Enter an amount (0 if none).";
-    if (!values.earlyStartTime) e.earlyStartTime = "Enter the time.";
-    if (!values.nightTime) e.nightTime = "Enter the time.";
-    return e;
+    return {} as Record<string, string>;
   }
   const focusFirst = (e: Record<string, string>) => {
     const first = Object.keys(e)[0];
@@ -255,7 +274,7 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
   }
 
   const money = (key: MoneyKey, label: string) => (
-    <FormField key={key} label={label} required error={errors[key]}>
+    <FormField key={key} label={label} error={errors[key]}>
       {(a) => (
         <div className="relative">
           <input {...a} name={key} inputMode="numeric" value={values[key]} onChange={(e) => set1({ [key]: digits(e.target.value) })} placeholder="0" className={cn(inputClass(errors[key]), "pl-8")} autoComplete="off" />
@@ -265,7 +284,7 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
     </FormField>
   );
   const timeField = (key: "earlyStartTime" | "nightTime", label: string) => (
-    <FormField label={label} required error={errors[key]}>
+    <FormField label={label} error={errors[key]}>
       {(a) => <input {...a} name={key} type="time" value={values[key]} onChange={(e) => set1({ [key]: e.target.value })} className={inputClass(errors[key])} />}
     </FormField>
   );
@@ -279,7 +298,7 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
       <section className="rounded-2xl bg-white ring-1 ring-slate-200" aria-labelledby="duty-chart">
         <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
           <span className="grid size-10 place-items-center rounded-xl bg-brand/10 text-brand" aria-hidden><ListChecks className="size-5" /></span>
-          <div><h2 id="duty-chart" className="font-bold text-slate-900">Duty chart</h2><p className="text-xs text-slate-500">Min. hours and Min. KM come from the duty type master. Leave other figures blank if they do not apply.</p></div>
+          <div><h2 id="duty-chart" className="font-bold text-slate-900">Duty chart</h2><p className="text-xs text-slate-500">Min. hours and Min. KM come from the duty type master and cannot be changed here. Leave other figures blank if they do not apply.</p></div>
         </header>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[56rem] text-left text-sm">
@@ -291,11 +310,20 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
                 <tr key={d.dutyTypeId} className={cn(!d.applicable && "bg-slate-50/60")}>
                   <th scope="row" className="px-4 py-3 font-semibold text-slate-800">{d.name}</th>
                   {DUTY_FIELDS.map((f) => {
+                    const fromMaster = f.key === "minHr" || f.key === "minKm"; // set in Master > Duty Types, never edited here
+                    if (fromMaster) {
+                      return (
+                        <td key={f.key} className="px-2 py-2 align-top">
+                          <span className="flex h-10 w-24 items-center gap-1.5 rounded-xl bg-slate-100 px-2.5 text-sm font-semibold tabular-nums text-slate-700 ring-1 ring-slate-200" title="Set in Master > Duty Types" aria-label={`${d.name} ${f.label} (read only)`}>
+                            <Lock className="size-3 shrink-0 text-slate-400" aria-hidden />{d[f.key] === "" ? "—" : d[f.key]}
+                          </span>
+                        </td>
+                      );
+                    }
                     const err = errors[`duties.${i}.${f.key}`];
-                    const fromMaster = f.key === "minHr" || f.key === "minKm"; // set in Master > Duty Types
                     return (
                       <td key={f.key} className="px-2 py-2 align-top">
-                        <input name={`duties.${i}.${f.key}`} aria-label={`${d.name} ${f.label}`} inputMode={f.kind === "decimal" ? "decimal" : "numeric"} value={d[f.key]} onChange={(e) => setDuty(i, { [f.key]: f.kind === "decimal" ? decimal(e.target.value) : digits(e.target.value) })} readOnly={fromMaster} title={fromMaster ? "Set in Master > Duty Types" : undefined} className={cn(inputClass(err), "h-10 w-24 px-2.5", fromMaster && "bg-slate-50 text-slate-600")} autoComplete="off" aria-invalid={Boolean(err)} />
+                        <input name={`duties.${i}.${f.key}`} aria-label={`${d.name} ${f.label}`} inputMode={f.kind === "decimal" ? "decimal" : "numeric"} value={d[f.key]} onChange={(e) => setDuty(i, { [f.key]: f.kind === "decimal" ? decimal(e.target.value) : digits(e.target.value) })} className={cn(inputClass(err), "h-10 w-24 px-2.5")} autoComplete="off" aria-invalid={Boolean(err)} />
                         {err && <p role="alert" className="mt-1 max-w-24 text-xs font-medium text-red-600">{err}</p>}
                       </td>
                     );
@@ -314,7 +342,7 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
       </section>
 
       <div className="grid items-start gap-5 xl:grid-cols-2">
-        <FormSection icon={<IndianRupee className="size-5" />} title="Allowances" description="Charged on top of the duty chart. Enter 0 where an allowance does not apply.">
+        <FormSection icon={<IndianRupee className="size-5" />} title="Allowances" description="Charged on top of the duty chart. Optional: 0 until you have the figure, and you can change it any time.">
           {MONEY.map(([k, label]) => money(k, label))}
         </FormSection>
         <FormSection icon={<Clock className="size-5" />} title="Early start & night" description="The allowance applies when the duty starts before / runs past the time.">
@@ -327,7 +355,7 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-6">
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3">
-          <p className="hidden text-xs text-slate-500 sm:block"><span className="text-red-500">*</span> Required fields</p>
+          <p className="hidden text-xs text-slate-500 sm:block">Allowances are optional · you can change them later</p>
           <button type="submit" disabled={save.isPending || !supplierHasPattern} className="ml-auto inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60">
             {save.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
             {save.isPending ? "Saving…" : "Save rates"}

@@ -22,8 +22,8 @@ export interface EmployeeRow {
   mobile: string;
   mobile2: string;
   email: string;
-  role: "SUPERADMIN" | "ADMIN" | "EMPLOYEE" | "OTHER";
-  roleName: string;
+  role: "SUPERADMIN" | "ADMIN" | "EMPLOYEE" | "OTHER" | null; // null = no role assigned yet
+  roleName: string | null;
   active: boolean;
   loginAllowed: boolean;
   hasImage: boolean;
@@ -45,9 +45,9 @@ export interface EmployeeDetail {
   mobile: string;
   mobile2: string;
   email: string;
-  roleId: number;
+  roleId: number | null;
   role: EmployeeRow["role"];
-  roleName: string;
+  roleName: string | null;
   permanentAddress: string;
   presentAddress: string;
   aadharNo: string;

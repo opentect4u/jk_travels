@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { RateCardPage } from "./RateCardPage";
@@ -76,7 +77,7 @@ function AllAgreements() {
       cell: (r) => (
         <div className="flex justify-end gap-1.5">
           <Link href={`${RATES_HREF}/${r.ref}/rates`} prefetch={false} className={btnSmall} title="Rates" aria-label={`Rates of ${r.supplierName}`}><IndianRupee className="size-3.5" /> Rates</Link>
-          <Link href={`${RATES_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit agreement of ${r.supplierName}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link>
+          <Can page="supplier-rates" op="edit"><Link href={`${RATES_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit agreement of ${r.supplierName}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can>
         </div>
       ),
     },
@@ -87,7 +88,7 @@ function AllAgreements() {
       <PageHeader
         title="Supplier Rate Agreement"
         description="What each supplier charges us, by city and vehicle"
-        actions={<Link href={`${RATES_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add agreement</Link>}
+        actions={<Can page="supplier-rates" op="add"><Link href={`${RATES_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add agreement</Link></Can>}
       />
       <SavedBanner messages={{ updated: "Agreement saved." }} />
       {fileError && <div role="alert" className="mb-4 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200">{fileError}</div>}

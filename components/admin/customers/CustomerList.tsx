@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { Building2, Layers, Link2, Mail, MapPin, Pencil, Phone, Plus } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { SavedBanner } from "@/components/admin/ui/SavedBanner";
@@ -58,14 +59,14 @@ const columns: Column<CustomerRow>[] = [
       // opens the division list searched for this customer
       return r.divisions === 0
         ? <span className={cn("inline-flex items-center gap-1.5 font-bold tabular-nums", tone)}>{inner}</span>
-        : <Link href={`/admin/master/divisions?customer=${r.ref}`} prefetch={false} title={`Divisions of ${r.name}`} className={cn("inline-flex items-center gap-1.5 font-bold tabular-nums hover:text-brand hover:underline", tone)}>{inner}</Link>;
+        : <Can page="divisions"><Link href={`/admin/master/divisions?customer=${r.ref}`} prefetch={false} title={`Divisions of ${r.name}`} className={cn("inline-flex items-center gap-1.5 font-bold tabular-nums hover:text-brand hover:underline", tone)}>{inner}</Link></Can>;
     },
   },
   { key: "branchName", header: "Branch", sortable: true, sortKey: "branch", hideBelow: "xl", width: "w-[14%]", cell: (r) => <span className="inline-flex items-center gap-1.5 text-slate-700"><MapPin className="size-3.5 shrink-0 text-slate-400" aria-hidden /><span className="truncate">{r.branchName ?? "—"}</span></span> },
   { key: "status", header: "Status", sortable: true, hideBelow: "sm", width: "w-28", cell: (r) => <span className={cn(pill, r.active ? "bg-emerald-100 text-emerald-700" : "bg-slate-200 text-slate-600")}>{r.active ? "Active" : "Inactive"}</span> },
   {
     key: "actions", header: <span className="sr-only sm:not-sr-only">Action</span>, align: "right", width: "w-28 sm:w-52",
-    cell: (r) => <div className="flex justify-end gap-1.5"><Link href={`/admin/master/divisions?customer=${r.ref}`} prefetch={false} className={btnSmall} title={`Divisions of ${r.name}`} aria-label={`Divisions of ${r.name}`}><Layers className="size-3.5" /> <span className="hidden sm:inline">Division</span></Link><Link href={`${CUSTOMERS_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></div>,
+    cell: (r) => <div className="flex justify-end gap-1.5"><Can page="divisions"><Link href={`/admin/master/divisions?customer=${r.ref}`} prefetch={false} className={btnSmall} title={`Divisions of ${r.name}`} aria-label={`Divisions of ${r.name}`}><Layers className="size-3.5" /> <span className="hidden sm:inline">Division</span></Link></Can><Can page="customers" op="edit"><Link href={`${CUSTOMERS_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can></div>,
   },
 ];
 
@@ -75,7 +76,7 @@ export function CustomerList() {
       <PageHeader
         title="Customer Details"
         description="Companies you bill, and the ones that are also your suppliers"
-        actions={<Link href={`${CUSTOMERS_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add customer</Link>}
+        actions={<Can page="customers" op="add"><Link href={`${CUSTOMERS_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add customer</Link></Can>}
       />
       <SavedBanner messages={{ created: "Customer added successfully.", updated: "Customer details saved." }} />
       <ServerDataTable<CustomerRow>

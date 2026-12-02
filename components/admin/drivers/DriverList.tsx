@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { useState } from "react";
 import { Clock, Eye, Mail, MapPin, Pencil, Phone, Plus, TriangleAlert } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
@@ -82,7 +83,7 @@ export function DriverList() {
       cell: (r) => (
         <div className="flex justify-end gap-1.5">
           <button type="button" onClick={() => setViewing(r)} className={btnSmall} title="View" aria-label={`View ${r.name}`}><Eye className="size-3.5" /> <span className="hidden sm:inline">View</span></button>
-          <Link href={`${DRIVERS_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link>
+          <Can page="drivers" op="edit"><Link href={`${DRIVERS_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.name}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can>
         </div>
       ),
     },
@@ -93,7 +94,7 @@ export function DriverList() {
       <PageHeader
         title="Driver Details"
         description="Drivers, their licences and duty hours"
-        actions={<Link href={`${DRIVERS_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add driver</Link>}
+        actions={<Can page="drivers" op="add"><Link href={`${DRIVERS_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add driver</Link></Can>}
       />
       <SavedBanner messages={{ created: "Driver added successfully.", updated: "Driver details saved." }} />
       <ServerDataTable<DriverRow>

@@ -9,6 +9,7 @@ import { fetchEmployeeFile, useEmployeeFormOptions, useSaveEmployee, type Employ
 import { getPublicKey } from "@/lib/auth/api";
 import { encryptPayload } from "@/lib/auth/crypto";
 import { cn } from "@/lib/utils/cn";
+import { generatePassword } from "@/lib/utils/generatePassword";
 
 export const EMPLOYEES_HREF = "/admin/master/employees";
 
@@ -33,13 +34,15 @@ interface Values {
 }
 type Errors = Partial<Record<keyof Values | EmployeeFileKind, string>>;
 
+/** The "no role yet" choice of the role dropdown (sent as an empty roleId). */
+const NO_ROLE = "none";
 const BLANK: Values = {
   name: "", gender: "", dob: "", mobile: "", mobile2: "", email: "", permanentAddress: "", presentAddress: "", aadharNo: "", panNo: "", voterIdNo: "",
-  active: true, loginAllowed: true, roleId: "", branchIds: [], empCode: "", password: "",
+  active: true, loginAllowed: true, roleId: NO_ROLE, branchIds: [], empCode: "", password: "",
 };
 const fromEmployee = (e: EmployeeDetail): Values => ({
   name: e.name, gender: e.gender, dob: e.dob ?? "", mobile: e.mobile, mobile2: e.mobile2, email: e.email, permanentAddress: e.permanentAddress, presentAddress: e.presentAddress,
-  aadharNo: e.aadharNo, panNo: e.panNo, voterIdNo: e.voterIdNo, active: e.active, loginAllowed: e.loginAllowed, roleId: String(e.roleId), branchIds: e.branches.map((b) => String(b.id)),
+  aadharNo: e.aadharNo, panNo: e.panNo, voterIdNo: e.voterIdNo, active: e.active, loginAllowed: e.loginAllowed, roleId: e.roleId == null ? NO_ROLE : String(e.roleId), branchIds: e.branches.map((b) => String(b.id)),
   empCode: String(e.empCode), password: "",
 });
 
@@ -47,16 +50,6 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const KINDS: EmployeeFileKind[] = ["image", "signature", "aadhar", "pan", "voterId"];
 const REMOVE_FLAG: Partial<Record<EmployeeFileKind, string>> = { image: "removeImage", aadhar: "removeAadhar", pan: "removePan", voterId: "removeVoterId" };
 const today = () => new Date().toISOString().slice(0, 10);
-
-/** A random 12-character password with upper, lower, digit and symbol (no look-alike characters). */
-function generatePassword(): string {
-  const sets = ["ABCDEFGHJKLMNPQRSTUVWXYZ", "abcdefghijkmnpqrstuvwxyz", "23456789", "@#$%&*!?"];
-  const all = sets.join("");
-  const pick = (chars: string) => chars[crypto.getRandomValues(new Uint32Array(1))[0] % chars.length];
-  const out = [...sets.map(pick), ...Array.from({ length: 8 }, () => pick(all))];
-  for (let i = out.length - 1; i > 0; i--) { const j = crypto.getRandomValues(new Uint32Array(1))[0] % (i + 1); [out[i], out[j]] = [out[j], out[i]]; }
-  return out.join("");
-}
 
 /**
  * ONE form for both screens. Add: `employee` is undefined and every field starts blank. Edit: pass the saved employee, every field is pre-filled
@@ -87,10 +80,12 @@ export function EmployeeForm({ employee }: { employee?: EmployeeDetail }) {
   const presentAddress = sameAddress ? values.permanentAddress : values.presentAddress;
   const isSelf = Boolean(employee?.isSelf);
 
-  // roles the user may hand out; the employee's current role is always listed so an existing value is never blank
+  // roles the user may hand out; the employee's current role is always listed so an existing value is never blank.
+  // "No role yet" is offered for a new employee and for one who still has none (a role, once given, cannot be taken away).
   const roleOptions = useMemo(() => {
     const list = (opts?.roles ?? []).map((r) => ({ value: String(r.roleId), label: r.name }));
-    if (employee && !list.some((r) => r.value === String(employee.roleId))) list.unshift({ value: String(employee.roleId), label: employee.roleName });
+    if (employee?.roleId != null && !list.some((r) => r.value === String(employee.roleId))) list.unshift({ value: String(employee.roleId), label: employee.roleName ?? "" });
+    if (!employee || employee.roleId == null) list.unshift({ value: NO_ROLE, label: "No role yet (assign later)" });
     return list;
   }, [opts, employee]);
 
@@ -127,7 +122,7 @@ export function EmployeeForm({ employee }: { employee?: EmployeeDetail }) {
     const e: Errors = {};
     const need = (k: keyof Values, msg: string, v = String(values[k])) => { if (!v.trim()) e[k] = msg; };
     need("name", "Enter the employee's name."); need("gender", "Select the gender."); need("dob", "Enter the date of birth."); need("mobile", "Enter the contact number.");
-    need("permanentAddress", "Enter the permanent address."); need("presentAddress", "Enter the present address.", presentAddress); need("roleId", "Select a role.");
+    need("permanentAddress", "Enter the permanent address."); need("presentAddress", "Enter the present address.", presentAddress);
     if (values.dob && changed("dob", values.dob) && (values.dob > today() || values.dob < "1920-01-01")) e.dob = "Enter a real date of birth.";
     if (values.mobile.trim() && changed("mobile", values.mobile.trim()) && !/^\d{10}$/.test(values.mobile.trim())) e.mobile = "Enter a 10-digit mobile number.";
     if (values.mobile2.trim() && changed("mobile2", values.mobile2.trim()) && !/^\d{10}$/.test(values.mobile2.trim())) e.mobile2 = "Enter a 10-digit mobile number.";
@@ -167,7 +162,7 @@ export function EmployeeForm({ employee }: { employee?: EmployeeDetail }) {
       const text: Record<string, string> = {
         name: values.name.trim(), gender: values.gender, dob: values.dob, mobile: values.mobile.trim(), mobile2: values.mobile2.trim(), email: values.email.trim(),
         permanentAddress: values.permanentAddress.trim(), presentAddress: presentAddress.trim(), aadharNo: values.aadharNo.replace(/\s/g, ""), panNo: values.panNo.trim().toUpperCase(),
-        voterIdNo: values.voterIdNo.trim().toUpperCase(), active: values.active ? "1" : "0", loginAllowed: values.loginAllowed ? "1" : "0", roleId: values.roleId,
+        voterIdNo: values.voterIdNo.trim().toUpperCase(), active: values.active ? "1" : "0", loginAllowed: values.loginAllowed ? "1" : "0", roleId: values.roleId === NO_ROLE ? "" : values.roleId,
       };
       for (const [k, v] of Object.entries(text)) body.append(k, v);
       if (!locked) { body.append("branchIdsSent", "1"); for (const id of values.branchIds) body.append("branchIds", id); }
@@ -257,7 +252,7 @@ export function EmployeeForm({ employee }: { employee?: EmployeeDetail }) {
                 </div>
               )}
             </FormField>
-            <FormField label="Role" required error={errors.roleId} hint={isSelf ? "You cannot change your own role." : undefined}>
+            <FormField label="Role" error={errors.roleId} hint={isSelf ? "You cannot change your own role." : "Without a role the employee can sign in but sees no menus until one is assigned."}>
               {(a) => <SearchableSelect {...a} name="roleId" value={values.roleId} onChange={(v) => set({ roleId: v })} options={roleOptions} placeholder={opts ? "Select role" : "Loading…"} searchPlaceholder="Search role…" disabled={!opts || isSelf} error={errors.roleId} />}
             </FormField>
             <FormField label="Branches" required error={errors.branchIds} className="sm:col-span-2" hint={locked ? "You are working inside one branch, so employees are attached to it. Switch to Global to attach several branches." : "The employee can work in every branch you select."}>

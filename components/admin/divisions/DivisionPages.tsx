@@ -1,22 +1,29 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { SearchX } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { btnOutline } from "@/components/admin/ui/buttons";
 import { useBreadcrumbLabel } from "@/components/admin/layout/BreadcrumbContext";
 import { ApiError } from "@/lib/api/client";
+import { useCustomer } from "@/lib/admin/customers";
 import { useDivision } from "@/lib/admin/divisions";
 import { useDecodedId } from "@/lib/admin/useDecodedId";
 import { DIVISIONS_HREF, DivisionForm } from "./DivisionForm";
 
-/** /admin/master/divisions/new */
+/** /admin/master/divisions/new[?customer=<encrypted customer id>] : opened from a customer's division list, the customer is already chosen. */
 export function AddDivisionPage() {
+  const token = useSearchParams().get("customer") ?? "";
+  const decoded = useDecodedId("customer", token);
+  const customer = useCustomer(decoded.id);
+  if (token && (decoded.status === "loading" || (decoded.status === "ready" && customer.isPending))) return <FormSkeleton />;
+  const name = customer.data?.name;
+  const customerId = name && decoded.id !== null ? String(decoded.id) : ""; // a bad / out-of-scope token just leaves the field empty
   return (
     <>
-      <PageHeader title="Add division" description="Add a unit of a customer. The customer and the division name are required." />
-      <DivisionForm />
+      <PageHeader title={name ? `Add division for ${name}` : "Add division"} description={name ? "Add a unit of this customer. The division name is required." : "Add a unit of a customer. The customer and the division name are required."} />
+      <DivisionForm initialCustomerId={customerId} />
     </>
   );
 }

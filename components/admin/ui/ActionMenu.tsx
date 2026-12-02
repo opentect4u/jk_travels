@@ -4,6 +4,8 @@ import Link from "next/link";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { ChevronDown } from "lucide-react";
+import { useCan } from "@/lib/admin/permissions";
+import type { Operation } from "@/config/permissions";
 import { cn } from "@/lib/utils/cn";
 
 export interface ActionItem {
@@ -12,13 +14,17 @@ export interface ActionItem {
   icon?: ReactNode;
   /** A number shown on the right (e.g. how many addresses). */
   count?: number;
+  /** The permission needed to see this item ("<page>.<op>"); an item without it is shown to everybody. */
+  perm?: { page: string; op?: Operation };
 }
 
 /**
  * "More" menu of a table row: a button that opens a list of links. The list is drawn in <body> (position: fixed) so the table's
  * scroll area cannot clip it. Closes on Esc, outside click, scroll or choosing an item.
  */
-export function ActionMenu({ items, label = "Manage", ariaLabel }: { items: ActionItem[]; label?: string; ariaLabel: string }) {
+export function ActionMenu({ items: allItems, label = "Manage", ariaLabel }: { items: ActionItem[]; label?: string; ariaLabel: string }) {
+  const can = useCan();
+  const items = allItems.filter((it) => !it.perm || can(it.perm.page, it.perm.op ?? "view")); // only what this user may open
   const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
@@ -46,6 +52,7 @@ export function ActionMenu({ items, label = "Manage", ariaLabel }: { items: Acti
     setPos({ top: below < items.length * 40 + 24 ? Math.max(8, r.top - items.length * 40 - 16) : r.bottom + 6, right: Math.max(8, window.innerWidth - r.right) });
   }
 
+  if (items.length === 0) return null; // nothing this user may open
   return (
     <>
       <button ref={button} type="button" onClick={toggle} aria-haspopup="menu" aria-expanded={open} aria-controls={open ? id : undefined} aria-label={ariaLabel}

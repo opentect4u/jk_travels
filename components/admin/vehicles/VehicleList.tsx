@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Can } from "@/components/admin/auth/Can";
 import { useState } from "react";
 import { CarFront, Eye, Pencil, Plus, TriangleAlert, UserRound } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
@@ -79,7 +80,7 @@ export function VehicleList() {
       cell: (r) => (
         <div className="flex justify-end gap-1.5">
           <button type="button" onClick={() => setViewing(r)} className={btnSmall} title="View" aria-label={`View ${r.carNo}`}><Eye className="size-3.5" /> <span className="hidden sm:inline">View</span></button>
-          <Link href={`${VEHICLES_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.carNo}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link>
+          <Can page="vehicles" op="edit"><Link href={`${VEHICLES_HREF}/${r.ref}/edit`} prefetch={false} className={btnSmall} title="Edit" aria-label={`Edit ${r.carNo}`}><Pencil className="size-3.5" /> <span className="hidden sm:inline">Edit</span></Link></Can>
         </div>
       ),
     },
@@ -90,7 +91,7 @@ export function VehicleList() {
       <PageHeader
         title="Vehicle Details"
         description="Vehicles, their drivers and document validity"
-        actions={<Link href={`${VEHICLES_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add vehicle</Link>}
+        actions={<Can page="vehicles" op="add"><Link href={`${VEHICLES_HREF}/new`} prefetch={false} className={btnPrimary}><Plus className="size-4" /> Add vehicle</Link></Can>}
       />
       <SavedBanner messages={{ created: "Vehicle added successfully.", updated: "Vehicle details saved." }} />
       <ServerDataTable<VehicleRow>
