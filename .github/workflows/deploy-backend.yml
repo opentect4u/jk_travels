@@ -58,11 +58,24 @@ jobs:
           # Only migrations not yet in public.schema_migrations are applied, each inside its own transaction.
           # If one fails, this step fails and the app is NOT restarted.
           ssh -i ~/.ssh/deploy_key -p "${{ secrets.SSH_PORT }}" \
-            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" bash -s <<'EOF'
+            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" bash -l -s <<'EOF'
           set -e
-          NODE_ENV_DIR=$(ls -d "$HOME"/nodevenv/jktravel-application/*/ | sort -V | tail -1)
-          source "${NODE_ENV_DIR}bin/activate"
-          cd "$HOME/jktravel-application"
+          # Find Node on this server. Order: cPanel Node.js App virtualenv, node already on PATH,
+          # cPanel's EasyApache Node (/opt/cpanel/ea-nodejs*), then nvm.
+          NODE_ENV_DIR=$(ls -d "$HOME"/nodevenv/*/*/ 2>/dev/null | sort -V | tail -1 || true)
+          if [ -n "$NODE_ENV_DIR" ] && [ -f "${NODE_ENV_DIR}bin/activate" ]; then
+            source "${NODE_ENV_DIR}bin/activate"
+          elif ! command -v node >/dev/null 2>&1; then
+            EA_NODE=$(ls -d /opt/cpanel/ea-nodejs*/bin 2>/dev/null | sort -V | tail -1 || true)
+            if [ -n "$EA_NODE" ]; then
+              export PATH="$EA_NODE:$PATH"
+            elif [ -s "$HOME/.nvm/nvm.sh" ]; then
+              source "$HOME/.nvm/nvm.sh"
+            fi
+          fi
+          command -v node >/dev/null 2>&1 || { echo "ERROR: node not found on the server"; exit 1; }
+          echo "Using node $(node -v) at $(command -v node)"
+          cd "$HOME/jktravel-application"      # root .env lives here
           node backend/scripts/migrate.js
           EOF
 
