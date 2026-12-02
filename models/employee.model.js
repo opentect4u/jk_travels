@@ -3,7 +3,7 @@ const config = require("../config");
 
 // Employee master. NOTE: the legacy `salary` column is deliberately never read or written here (hidden for now).
 // Login data (role, login permission, password) is NOT on the employee: it lives in public.md_user.
-const TABLE = `public.md_employee_details e JOIN public.md_user u ON u.employee_details_id = e.employee_details_id JOIN public.md_roles r ON r.role_id = u.role_id`;
+const TABLE = `public.md_employee_details e JOIN public.md_user u ON u.employee_details_id = e.employee_details_id LEFT JOIN public.md_roles r ON r.role_id = u.role_id`;
 
 const BRANCH_JSON = `COALESCE((SELECT json_agg(json_build_object('id', c.company_details_id, 'name', c.company_name, 'code', c.company_code) ORDER BY c.company_name)
   FROM public.md_employee_branch_details b JOIN public.md_company_details c ON c.company_details_id = b.company_details_id

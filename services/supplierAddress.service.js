@@ -9,6 +9,7 @@ const { stores } = require("../middleware/uploadSupplierAddressFiles");
 
 const A = config.supplierAddress;
 const store = stores.gstAttach;
+const panStore = stores.panAttach;
 const GST = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const PAN = /^[A-Z]{5}\d{4}[A-Z]$/;
 const str = (v) => (typeof v === "string" ? v.trim() : "");
@@ -18,9 +19,9 @@ const percent = (v) => (/^\d{1,2}$/.test(str(v)) && Number(v) <= A.maxPercent ? 
 const PREFIX = "addr_";
 
 /** Returns { data, fields }: `fields` = errors keyed `addr_<field>` (empty when valid). `existing` = the saved address (unchanged legacy values are not re-checked). */
-async function validate(body, existing) {
+async function validate(body, existing, supplierId = 0) {
   const b = {};
-  for (const k of ["stateId", "cityId", "billingAddress", "gstApplicable", "gstNo", "gstPer", "panNo", "tds", "tdsPer", "removeGstAttach"]) b[k] = body?.[PREFIX + k];
+  for (const k of ["stateId", "cityId", "billingAddress", "gstApplicable", "gstNo", "gstPer", "panNo", "tds", "tdsPer", "removeGstAttach", "removePanAttach"]) b[k] = body?.[PREFIX + k];
   const f = {};
   const same = (key, value) => Boolean(existing) && String(existing[key] ?? "") === value;
 
@@ -42,6 +43,11 @@ async function validate(body, existing) {
     gstNo = str(b.gstNo).toUpperCase();
     if (!gstNo) f.gstNo = "Enter the GST number.";
     else if (!same("gstNo", gstNo) && !GST.test(gstNo)) f.gstNo = "Enter a valid 15-character GST number.";
+    else if (!same("gstNo", gstNo)) {
+      // one GST number belongs to ONE supplier (legacy duplicates stay editable: only a new / changed number is checked)
+      const owner = await Address.gstOwner(gstNo, supplierId);
+      if (owner) f.gstNo = `This GST number is already used by supplier "${owner.supplier}" (address in ${owner.city}).`;
+    }
     gstPer = percent(b.gstPer ?? 0);
     if (gstPer === null) f.gstPer = `GST % must be a whole number from 0 to ${A.maxPercent}.`;
   }
@@ -58,33 +64,43 @@ async function validate(body, existing) {
   }
 
   const fields = Object.fromEntries(Object.entries(f).map(([k, v]) => [PREFIX + k, v]));
-  return { data: { stateId, cityId, billingAddress, gstApplicable, gstNo, gstPer, panNo, tds, tdsPer }, removeFile: flag(b.removeGstAttach), fields };
+  return { data: { stateId, cityId, billingAddress, gstApplicable, gstNo, gstPer, panNo, tds, tdsPer }, removeFile: flag(b.removeGstAttach), removePanFile: flag(b.removePanAttach), fields };
 }
 
 /** Validates the address part of a supplier request. Returns { ...validated, file } or { fields } to be merged with the supplier's errors. */
-async function prepare(req, existing) {
+async function prepare(req, existing, supplierId = 0) {
   const file = req.files?.gstAttach?.[0]?.filename;
-  const r = await validate(req.body, existing);
+  const panFile = req.files?.panAttach?.[0]?.filename;
+  const r = await validate(req.body, existing, supplierId);
   if (file && !(await store.hasValidSignature(file))) r.fields[`${PREFIX}gstAttach`] = "This file is not a valid PDF/image.";
-  return { ...r, file };
+  if (panFile && !(await panStore.hasValidSignature(panFile))) r.fields[`${PREFIX}panAttach`] = "This file is not a valid PDF/image.";
+  return { ...r, file, panFile };
 }
+
+/** The files a request uploaded: [GST certificate, PAN card] (to delete again when the save fails). */
+const uploadsOf = (req) => [req.files?.gstAttach?.[0]?.filename, req.files?.panAttach?.[0]?.filename];
 
 /**
  * Writes the address inside the supplier's transaction. Returns what to delete from disk once the transaction has committed:
  * { drop: [files no longer needed] } (the caller deletes `prepared.file` itself when the whole save fails).
  */
 async function apply(supplierId, prepared, existing, tx) {
-  const { data, file, removeFile } = prepared;
+  const { data, file, removeFile, panFile, removePanFile } = prepared;
   if (!existing) {
-    await Address.insert(supplierId, data, data.gstApplicable ? (file ?? "") : "", tx);
-    return { drop: data.gstApplicable ? [] : [file] };
+    await Address.insert(supplierId, data, data.gstApplicable ? (file ?? "") : "", panFile ?? "", tx);
+    return { drop: data.gstApplicable ? [] : [file], dropPan: [] };
   }
   const next = file ?? (removeFile ? "" : undefined); // undefined = keep, "" = remove, a name = replace
   const applied = data.gstApplicable ? next : undefined; // a certificate only changes while GST applies
-  await Address.update(supplierId, existing.id, data, applied, tx);
-  return { drop: [...(applied !== undefined ? [existing._file] : []), ...(file && applied === undefined ? [file] : [])] };
+  const nextPan = panFile ?? (removePanFile ? "" : undefined); // the PAN card is independent of the GST switch
+  await Address.update(supplierId, existing.id, data, applied, nextPan, tx);
+  return {
+    drop: [...(applied !== undefined ? [existing._file] : []), ...(file && applied === undefined ? [file] : [])],
+    dropPan: nextPan !== undefined ? [existing._panFile] : [],
+  };
 }
 
-const cleanup = (files) => store.removeFiles(...files.filter(Boolean));
+/** Delete files from disk: GST certificates and PAN cards. */
+const cleanup = (files, panFiles = []) => Promise.all([store.removeFiles(...files.filter(Boolean)), panStore.removeFiles(...panFiles.filter(Boolean))]);
 
-module.exports = { prepare, apply, cleanup, PREFIX };
+module.exports = { prepare, apply, cleanup, uploadsOf, PREFIX };

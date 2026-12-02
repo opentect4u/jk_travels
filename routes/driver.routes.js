@@ -1,14 +1,13 @@
 const router = require("express").Router();
-const config = require("../config");
 const ctrl = require("../controllers/driver.controller");
 const authenticate = require("../middleware/authenticate");
 const csrfProtection = require("../middleware/csrf");
-const requireRole = require("../middleware/requireRole");
+const { permit } = require("../middleware/requirePermission");
 const requireScope = require("../middleware/requireScope");
 const uploadDriverFiles = require("../middleware/uploadDriverFiles");
 
-// Everything here needs: a valid session, a chosen scope (Global / branch) and a role allowed to manage drivers.
-router.use(authenticate, requireScope, requireRole(...config.driver.manageRoles));
+// Everything here needs: a valid session, a chosen scope (Global / branch) and the permission of the screen (GET = view, POST = add, PUT = edit).
+router.use(authenticate, requireScope, permit("drivers"));
 
 router.get("/", ctrl.list);
 router.get("/form-options", ctrl.formOptions);

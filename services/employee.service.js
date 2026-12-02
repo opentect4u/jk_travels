@@ -35,7 +35,7 @@ const fieldsError = (fields) => badRequest("VALIDATION_ERROR", "Please correct t
 // ---------------------------------------------------------------------------------------------------------------------------------
 
 /** A Superadmin manages everyone. Anyone else manages themselves and people of a LOWER level (a bigger level number). */
-const canManage = (actor, target) => actor.role === config.roles.SUPERADMIN || target.id === actor.employeeId || target.roleLevel > actor.roleLevel;
+const canManage = (actor, target) => actor.role === config.roles.SUPERADMIN || target.id === actor.employeeId || (target.roleLevel ?? Infinity) > actor.roleLevel; // someone with no role yet ranks below everybody
 
 /** Roles this actor may give to someone: Superadmin any; others only md_employee_permissions below their own level. */
 async function assignableRoles(actor) {
@@ -112,9 +112,12 @@ async function validate(req, { existing, assignable }) {
   if (loginAllowed === undefined) f.loginAllowed = "Choose whether this employee may sign in.";
 
   // role: only one the actor may hand out (an unchanged role is always fine)
-  const roleId = Number.parseInt(b.roleId, 10);
+  // A role may be left blank for a new employee (or one who still has none): they sign in to a "no role assigned" dashboard with the menus disabled. A role, once given, cannot be taken away.
+  const roleBlank = b.roleId === undefined || b.roleId === null || String(b.roleId).trim() === "";
+  const roleId = roleBlank ? null : Number.parseInt(b.roleId, 10);
   let role = null;
-  if (!Number.isInteger(roleId)) f.roleId = "Select a role.";
+  if (roleBlank) { if (existing && existing.roleId != null) f.roleId = "Select a role."; }
+  else if (!Number.isInteger(roleId)) f.roleId = "Select a role.";
   else if (existing && roleId === existing.roleId) role = { roleId, code: existing.role };
   else {
     role = assignable.find((r) => r.roleId === roleId) ?? null;

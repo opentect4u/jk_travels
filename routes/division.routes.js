@@ -1,17 +1,16 @@
 const router = require("express").Router();
-const config = require("../config");
 const ctrl = require("../controllers/division.controller");
 const authenticate = require("../middleware/authenticate");
 const csrfProtection = require("../middleware/csrf");
-const requireRole = require("../middleware/requireRole");
+const { permit } = require("../middleware/requirePermission");
 const requireScope = require("../middleware/requireScope");
 const addresses = require("../controllers/divisionAddress.controller");
 const guestCtrl = require("../controllers/divisionGuest.controller");
 const rateView = require("../controllers/divisionRateView.controller");
 const uploadDivisionAddressFiles = require("../middleware/uploadDivisionAddressFiles");
 
-// Everything here needs: a valid session, a chosen scope (Global / branch) and a role allowed to manage divisions.
-router.use(authenticate, requireScope, requireRole(...config.division.manageRoles));
+// Everything here needs: a valid session, a chosen scope (Global / branch) and the permission of the screen (GET = view, POST = add, PUT = edit).
+router.use(authenticate, requireScope, permit("divisions"));
 
 router.get("/", ctrl.list);
 router.get("/form-options", ctrl.formOptions);
@@ -26,6 +25,7 @@ router.post("/:id/addresses", csrfProtection, uploadDivisionAddressFiles, addres
 router.get("/:id/addresses/:addressId", addresses.get);
 router.put("/:id/addresses/:addressId", csrfProtection, uploadDivisionAddressFiles, addresses.update);
 router.get("/:id/addresses/:addressId/file", addresses.file);
+router.get("/:id/addresses/:addressId/pan-file", addresses.panFile);
 
 // guests and billing guests of one division (listed and edited; they are created from bookings)
 for (const [path, h] of [["guests", guestCtrl.guests], ["billing-guests", guestCtrl.billingGuests]]) {

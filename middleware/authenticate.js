@@ -5,6 +5,7 @@ const { sha256Hex } = require("../utils/crypto");
 const { getCookie } = require("../utils/request");
 const { clearSessionCookie } = require("../utils/sessionCookie");
 const Scope = require("../services/scope.service");
+const Permission = require("../models/permission.model");
 
 const { idleTimeoutMs, touchIntervalMs } = config.auth.session;
 
@@ -67,7 +68,11 @@ async function authenticate(req, res, next) {
     s.idle_expires_at = new Date(Math.min(now.getTime() + idleTimeoutMs, s.absolute_expires_at.getTime()));
     
   }
+  // what this user may do: the Superadmin everything (no rows), everybody else the rows the Superadmin gave them (read on every request, so a change applies at once)
+  const isSuper = s.role_code === config.roles.SUPERADMIN;
+  const permissions = new Set(isSuper ? [] : await Permission.keysOf(s.user_id));
   req.auth = {
+    permissions,
     sessionHash: hash,
     csrfToken: s.csrf_token,
     permissionVersion: s.current_permission_version,

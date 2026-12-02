@@ -13,7 +13,7 @@ const D = config.driver;
 const M = D.maxLength;
 const KINDS = Object.keys(D.upload.kinds); // image, dl, aadhar, pan, voterId
 /** Files that can be removed again. The photo and the licence are mandatory: they can only be replaced. */
-const REMOVABLE = { aadhar: "removeAadhar", pan: "removePan", voterId: "removeVoterId" };
+const REMOVABLE = { aadhar: "removeAadhar", pan: "removePan", voterId: "removeVoterId", authLetter: "removeAuthLetter" };
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -89,6 +89,20 @@ async function validate(req, { existing }) {
   if (!kmAllowance) f.kmAllowance = "KM allowance is required.";
   else if (!same("kmAllowance", kmAllowance) && !/^\d{1,9}$/.test(kmAllowance)) f.kmAllowance = "KM allowance must be a whole number.";
 
+  // car washing charge: optional, blank = 0
+  const carWashingCharge = str(b.carWashingCharge) || "0";
+  if (!same("carWashingCharge", carWashingCharge) && !MONEY.test(carWashingCharge)) f.carWashingCharge = "Car washing charge must be an amount (digits, up to 2 decimals).";
+
+  // authorised letter: optional as a whole; once any part is given (number, date or a new file) the number and the valid-up-to date are both required
+  const authLetterNo = str(b.authLetterNo);
+  const authLetterValidUpto = str(b.authLetterValidUpto);
+  const keepsSavedLetter = Boolean(existing?._files?.authLetter) && !flag(b.removeAuthLetter);
+  const anyAuthPart = Boolean(authLetterNo || authLetterValidUpto || req.files?.authLetter?.[0] || keepsSavedLetter);
+  if (authLetterNo.length > M.authLetterNo) f.authLetterNo = `Authorised no. must be at most ${M.authLetterNo} characters.`;
+  else if (anyAuthPart && !authLetterNo) f.authLetterNo = "Enter the authorised letter number.";
+  if (anyAuthPart && !authLetterValidUpto) f.authLetterValidUpto = "Enter the date the authorised letter is valid up to.";
+  else if (authLetterValidUpto && !same("authLetterValidUpto", authLetterValidUpto) && !validDate(authLetterValidUpto)) f.authLetterValidUpto = "Enter a valid date.";
+
   const time = (key, label) => {
     const v = str(b[key]);
     if (!v) f[key] = `${label} is required.`;
@@ -113,7 +127,7 @@ async function validate(req, { existing }) {
   for (const [key, value, message] of dupes) if (!f[key] && value && (await Driver.valueTaken(key, value, existing?.id ?? 0))) f[key] = message;
 
   if (Object.keys(f).length) throw fieldsError(f);
-  return { name, gender, dob, mobile, mobile2, email, permanentAddress, presentAddress, dlNo, dlExpire, aadharNo, panNo, voterIdNo, salary, overtime, nightAllowance, overNightAllowance, kmAllowance, startTime, endTime, active, branchId };
+  return { name, gender, dob, mobile, mobile2, email, permanentAddress, presentAddress, dlNo, dlExpire, aadharNo, panNo, voterIdNo, salary, overtime, nightAllowance, overNightAllowance, kmAllowance, carWashingCharge, authLetterNo, authLetterValidUpto, startTime, endTime, active, branchId };
 }
 
 const uploaded = (req) => Object.fromEntries(KINDS.filter((k) => req.files?.[k]?.[0]).map((k) => [k, req.files[k][0].filename]));

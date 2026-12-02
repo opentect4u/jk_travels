@@ -10,6 +10,7 @@ const { stores } = require("../middleware/uploadDivisionAddressFiles");
 
 const A = config.divisionAddress;
 const store = stores.gstAttach;
+const panStore = stores.panAttach;
 const GST = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const PAN = /^[A-Z]{5}\d{4}[A-Z]$/;
 const str = (v) => (typeof v === "string" ? v.trim() : "");
@@ -44,6 +45,11 @@ async function validate(body, { divisionId, existing }) {
     gstNo = str(b.gstNo).toUpperCase();
     if (!gstNo) f.gstNo = "Enter the GST number.";
     else if (!same("gstNo", gstNo) && !GST.test(gstNo)) f.gstNo = "Enter a valid 15-character GST number.";
+    else if (!same("gstNo", gstNo)) {
+      // one GST number belongs to ONE address (legacy duplicates stay editable: only a new / changed number is checked)
+      const owner = await Address.gstOwner(gstNo, existing?.id ?? 0);
+      if (owner) f.gstNo = `This GST number is already used by the address in ${owner.city} of division "${owner.division}" (customer "${owner.customer}").`;
+    }
   }
 
   const panNo = str(b.panNo).toUpperCase();
@@ -57,37 +63,44 @@ async function validate(body, { divisionId, existing }) {
 }
 
 const uploaded = (req) => req.files?.gstAttach?.[0]?.filename;
-async function checkFile(name) {
-  if (name && !(await store.hasValidSignature(name))) throw fieldsError({ gstAttach: "This file is not a valid PDF/image." });
+const uploadedPan = (req) => req.files?.panAttach?.[0]?.filename;
+async function checkFile(name, field = "gstAttach", st = store) {
+  if (name && !(await st.hasValidSignature(name))) throw fieldsError({ [field]: "This file is not a valid PDF/image." });
 }
+/** Delete the files of a request that did not get saved. */
+const dropUploads = (...names) => Promise.all([store.removeFiles(names[0]), panStore.removeFiles(names[1])]);
 
 async function create(req, division) {
-  const file = uploaded(req);
+  const file = uploaded(req), pan = uploadedPan(req);
   try {
     const data = await validate(req.body, { divisionId: division.id, existing: null });
     await checkFile(file);
-    return { id: await withTransaction((tx) => Address.insert(division, data, data.gstApplicable ? (file ?? "") : "", tx)) };
+    await checkFile(pan, "panAttach", panStore);
+    return { id: await withTransaction((tx) => Address.insert(division, data, data.gstApplicable ? (file ?? "") : "", pan ?? "", tx)) };
   } catch (err) {
-    await store.removeFiles(file);
+    await dropUploads(file, pan);
     throw err;
   }
 }
 
 /** `existing` = Address.findFull(). */
 async function update(req, division, existing) {
-  const file = uploaded(req);
+  const file = uploaded(req), pan = uploadedPan(req);
   const next = file ?? (flag(req.body?.removeGstAttach) ? "" : undefined); // undefined = keep, "" = remove, a name = replace
+  const nextPan = pan ?? (flag(req.body?.removePanAttach) ? "" : undefined);
   try {
     const data = await validate(req.body, { divisionId: division.id, existing });
     await checkFile(file);
+    await checkFile(pan, "panAttach", panStore);
     const applied = data.gstApplicable ? next : undefined; // a certificate only changes while GST applies
     await withTransaction(async (tx) => {
-      if (!(await Address.update(division.id, existing.id, data, applied, tx))) throw new AppError(404, "NOT_FOUND", "Address not found.");
+      if (!(await Address.update(division.id, existing.id, data, applied, nextPan, tx))) throw new AppError(404, "NOT_FOUND", "Address not found.");
     });
-    if (applied !== undefined) await store.removeFiles(existing._file); // committed: the old certificate can go
+    if (applied !== undefined) await store.removeFiles(existing._file); // committed: the old files can go
+    if (nextPan !== undefined) await panStore.removeFiles(existing._panFile);
     if (file && applied === undefined) await store.removeFiles(file); // GST is off: the upload was not used
   } catch (err) {
-    await store.removeFiles(file);
+    await dropUploads(file, pan);
     throw err;
   }
 }

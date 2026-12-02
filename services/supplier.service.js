@@ -99,7 +99,7 @@ async function syncCustomer(supplierId, before, d, tx) {
 async function validateAll(req, existing, existingAddress) {
   let data = null, fields = {};
   try { data = await validate(req, { existing }); } catch (err) { if (!err.extra?.fields) throw err; fields = { ...err.extra.fields }; }
-  const address = await AddressService.prepare(req, existingAddress);
+  const address = await AddressService.prepare(req, existingAddress, existing?.id ?? 0);
   Object.assign(fields, address.fields);
   if (Object.keys(fields).length) throw fieldsError(fields);
   return { data, address };
@@ -107,39 +107,39 @@ async function validateAll(req, existing, existingAddress) {
 
 /** The whole save (supplier, customer link and its one address) is ONE transaction; an uploaded certificate of a failed request is deleted again. */
 async function create(req) {
-  const uploaded = req.files?.gstAttach?.[0]?.filename;
+  const uploaded = AddressService.uploadsOf(req);
   try {
     const { data, address } = await validateAll(req, null, null);
-    let drop = [];
+    let drop = [], dropPan = [];
     const id = await withTransaction(async (tx) => {
       const id = await Supplier.insert(data, tx);
       await syncCustomer(id, 0, data, tx);
-      ({ drop } = await AddressService.apply(id, address, null, tx));
+      ({ drop, dropPan } = await AddressService.apply(id, address, null, tx));
       return id;
     });
-    await AddressService.cleanup(drop);
+    await AddressService.cleanup(drop, dropPan);
     return { id };
   } catch (err) {
-    await AddressService.cleanup([uploaded]);
+    await AddressService.cleanup([uploaded[0]], [uploaded[1]]);
     throw err;
   }
 }
 
 /** `existing` = Supplier.findFull() (the caller has already checked scope). */
 async function update(req, existing) {
-  const uploaded = req.files?.gstAttach?.[0]?.filename;
+  const uploaded = AddressService.uploadsOf(req);
   try {
     const existingAddress = await Address.findOne(existing.id);
     const { data, address } = await validateAll(req, existing, existingAddress);
-    let drop = [];
+    let drop = [], dropPan = [];
     await withTransaction(async (tx) => {
       if (!(await Supplier.update(existing.id, data, tx))) throw new AppError(404, "NOT_FOUND", "Supplier not found.");
       await syncCustomer(existing.id, existing.customerId ?? 0, data, tx);
-      ({ drop } = await AddressService.apply(existing.id, address, existingAddress, tx));
+      ({ drop, dropPan } = await AddressService.apply(existing.id, address, existingAddress, tx));
     });
-    await AddressService.cleanup(drop); // committed: files that are no longer needed can go
+    await AddressService.cleanup(drop, dropPan); // committed: files that are no longer needed can go
   } catch (err) {
-    await AddressService.cleanup([uploaded]);
+    await AddressService.cleanup([uploaded[0]], [uploaded[1]]);
     throw err;
   }
 }

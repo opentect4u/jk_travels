@@ -77,19 +77,27 @@ const signOutEverywhere = (userId, client) =>
   });
 
 /** Store the new password and sign the user out everywhere, atomically. */
-async function applyNewPassword(userId, username, newPlain, client) {
+async function applyNewPassword(userId, username, newPlain, client, reason = null) {
   const hash = await hashPassword(newPlain);
   await withTransaction(async (tx) => {
     await UserModel.setPasswordHash(userId, hash, tx);
     await SessionModel.revokeAllForUser(userId, revokeReasons.PASSWORD_CHANGED, tx);
-    await History.record({ userId, username, event: events.PASSWORD_CHANGED, ...client }, tx);
+    await History.record({ userId, username, event: events.PASSWORD_CHANGED, reason, ...client }, tx);
   });
 }
 
-const unlockAccount = (target, actorId, client) =>
+const unlockAccount = (target, actorId, client, by = `employee ${actorId}`) =>
   withTransaction(async (tx) => {
     await UserModel.unlock(target.id, tx);
-    await History.record({ userId: target.id, username: target.username, event: events.ACCOUNT_UNLOCKED, reason: `by employee ${actorId}`, ...client }, tx);
+    await History.record({ userId: target.id, username: target.username, event: events.ACCOUNT_UNLOCKED, reason: `by ${by}`, ...client }, tx);
+  });
+
+/** Lock an account by hand: they are signed out everywhere and cannot sign in until it is unlocked. `by` = who did it (+ their note). */
+const lockAccount = (target, by, client) =>
+  withTransaction(async (tx) => {
+    await UserModel.lock(target.id, tx);
+    await SessionModel.revokeAllForUser(target.id, revokeReasons.ACCOUNT_LOCKED, tx);
+    await History.record({ userId: target.id, username: target.username, event: events.ACCOUNT_LOCKED, reason: `by ${by}`, ...client }, tx);
   });
 
 /** Use after deactivating a user in the user-management module (pass that module's `tx` to commit together). */
@@ -98,4 +106,4 @@ const onUserDeactivated = (userId, tx) => SessionModel.revokeAllForUser(userId, 
 /** Use after changing a user's role/permissions: their next request refreshes their rights. */
 const onPermissionsChanged = (userId, tx) => UserModel.bumpPermissionVersion(userId, tx);
 
-module.exports = { checkPassword, failWrongPassword, lockedError, completeLogin, signOutEverywhere, applyNewPassword, unlockAccount, onUserDeactivated, onPermissionsChanged };
+module.exports = { checkPassword, failWrongPassword, lockedError, completeLogin, signOutEverywhere, applyNewPassword, unlockAccount, lockAccount, onUserDeactivated, onPermissionsChanged };

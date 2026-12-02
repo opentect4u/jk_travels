@@ -9,7 +9,7 @@ function errorHandler(err, req, res, next) {
   if (err instanceof AppError) return fail(res, err.status, err.code, err.message, err.extra);
   if (err.type === "entity.parse.failed" || err.type === "entity.too.large") return fail(res, err.status || 400, "BAD_BODY", "Invalid request body.");
   console.error("[error]", req.method, req.originalUrl, err);
-  return fail(res, 500, "INTERNAL_ERROR", config.isProd ? "Something went wrong." : err.message);
+  return fail(res, 500, "INTERNAL_ERROR", config.isProd ? "Something went wrong." : err.message, {}, err.stack || String(err)); // the real cause goes to the audit trail / system log, not to the browser
 }
 
 module.exports = { notFound, errorHandler };

@@ -1,0 +1,50 @@
+/**
+ * PERMISSION CATALOG - the screens that exist today and what can be done on each. It drives:
+ *   - the checks on every API route (middleware/requirePermission.js: key = "<page>.<operation>"),
+ *   - the permission editor of the Superadmin (Menu > Submenu > Page > Operations),
+ *   - the default permissions of a role (md_role_permission, copied to a user when they first get that role).
+ * Only screens that are BUILT are listed. When a new screen is finished, add it here (and `perm` on its menu link in the frontend's config/admin-menu.ts).
+ * The Superadmin always has everything and is never listed. The frontend maps its pages to these same keys (config/admin-menu.ts, PAGE_PERMISSIONS).
+ */
+const OPERATIONS = {
+  view: "View",
+  add: "Add",
+  edit: "Edit",
+  delete: "Delete",
+  lock: "Lock / unlock",
+  reset: "Reset password",
+};
+
+const VAE = ["view", "add", "edit"];
+const page = (key, label, ops = VAE) => ({ key, label, ops });
+
+/** Menu (group) > Submenu (section) > Page. Labels are what the editor shows. */
+const CATALOG = [
+  {
+    group: "Master",
+    sections: [
+      { section: "Customer", pages: [page("customers", "Customer Details"), page("divisions", "Divisions (addresses, guests, billing guests)"), page("division-rates", "Division rates"), page("booking-persons", "Booking persons")] },
+      { section: "Location", pages: [page("states", "State Details"), page("cities", "City Details")] },
+      { section: "Vehicle", pages: [page("vehicle-types", "Vehicle Type Details"), page("vehicles", "Vehicle Details")] },
+      { section: "Accounts", pages: [page("banks", "Bank Account Details"), page("billing-items", "Billing Items"), page("expense-heads", "Expense Heads")] },
+      { section: "Suppliers", pages: [page("suppliers", "Suppliers Details"), page("supplier-vehicles", "Supplier vehicles"), page("supplier-drivers", "Supplier drivers"), page("supplier-rates", "Supplier rates (contract dates and rate card)")] },
+      { section: "My Company", pages: [page("companies", "Branch Master"), page("employees", "Employee Details"), page("drivers", "Driver Details")] },
+      { section: "Others", pages: [page("labels", "Labels"), page("duty-types", "Duty Types"), page("service-types", "Service Types")] },
+    ],
+  },
+  { group: "Report", sections: [{ section: "Supplier rates", pages: [page("supplier-rate-view", "Suppliers / Vendor Rate Details (report and rate list)", ["view"])] }] },
+  { group: "User Management", sections: [{ section: "Users and system", pages: [page("users", "User Management", ["view", "lock", "reset"]), page("audit", "Audit Trail", ["view", "delete"])] }] },
+];
+
+/** Every page of the catalog, flat. */
+const PAGES = CATALOG.flatMap((g) => g.sections.flatMap((s) => s.pages.map((p) => ({ ...p, group: g.group, section: s.section }))));
+/** Every valid permission key, e.g. "suppliers.edit". */
+const KEYS = new Set(PAGES.flatMap((p) => p.ops.map((op) => `${p.key}.${op}`)));
+
+/** What an Admin may do straight away (what the old role check allowed): the permission keys copied to a user who first gets the role (md_role_permission). */
+const ADMIN_PAGES = ["customers", "divisions", "division-rates", "booking-persons", "vehicle-types", "vehicles", "banks", "suppliers", "supplier-vehicles", "supplier-drivers", "supplier-rates", "employees", "drivers", "duty-types"];
+const ROLE_DEFAULTS = {
+  ADMIN: [...ADMIN_PAGES.flatMap((k) => VAE.map((op) => `${k}.${op}`)), "supplier-rate-view.view"],
+};
+
+module.exports = { OPERATIONS, CATALOG, PAGES, KEYS, ROLE_DEFAULTS };

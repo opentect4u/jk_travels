@@ -2,5 +2,6 @@ uploads/
 .env*
 CLAUDE.md
 tests
-db
+db/*
+!db/migrations/
 node_modules

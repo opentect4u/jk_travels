@@ -1,12 +1,11 @@
 const router = require("express").Router();
-const config = require("../config");
 const ctrl = require("../controllers/supplierRateView.controller");
 const authenticate = require("../middleware/authenticate");
-const requireRole = require("../middleware/requireRole");
+const { permit } = require("../middleware/requirePermission");
 const requireScope = require("../middleware/requireScope");
 
 // Read-only: a valid session, a chosen scope and a role allowed to see supplier rates.
-router.use(authenticate, requireScope, requireRole(...config.supplierRate.manageRoles));
+router.use(authenticate, requireScope, permit("supplier-rate-view"));
 
 router.get("/lookup", ctrl.lookup);
 router.get("/card", ctrl.card);

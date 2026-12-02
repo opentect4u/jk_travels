@@ -19,7 +19,7 @@ const findByHash = async (hash) => {
     `auth.sessions s
        JOIN public.md_user u ON u.user_id = s.user_id
        JOIN public.md_employee_details e ON e.employee_details_id = u.employee_details_id
-       JOIN public.md_roles r ON r.role_id = u.role_id
+       LEFT JOIN public.md_roles r ON r.role_id = u.role_id
        LEFT JOIN public.md_company_details cb ON cb.company_details_id = s.scope_branch_id`,
     "s.session_id_hash = $1", "", [hash],
   );

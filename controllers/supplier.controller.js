@@ -42,13 +42,14 @@ async function formOptions(req, res) {
     customers: branchId ? await Supplier.customerOptions(branchId, supplierId) : [], accountTypes: await Supplier.accountTypes(), billingPatterns: await Supplier.billingPatternOptions(),
     ...(await Address.places()), maxPercent: config.supplierAddress.maxPercent,
     file: { label: config.supplierAddress.upload.kinds.gstAttach.label, maxBytes: config.supplierAddress.upload.kinds.gstAttach.maxBytes, extensions: config.supplierAddress.upload.groups.document },
+    panFile: { label: config.supplierAddress.upload.kinds.panAttach.label, maxBytes: config.supplierAddress.upload.kinds.panAttach.maxBytes, extensions: config.supplierAddress.upload.groups.document },
   });
 }
 
 /** GET /suppliers/:id : the supplier with its one address (or null); stored file names never leave the server */
 async function get(req, res) {
   const supplier = await loadVisible(req);
-  const { _file, ...address } = (await Address.findOne(supplier.id)) ?? {}; // eslint-disable-line no-unused-vars
+  const { _file, _panFile, ...address } = (await Address.findOne(supplier.id)) ?? {}; // eslint-disable-line no-unused-vars
   ok(res, { ...supplier, address: address.id ? address : null });
 }
 const create = async (req, res) => ok(res, await SupplierService.create(req), 201);

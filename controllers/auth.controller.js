@@ -1,6 +1,7 @@
 const { randomUUID } = require("node:crypto");
 const config = require("../config");
 const UserModel = require("../models/user.model");
+const Permission = require("../models/permission.model");
 const CaptchaModel = require("../models/captcha.model");
 const History = require("../models/loginHistory.model");
 const Auth = require("../services/auth.service");
@@ -19,8 +20,12 @@ const { events, legacy } = config;
 /** The branch part of every session response: what is chosen now and what the user may choose from. */
 const scopePayload = (scope, options) => ({ scope, scopeOptions: options });
 
+/** What the browser may show: the Superadmin "*" (everything), everybody else their list of "<page>.<operation>" keys. */
+const permissionList = (role, keys) => (role === config.roles.SUPERADMIN ? ["*"] : [...keys]);
+
 const sessionPayload = (auth) => ({
   user: auth.user,
+  permissions: permissionList(auth.user.role, auth.permissions),
   csrfToken: auth.csrfToken,
   permissionVersion: auth.permissionVersion,
   permissionsRefreshed: auth.permissionsRefreshed,
@@ -97,6 +102,7 @@ async function login(req, res) {
   setSessionCookie(res, s.raw, s.absoluteExpiresAt);
   ok(res, {
     user: { id: user.id, employeeId: user.employee_id, name: user.name, roleId: user.role_id, role: user.role_code, roleName: user.role_name, roleLevel: user.hierarchy_level },
+    permissions: permissionList(user.role_code, await Permission.keysOf(user.id)),
     csrfToken: s.csrfToken,
     permissionVersion: user.permission_version,
     idleExpiresAt: s.idleExpiresAt,

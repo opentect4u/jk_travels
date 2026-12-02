@@ -6,6 +6,12 @@ const { scopeFilter } = require("../utils/scope");
 const { AppError, badRequest } = require("../utils/errors");
 const { ok } = require("../utils/response");
 const { stores } = require("../middleware/uploadDivisionRateFiles");
+const Doc = require("../models/divisionRateDocument.model");
+const Copy = require("../models/divisionRateCopy.model");
+const { withTransaction } = require("../models/MasterModule");
+const RateView = require("../models/divisionRateView.model");
+const DocService = require("../services/divisionRateDocument.service");
+const docStores = require("../middleware/uploadDivisionRateDocuments").stores;
 
 const R = config.divisionRate;
 /** An agreement belongs to a branch (its division's): branch mode sees that branch's agreements, Global mode sees all. */
@@ -125,4 +131,68 @@ async function saveCard(req, res) {
   ok(res, await RateService.saveCard(req.body, agreement, division));
 }
 
-module.exports = { contracts, getCard, saveCard, list, formOptions, get, create, update, file, listSets, setOptions, getSet, createSet, updateSet };
+// ---- contract documents + the printable rate chart ----------------------------------------------------------------------------
+/** GET /division-rates/:id/documents */
+async function documents(req, res) {
+  const agreement = await loadAgreement(req);
+  ok(res, { documents: await Doc.listFor(agreement.id), max: R.maxDocumentsPerContract, extensions: R.documentUpload.groups.document, maxBytes: R.documentUpload.kinds.document.maxBytes });
+}
+/** POST /division-rates/:id/documents (multipart, field "document") */
+async function addDocument(req, res) {
+  ok(res, await DocService.add(req, await loadAgreement(req)), 201);
+}
+/** PUT /division-rates/:id/documents/:docId/remove */
+async function removeDocument(req, res) {
+  const agreement = await loadAgreement(req);
+  const docId = positiveId(req.params.docId, "document");
+  await DocService.remove(agreement, docId);
+  ok(res, { id: docId });
+}
+/** GET /division-rates/:id/documents/:docId/file */
+async function documentFile(req, res) {
+  const agreement = await loadAgreement(req);
+  const doc = await Doc.find(agreement.id, positiveId(req.params.docId, "document"));
+  if (!doc) throw new AppError(404, "NOT_FOUND", "Document not found.");
+  const store = docStores.document;
+  res.type(store.contentTypeOf(doc.fileName)).set({
+    "Content-Disposition": `inline; filename="contract-${agreement.id}-document-${doc.id}${doc.fileName.slice(doc.fileName.lastIndexOf("."))}"`,
+    "Cache-Control": "private, max-age=300",
+  });
+  res.sendFile(store.fullPath(doc.fileName), (err) => err && !res.headersSent && res.status(404).json({ success: false, error: { code: "FILE_MISSING", message: "The file is missing on the server." } }));
+}
+/** GET /division-rates/:id/print : everything saved under one contract (dates, every rate set with its duty chart, document names) */
+async function printData(req, res) {
+  const agreement = await loadAgreement(req);
+  ok(res, {
+    division: { name: agreement.divisionName, customerName: agreement.customerName, branchName: agreement.branchName },
+    contract: { id: agreement.id, fromDate: agreement.fromDate, toDate: agreement.toDate, period: agreement.period },
+    sets: await RateView.sets(agreement.id),
+    documents: await Doc.listFor(agreement.id),
+  });
+}
+
+// ---- copy the rates of another customer / division ----------------------------------------------------------------------------
+/** GET /division-rates/:id/copy-sources : contracts (with customer, division, phone) the rates can be copied from */
+async function copySources(req, res) {
+  const agreement = await loadAgreement(req);
+  ok(res, { sources: await Copy.sources(divisionScopeOf(req), agreement.id) });
+}
+/** PUT /division-rates/:id/copy  { sourceAgreementId } : copies the vehicle groups, cities, duty charts, allowances and early start / night data into this contract */
+async function copyRates(req, res) {
+  const agreement = await loadAgreement(req);
+  const division = await Rate.divisionCard(agreement.divisionId, divisionScopeOf(req));
+  if (!division) throw new AppError(404, "NOT_FOUND", "Division not found.");
+  if (!division.billingPatternId) throw badRequest("VALIDATION_ERROR", "This division has no billing pattern yet. Set it on the division's edit page first.");
+  const sourceId = Number(req.body?.sourceAgreementId);
+  if (!Number.isInteger(sourceId) || sourceId <= 0 || sourceId === agreement.id) throw badRequest("VALIDATION_ERROR", "Choose the customer / division to copy from.");
+  const source = await Copy.findSource(sourceId, divisionScopeOf(req));
+  if (!source) throw new AppError(404, "NOT_FOUND", "The contract to copy from was not found.");
+  const result = await withTransaction(async (tx) => {
+    const done = await Copy.copyInto(agreement, division.billingPatternId, source.id, tx);
+    if (!done.sets) throw badRequest("NOTHING_TO_COPY", "The selected contract has no rates to copy.");
+    return done;
+  });
+  ok(res, { ...result, source: { customerName: source.customerName, divisionName: source.divisionName, fromDate: source.fromDate, toDate: source.toDate } });
+}
+
+module.exports = { copySources, copyRates, documents, addDocument, removeDocument, documentFile, printData, contracts, getCard, saveCard, list, formOptions, get, create, update, file, listSets, setOptions, getSet, createSet, updateSet };

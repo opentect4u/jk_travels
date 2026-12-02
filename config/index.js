@@ -138,8 +138,6 @@ module.exports = {
 
   /** Vehicle master (public.md_vehicle_details). */
   vehicle: {
-    /** Roles allowed to open the vehicle master. A vehicle belongs to one branch. */
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     /** A document that ends within this many days is shown as "expiring soon". */
     expiryWarnDays: 30,
     maxLength: { owner: 100, chassis: 30, engine: 30, carNo: 15 },
@@ -173,13 +171,11 @@ module.exports = {
 
   /** Customer master (public.md_company_customer_details). A customer belongs to one real branch; it may also be a supplier. */
   customer: {
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     maxLength: { name: 100, email: 100, address: 500, phone: 10 },
   },
 
   /** Division master (public.md_company_customer_division_details). A division belongs to a customer and takes that customer's branch. */
   division: {
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     maxLength: { name: 100, contactPerson: 100, email: 100, phone: 10 },
   },
 
@@ -188,13 +184,15 @@ module.exports = {
    * Rules follow the division's branch (its customer's).
    */
   divisionAddress: {
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     maxLength: { address: 500 },
     /** The GST certificate (optional). One folder under `upload.dir` (legacy folder name kept: assets/customer_details/gst). */
     upload: {
       dir: "uploads/division-addresses",
       groups: { document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
-      kinds: { gstAttach: { column: "gst_attach", folder: "gst", label: "GST certificate", group: "document", maxBytes: 2 * 1024 * 1024 } },
+      kinds: {
+        gstAttach: { column: "gst_attach", folder: "gst", label: "GST certificate", group: "document", maxBytes: 2 * 1024 * 1024 },
+        panAttach: { column: "pan_attach", folder: "pan", label: "PAN card", group: "document", maxBytes: 2 * 1024 * 1024 },
+      },
     },
   },
 
@@ -203,7 +201,6 @@ module.exports = {
    * division has booked for / billed to before. The old app only listed and edited them (they are created from bookings).
    */
   divisionGuest: {
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     maxLength: { name: 100, email: 100, address: 500, phone: 15 },
     phoneLength: { min: 8, max: 12 },
   },
@@ -213,7 +210,6 @@ module.exports = {
    * and duty charts (md_division_car_rate_chart_details: one row per duty type). An agreement belongs to a division and takes its branch.
    */
   divisionRate: {
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     /** Largest amount / distance / hours accepted in a rate field (the columns are 32-bit integers). */
     maxAmount: 9_999_999,
     maxPerKm: 99_999.99,
@@ -223,11 +219,17 @@ module.exports = {
       groups: { document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
       kinds: { agreementCopy: { column: "agreement_copy", folder: "agreement", label: "Agreement copy", group: "document", maxBytes: 2 * 1024 * 1024 } },
     },
+    /** Supporting documents of a contract: many per contract, one file per upload request. */
+    maxDocumentsPerContract: 20,
+    documentUpload: {
+      dir: "uploads/division-rates",
+      groups: { document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
+      kinds: { document: { column: "file_name", folder: "documents", label: "Document", group: "document", maxBytes: 5 * 1024 * 1024 } },
+    },
   },
 
   /** Booking person master (public.md_booking_person_details): the people of a customer division who make bookings. */
   bookingPerson: {
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     maxLength: { name: 100, email: 100 },
     phoneDigits: { min: 8, max: 12 }, // landlines with the area code are allowed, as in the old app
     maxPeoplePerSave: 20,
@@ -235,27 +237,27 @@ module.exports = {
 
   /** Supplier master (public.md_vendor_details): vehicle / driver suppliers, with their bank details. A supplier belongs to one real branch and may also be a customer. */
   supplier: {
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     maxLength: { name: 100, owner: 100, email: 100, bankText: 100, branchCode: 20, ifsc: 11, address: 300 },
     accountNoDigits: { min: 9, max: 18 },
   },
 
   /** Supplier addresses (public.md_vendor_address_details): billing address, GST / PAN / TDS details of a supplier per city. Rules follow the supplier's branch. */
   supplierAddress: {
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     maxLength: { address: 500 },
     maxPercent: 99, // the old form allowed two digits for GST % and TDS %
     /** The GST certificate (optional). One folder under `upload.dir`; only the generated name is stored in the database. */
     upload: {
       dir: "uploads/supplier-addresses",
       groups: { document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
-      kinds: { gstAttach: { column: "gst_attach", folder: "gst", label: "GST certificate", group: "document", maxBytes: 2 * 1024 * 1024 } },
+      kinds: {
+        gstAttach: { column: "gst_attach", folder: "gst", label: "GST certificate", group: "document", maxBytes: 2 * 1024 * 1024 },
+        panAttach: { column: "pan_attach", folder: "pan", label: "PAN card", group: "document", maxBytes: 2 * 1024 * 1024 },
+      },
     },
   },
 
   /** Supplier vehicles (public.md_vendor_car_details): the cars a supplier provides, by vehicle type and registration number. Rules follow the supplier's branch. */
   supplierVehicle: {
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     /** Registration number length (the old app allowed a bare last-4-digits number as well as the full one). */
     numberLength: { min: 4, max: 12 },
     /** A supplier cannot have two vehicles of the same type whose numbers end the same way (the old app's duplicate check). */
@@ -264,7 +266,6 @@ module.exports = {
 
   /** Supplier drivers (public.md_vendor_driver_details): the drivers a supplier provides. Rules follow the supplier's branch. */
   supplierDriver: {
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     maxLength: { name: 100 },
   },
 
@@ -273,7 +274,6 @@ module.exports = {
    * and duty charts (md_vendor_car_rate_chart_details). The same structure as the division agreements, but held by a supplier: what the supplier charges us.
    */
   supplierRate: {
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     maxAmount: 9_999_999,
     maxPerKm: 99_999.99,
     upload: {
@@ -281,15 +281,20 @@ module.exports = {
       groups: { document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
       kinds: { agreementCopy: { column: "agreement_copy", folder: "agreement", label: "Agreement copy", group: "document", maxBytes: 2 * 1024 * 1024 } },
     },
+    /** Supporting documents of a contract: many per contract, one file per upload request. */
+    maxDocumentsPerContract: 20,
+    documentUpload: {
+      dir: "uploads/supplier-rates",
+      groups: { document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
+      kinds: { document: { column: "file_name", folder: "documents", label: "Document", group: "document", maxBytes: 5 * 1024 * 1024 } },
+    },
   },
 
   /** Driver master (public.md_driver_details). */
   driver: {
-    /** Roles allowed to open the driver master. A driver belongs to one branch. */
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     /** A licence that ends within this many days is shown as "expiring soon". */
     licenceWarnDays: 30,
-    maxLength: { name: 100, email: 100, address: 500, phone: 10, dlNo: 30, aadharNo: 12, panNo: 10, voterIdNo: 20, money: 12 },
+    maxLength: { name: 100, email: 100, address: 500, phone: 10, dlNo: 30, aadharNo: 12, panNo: 10, voterIdNo: 20, money: 12, authLetterNo: 50 },
     /** Uploaded files, one folder per kind under `upload.dir`. Photo and licence are required when adding a driver. */
     upload: {
       dir: "uploads/drivers",
@@ -303,14 +308,13 @@ module.exports = {
         aadhar: { column: "aadhar", folder: "aadhar", label: "Aadhar", group: "document", maxBytes: 2 * 1024 * 1024 },
         pan: { column: "pan", folder: "pan", label: "PAN card", group: "document", maxBytes: 2 * 1024 * 1024 },
         voterId: { column: "voter_id", folder: "voter_id", label: "Voter ID card", group: "document", maxBytes: 2 * 1024 * 1024 },
+        authLetter: { column: "auth_letter", folder: "auth_letter", label: "Authorised letter", group: "document", maxBytes: 2 * 1024 * 1024 },
       },
     },
   },
 
   /** Employee master (public.md_employee_details). */
   employee: {
-    /** Roles allowed to open the employee master. An Admin can only manage people of a LOWER level than their own. */
-    manageRoles: ["SUPERADMIN", "ADMIN"],
     /** The only role that may change an employee code after it was generated. */
     codeEditRoles: ["SUPERADMIN"],
     /** Employee code: 3 digits, incremental (next = highest + 1). */
@@ -339,8 +343,6 @@ module.exports = {
 
   /** Branch master (public.md_company_details). */
   branch: {
-    /** Roles allowed to view / add / edit branches. */
-    manageRoles: ["SUPERADMIN"],
     codeMinLength: 2,
     codeMaxLength: 3, // legacy form limit
     maxLength: { name: 100, type: 50, code: 3, mobile: 20, email: 100, address: 500, gstNo: 15, panNo: 10 },
@@ -391,5 +393,46 @@ module.exports = {
     PASSWORD_CHANGED: "PASSWORD_CHANGED",
     USER_DEACTIVATED: "USER_DEACTIVATED",
     ACCOUNT_LOCKED: "ACCOUNT_LOCKED",
+  },
+
+  /** Per-user permissions: see config/permissions.js (the catalog of screens and operations). */
+  permissions: require("./permissions"),
+
+  /** User management screen (public.md_user): who may list the users, lock / unlock them and reset their password. */
+  userManagement: {
+    /** Optional note a Superadmin can give when locking an account (kept in the login history and the audit trail). */
+    maxLockNoteLength: 200,
+  },
+
+  /**
+   * Audit trail + system log (public.td_audit_trail). Every user action and every error the server returns is stored with the user, the time and the IP.
+   * Rows are never deleted, only soft deleted. Switched off while the automated tests run (node --test sets NODE_TEST_CONTEXT) so they do not fill the real table;
+   * the audit tests turn it on with AUDIT_ENABLED=1.
+   */
+  audit: {
+    enabled: bool(process.env.AUDIT_ENABLED, !process.env.NODE_TEST_CONTEXT),
+    /** The action flags stored in td_audit_trail.action_type (the table has a CHECK with the same list). */
+    actions: { LOGIN: "LOGIN", LOGOUT: "LOGOUT", LOGIN_FAILED: "LOGIN_FAILED", CLICK: "CLICK", VIEW: "VIEW", EDIT: "EDIT", CREATE: "CREATE", UPDATE: "UPDATE", DELETE: "DELETE", ERROR: "ERROR", SYSTEM: "SYSTEM" },
+    levels: { INFO: "INFO", WARN: "WARN", ERROR: "ERROR" },
+    /** What the browser may report about itself (the rest are written by the server). */
+    clientActions: ["CLICK", "VIEW", "EDIT"],
+    /** Who may open the audit trail screen and soft delete its records. */
+    /** Requests that are never written to the trail (polling / the trail's own plumbing). */
+    skipPaths: ["/api/health", "/api/audit/events", "/api/auth/captcha", "/api/auth/session", "/api/auth/public-key"],
+    /** Written by the sign-in code itself (with the right user and event), so the generic request logger only adds their ERRORS. */
+    authPaths: ["/api/auth/login", "/api/auth/logout", "/api/auth/change-password", "/api/auth/scope", "/api/users"],
+    /** GET requests that ARE recorded (they open a file); every other GET is just a screen refresh. */
+    viewPathSuffixes: ["/file", "/pan-file"],
+    /** Words used in the narration for the first part of an API path. */
+    moduleLabels: {
+      employees: "employee", suppliers: "supplier", "supplier-rates": "supplier rate", "supplier-rate-view": "supplier rate view", customers: "customer", divisions: "division",
+      "division-rates": "division rate", "booking-persons": "booking person", drivers: "driver", vehicles: "vehicle", branches: "branch", masters: "master", roles: "role", auth: "account", audit: "audit trail",
+    },
+    maxLabelLength: 120,
+    maxPathLength: 300,
+    maxEventsPerRequest: 20,
+    maxErrorDetailLength: 4000,
+    deleteReasonMinLength: 5,
+    deleteReasonMaxLength: 300,
   },
 };

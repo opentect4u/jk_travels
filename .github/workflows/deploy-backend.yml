@@ -44,13 +44,27 @@ jobs:
       - name: Upload backend
         run: |
           # Server-only paths are excluded so --delete never touches them:
-          #   .env (secrets), uploads (user files), node_modules (installed on server), db (migrations, not tracked in git)
+          #   .env (secrets), uploads (user files), node_modules (installed on server)
           rsync -az --delete \
             -e "ssh -i ~/.ssh/deploy_key -p ${{ secrets.SSH_PORT }}" \
             --exclude '/.git' --exclude '/.github' --exclude '/.env*' \
-            --exclude '/node_modules' --exclude '/uploads' --exclude '/db' \
+            --exclude '/node_modules' --exclude '/uploads' \
             --exclude '/CLAUDE.md' --exclude '/tests' --exclude '.DS_Store' \
             ./ "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}:${APP_DIR}/backend/"
+
+      - name: Run database migrations
+        run: |
+          # Runs on the server (the DB is reachable from there). cwd = app root so dotenv finds the server's .env.
+          # Only migrations not yet in public.schema_migrations are applied, each inside its own transaction.
+          # If one fails, this step fails and the app is NOT restarted.
+          ssh -i ~/.ssh/deploy_key -p "${{ secrets.SSH_PORT }}" \
+            "${{ secrets.SSH_USER }}@${{ secrets.SSH_HOST }}" bash -s <<'EOF'
+          set -e
+          NODE_ENV_DIR=$(ls -d "$HOME"/nodevenv/jktravel-application/*/ | sort -V | tail -1)
+          source "${NODE_ENV_DIR}bin/activate"
+          cd "$HOME/jktravel-application"
+          node backend/scripts/migrate.js
+          EOF
 
       - name: Restart app
         run: |

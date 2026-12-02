@@ -180,7 +180,8 @@ const optionalWhole = (v) => (str(v) === "" ? null : whole(v) ?? undefined);
 
 /**
  * PUT /division-rates/:id/card : saves the rates of ONE vehicle type + city (0 = all cities) inside a contract. Every duty type
- * comes with the request (figures may be blank); the allowances / early start / night fields are required like before.
+ * comes with the request (figures may be blank). Allowances / early start / night are NOT mandatory: a blank amount is saved as 0 and a blank
+ * time as the usual 06:00 / 22:00, so a first save works and the values can be filled in later.
  * `division` = Rate.divisionCard(): the billing pattern is the division's.
  */
 async function validateCard(body, { division }) {
@@ -195,13 +196,12 @@ async function validateCard(body, { division }) {
   else if (!(await Rate.idsThatExist("public.md_vehicle_type", "vehicle_type_id", [vehicleTypeId])).has(vehicleTypeId)) f.vehicleTypeId = "Unknown vehicle group.";
 
   for (const [key, label] of MONEY_FIELDS) {
-    out[key] = whole(b[key]);
-    if (out[key] === null) f[key] = str(b[key]) ? `${label} must be a whole number up to ${R.maxAmount.toLocaleString("en-IN")}.` : `${label} is required (enter 0 if none).`;
+    out[key] = str(b[key]) === "" ? 0 : whole(b[key]);
+    if (out[key] === null) f[key] = `${label} must be a whole number up to ${R.maxAmount.toLocaleString("en-IN")}.`;
   }
-  for (const [key, label] of [["earlyStartTime", "Early start time"], ["nightTime", "Night allowance time"]]) {
-    out[key] = str(b[key]);
-    if (!out[key]) f[key] = `${label} is required.`;
-    else if (!TIME.test(out[key])) f[key] = `${label} must be a time (HH:MM).`;
+  for (const [key, label, fallback] of [["earlyStartTime", "Early start time", "06:00"], ["nightTime", "Night allowance time", "22:00"]]) {
+    out[key] = str(b[key]) || fallback;
+    if (!TIME.test(out[key])) f[key] = `${label} must be a time (HH:MM).`;
   }
 
   if (!division.billingPatternId) f.billingPatternId = "This division has no billing pattern yet. Set it on the division's edit page first.";

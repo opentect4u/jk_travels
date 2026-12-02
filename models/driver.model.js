@@ -7,6 +7,9 @@ const TABLE = `public.md_driver_details d LEFT JOIN public.md_company_details cb
 /** Does the licence still run? 'expired' (before today), 'expiring' (within the warning window) or 'valid'. */
 const LICENCE_STATUS = `CASE WHEN d.dl_expire < CURRENT_DATE THEN 'expired' WHEN d.dl_expire <= CURRENT_DATE + ${Number(D.licenceWarnDays)} THEN 'expiring' ELSE 'valid' END`;
 
+/** Does the authorised letter still run? null when no validity date is saved. */
+const AUTH_STATUS = `CASE WHEN d.auth_letter_valid_upto IS NULL THEN NULL WHEN d.auth_letter_valid_upto < CURRENT_DATE THEN 'expired' WHEN d.auth_letter_valid_upto <= CURRENT_DATE + ${Number(D.licenceWarnDays)} THEN 'expiring' ELSE 'valid' END`;
+
 /** Columns the table can be sorted on (UI key -> SQL). */
 const SORTABLE = {
   name: "lower(d.name)", mobile: "d.contact_no1", dlNo: "upper(d.dl_no)", dlExpire: "d.dl_expire", status: "d.status",
@@ -37,11 +40,12 @@ const findFull = async (id, scope, tx) =>
     `d.driver_details_id AS id, d.name, d.gender, to_char(d.dob, 'YYYY-MM-DD') AS dob, d.contact_no1 AS mobile, d.contact_no2 AS mobile2, d.email,
      d.permanent_address AS "permanentAddress", d.present_address AS "presentAddress", d.dl_no AS "dlNo", to_char(d.dl_expire, 'YYYY-MM-DD') AS "dlExpire",
      ${LICENCE_STATUS} AS "licenceStatus", d.aadhar_no AS "aadharNo", d.pan_no AS "panNo", d.voter_id_no AS "voterIdNo",
-     d.salary, d.over_time AS "overtime", d.night_allowance AS "nightAllowance", d.over_night_allowance AS "overNightAllowance", d.km_allowance::text AS "kmAllowance",
+     d.salary, d.over_time AS "overtime", d.night_allowance AS "nightAllowance", d.over_night_allowance AS "overNightAllowance", d.km_allowance::text AS "kmAllowance", d.car_washing_charge::text AS "carWashingCharge",
+     d.auth_letter_no AS "authLetterNo", to_char(d.auth_letter_valid_upto, 'YYYY-MM-DD') AS "authLetterValidUpto", ${AUTH_STATUS} AS "authLetterStatus", (COALESCE(d.auth_letter, '') <> '') AS "hasAuthLetter",
      d.start_time AS "startTime", d.end_time AS "endTime", (d.status = '1') AS active, d.company_details_id AS "branchId", cb.company_name AS "branchName",
      (COALESCE(d.image, '') <> '') AS "hasImage", (COALESCE(d.dl, '') <> '') AS "hasDl", (COALESCE(d.aadhar, '') <> '') AS "hasAadhar",
      (COALESCE(d.pan, '') <> '') AS "hasPan", (COALESCE(d.voter_id, '') <> '') AS "hasVoterId",
-     json_build_object('image', COALESCE(d.image, ''), 'dl', COALESCE(d.dl, ''), 'aadhar', COALESCE(d.aadhar, ''), 'pan', COALESCE(d.pan, ''), 'voterId', COALESCE(d.voter_id, '')) AS "_files"`,
+     json_build_object('image', COALESCE(d.image, ''), 'dl', COALESCE(d.dl, ''), 'aadhar', COALESCE(d.aadhar, ''), 'pan', COALESCE(d.pan, ''), 'voterId', COALESCE(d.voter_id, ''), 'authLetter', COALESCE(d.auth_letter, '')) AS "_files"`,
     TABLE, `d.driver_details_id = $${scope.params.length + 1} AND ${scope.sql}`, "", [...scope.params, id], tx)).rows[0] || null;
 
 /** Is another driver already using this value? (case-insensitive; empty values never clash) */
@@ -58,7 +62,7 @@ const FIELDS = [
   ["permanent_address", (d) => d.permanentAddress], ["present_address", (d) => d.presentAddress],
   ["dl_no", (d) => d.dlNo], ["dl_expire", (d) => d.dlExpire], ["aadhar_no", (d) => d.aadharNo], ["pan_no", (d) => d.panNo], ["voter_id_no", (d) => d.voterIdNo],
   ["salary", (d) => d.salary], ["over_time", (d) => d.overtime], ["night_allowance", (d) => d.nightAllowance], ["over_night_allowance", (d) => d.overNightAllowance],
-  ["km_allowance", (d) => Number(d.kmAllowance)], ["start_time", (d) => d.startTime], ["end_time", (d) => d.endTime], ["status", (d) => (d.active ? "1" : "0")],
+  ["km_allowance", (d) => Number(d.kmAllowance)], ["car_washing_charge", (d) => d.carWashingCharge], ["auth_letter_no", (d) => d.authLetterNo], ["auth_letter_valid_upto", (d) => d.authLetterValidUpto || null], ["start_time", (d) => d.startTime], ["end_time", (d) => d.endTime], ["status", (d) => (d.active ? "1" : "0")],
 ];
 
 /** Returns the new id. `files` = { kind: storedName | "" }. */
