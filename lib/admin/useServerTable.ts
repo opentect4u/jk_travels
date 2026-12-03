@@ -38,6 +38,8 @@ interface Options<T> {
   transformRows?: (rows: T[]) => Promise<T[]>;
   /** Extra filters sent with every request (e.g. { vehicleTypeId: "3" }); empty values are left out. Changing them goes back to page 1. */
   extra?: Record<string, string>;
+  /** Ask the server again every this many seconds while the page is open (e.g. a list whose colours depend on the clock). */
+  refetchSeconds?: number;
 }
 
 const toPositiveInt = (v: string | null, fallback: number) => {
@@ -51,7 +53,7 @@ const toPositiveInt = (v: string | null, fallback: number) => {
  * page stays visible until the new one arrives, and the next page is fetched in the background.
  * Because the key starts with "admin", switching Global/branch scope throws these caches away and reloads them.
  */
-export function useServerTable<T>({ queryKey, endpoint, defaultSort, defaultDir = "asc", enabled = true, transformRows, extra }: Options<T>) {
+export function useServerTable<T>({ queryKey, endpoint, defaultSort, defaultDir = "asc", enabled = true, transformRows, extra, refetchSeconds }: Options<T>) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -105,6 +107,7 @@ export function useServerTable<T>({ queryKey, endpoint, defaultSort, defaultDir 
     placeholderData: keepPreviousData, // old rows stay on screen (dimmed) while the next page loads
     staleTime: adminTable.staleTimeMs,
     enabled,
+    refetchInterval: refetchSeconds ? refetchSeconds * 1000 : false,
     retry: (count, err) => count < 1 && !(err instanceof Error && "status" in err && [401, 403, 404].includes(Number(err.status))),
   });
 
@@ -129,5 +132,6 @@ export function useServerTable<T>({ queryKey, endpoint, defaultSort, defaultDir 
     if (data && !query.isPlaceholderData && params.page > data.totalPages) update({ page: data.totalPages });
   }, [data, query.isPlaceholderData, params.page, update]);
 
-  return { params, update, query, data, isInitialLoading: query.isPending, isRefreshing: query.isFetching && !query.isPending };
+  return { params, update, query, data, isInitialLoading: query.isPending, // a timed refresh of the same page happens silently (no dimming); a page / sort / filter change still shows the loading state
+    isRefreshing: query.isFetching && !query.isPending && (!refetchSeconds || query.isPlaceholderData) };
 }

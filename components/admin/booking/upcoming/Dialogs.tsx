@@ -1,0 +1,160 @@
+"use client";
+
+import { useState } from "react";
+import { Loader2, Plus, Trash2, TriangleAlert, UserRound } from "lucide-react";
+import { FormField, SearchableMultiSelect, inputClass } from "@/components/admin/form/controls";
+import { Modal } from "@/components/admin/ui/Modal";
+import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
+import { useAddGuest, useBookingDetail, useCancelBooking, useCloneBooking, useRemoveGuest, useSetLabels, useSetRemarks, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
+import { cn } from "@/lib/utils/cn";
+import { dateSpan, errorText, fieldErrors, showDate } from "./shared";
+
+interface Props { row: UpcomingRow; options: UpcomingOptions; onClose: () => void }
+const Footer = ({ children }: { children: React.ReactNode }) => <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">{children}</div>;
+const Banner = ({ text }: { text: string | null }) => (text ? <p role="alert" className="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200">{text}</p> : null);
+const Title = ({ row }: { row: UpcomingRow }) => <>{row.bookingNo}</>;
+const Saving = ({ busy, label }: { busy: boolean; label: string }) => <>{busy && <Loader2 className="size-4 animate-spin" aria-hidden />}{label}</>;
+
+/** Add / remove labels of a booking: the chosen set replaces the old one. */
+export function LabelsDialog({ row, options, onClose }: Props) {
+  const [ids, setIds] = useState<string[]>(row.labels.map((l) => String(l.id)));
+  const save = useSetLabels();
+  const submit = () => save.mutate({ id: row.id, labelIds: ids.map(Number) }, { onSuccess: onClose });
+  return (
+    <Modal open onClose={onClose} size="md" title="Labels">
+      <div className="min-h-[24rem] space-y-4 p-5">
+        <p className="text-sm text-slate-600">Booking <b className="font-mono"><Title row={row} /></b>. Tick the labels this booking should carry; untick to remove.</p>
+        <FormField label="Labels">{(a) => <SearchableMultiSelect {...a} name="labelIds" values={ids} onChange={setIds} options={options.labels.map((l) => ({ value: String(l.id), label: l.label, color: l.color }))} placeholder="Choose labels" searchPlaceholder="Search labels…" />}</FormField>
+        <Banner text={save.isError ? errorText(save.error) : null} />
+      </div>
+      <Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button><button type="button" className={btnPrimary} disabled={save.isPending} onClick={submit}><Saving busy={save.isPending} label="Save labels" /></button></Footer>
+    </Modal>
+  );
+}
+
+/** Edit the customer remarks and the JK Travels (operator) remarks. */
+export function RemarksDialog({ row, options, onClose }: Props) {
+  const d = useBookingDetail(row.id);
+  if (d.isPending) return <Modal open onClose={onClose} size="md" title="Remarks"><p className="p-10 text-center text-sm text-slate-500">Loading…</p></Modal>;
+  if (d.isError || !d.data) return <Modal open onClose={onClose} size="md" title="Remarks"><p role="alert" className="p-10 text-center text-sm font-medium text-red-600">{errorText(d.error)}</p></Modal>;
+  return <RemarksForm row={row} options={options} onClose={onClose} start={{ remarks: d.data.remarks ?? "", operatorNotes: d.data.operatorNotes ?? "" }} />;
+}
+function RemarksForm({ row, options, onClose, start }: Props & { start: { remarks: string; operatorNotes: string } }) {
+  const [v, setV] = useState(start);
+  const save = useSetRemarks();
+  const max = options.maxLength.remarks;
+  const errors = fieldErrors(save.error);
+  const submit = () => save.mutate({ id: row.id, ...v }, { onSuccess: onClose });
+  const area = (key: "remarks" | "operatorNotes", label: string) => (
+    <FormField label={label} error={errors[key]} aside={<span className="text-slate-400">{v[key].length}/{max}</span>}>
+      {(a) => <textarea {...a} rows={4} maxLength={max} value={v[key]} onChange={(e) => setV({ ...v, [key]: e.target.value })} className={cn(inputClass(errors[key]), "resize-y")} />}
+    </FormField>
+  );
+  return (
+    <Modal open onClose={onClose} size="md" title="Edit remarks">
+      <div className="space-y-4 p-5">
+        <p className="text-sm text-slate-600">Booking <b className="font-mono"><Title row={row} /></b></p>
+        {area("remarks", "Customer remarks")}{area("operatorNotes", "JK Travels remarks")}
+        <Banner text={save.isError && !Object.keys(errors).length ? errorText(save.error) : null} />
+      </div>
+      <Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button><button type="button" className={btnPrimary} disabled={save.isPending} onClick={submit}><Saving busy={save.isPending} label="Save remarks" /></button></Footer>
+    </Modal>
+  );
+}
+
+/** Cancel a booking: a reason is required and the action cannot be undone from this screen. */
+export function CancelDialog({ row, options, onClose }: Props) {
+  const [reason, setReason] = useState("");
+  const save = useCancelBooking();
+  const max = options.maxLength.cancelReason;
+  const errors = fieldErrors(save.error);
+  const submit = () => save.mutate({ id: row.id, reason }, { onSuccess: onClose });
+  return (
+    <Modal open onClose={onClose} size="md" title="Cancel booking">
+      <div className="space-y-4 p-5">
+        <p className="flex items-start gap-3 rounded-xl bg-amber-50 p-3.5 text-sm text-amber-900 ring-1 ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span>Booking <b className="font-mono">{row.bookingNo}</b> ({dateSpan(row.startDate, row.endDate)}, {row.customer}) will be cancelled and leave this list.</span></p>
+        <FormField label="Reason for cancelling" required error={errors.reason} aside={<span className="text-slate-400">{reason.length}/{max}</span>}>
+          {(a) => <textarea {...a} rows={3} maxLength={max} autoFocus value={reason} onChange={(e) => setReason(e.target.value)} className={cn(inputClass(errors.reason), "resize-y")} />}
+        </FormField>
+        <Banner text={save.isError && !errors.reason ? errorText(save.error) : null} />
+      </div>
+      <Footer><button type="button" className={btnOutline} onClick={onClose}>Keep booking</button><button type="button" disabled={save.isPending || !reason.trim()} onClick={submit} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"><Saving busy={save.isPending} label="Cancel booking" /></button></Footer>
+    </Modal>
+  );
+}
+
+/** Add or remove the guests of a booking (a booking always keeps at least one guest). */
+export function GuestsDialog({ row, options, onClose }: Props) {
+  const d = useBookingDetail(row.id);
+  const add = useAddGuest(), remove = useRemoveGuest();
+  const [g, setG] = useState({ name: "", phone: "", email: "", externalId: "" });
+  const errors = fieldErrors(add.error);
+  const guests = d.data?.guests ?? [];
+  const submit = () => add.mutate({ id: row.id, ...g }, { onSuccess: () => { setG({ name: "", phone: "", email: "", externalId: "" }); void d.refetch(); } });
+  const del = (guestId: number) => remove.mutate({ id: row.id, guestId }, { onSuccess: () => void d.refetch() });
+  const field = (key: keyof typeof g, label: string, extra?: { type?: string; max?: number }) => (
+    <FormField label={label} required={key === "name"} error={errors[key]}>{(a) => <input {...a} type={extra?.type ?? "text"} maxLength={extra?.max} value={g[key]} onChange={(e) => setG({ ...g, [key]: e.target.value })} className={inputClass(errors[key])} />}</FormField>
+  );
+  return (
+    <Modal open onClose={onClose} size="lg" title="Add / remove guests">
+      <div className="space-y-5 p-5">
+        <p className="text-sm text-slate-600">Booking <b className="font-mono"><Title row={row} /></b>. Guests are saved at once.</p>
+        {d.isPending ? <p className="text-sm text-slate-500">Loading guests…</p> : (
+          <ul className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">
+            {guests.map((x) => (
+              <li key={x.id} className="flex items-center gap-3 px-3.5 py-2.5">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand/10 text-brand"><UserRound className="size-4" aria-hidden /></span>
+                <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold text-slate-900">{x.name}</p><p className="truncate text-xs text-slate-500">{[x.phone, x.email, x.externalId && `ID ${x.externalId}`].filter(Boolean).join(" · ") || "No contact details"}</p></div>
+                <button type="button" onClick={() => del(x.id)} disabled={remove.isPending || guests.length <= 1} title={guests.length <= 1 ? "A booking needs at least one guest" : `Remove ${x.name}`} aria-label={`Remove ${x.name}`} className="grid size-9 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600 disabled:cursor-not-allowed disabled:opacity-40"><Trash2 className="size-4" /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <Banner text={remove.isError ? errorText(remove.error) : null} />
+        <fieldset className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200" disabled={guests.length >= options.maxGuests}>
+          <legend className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Add a guest {guests.length >= options.maxGuests && `(limit of ${options.maxGuests} reached)`}</legend>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">{field("name", "Guest name", { max: options.maxLength.guestName })}{field("phone", "Phone", { type: "tel", max: options.phoneDigits.max })}{field("email", "Email", { type: "email", max: options.maxLength.email })}{field("externalId", "ID", { max: options.maxLength.externalId })}</div>
+          <div className="mt-3 flex justify-end"><button type="button" className={btnPrimary} disabled={add.isPending || !g.name.trim()} onClick={submit}>{add.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />} Add guest</button></div>
+        </fieldset>
+      </div>
+      <Footer><button type="button" className={btnOutline} onClick={onClose}>Done</button></Footer>
+    </Modal>
+  );
+}
+
+const addDays = (s: string, n: number) => new Date(Date.parse(`${s}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+const span = (a: string, b: string) => Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000);
+
+/** Copy the booking's duty details to a new booking for other dates (priced from the rates of the new date, like any new booking). */
+export function CloneDialog({ row, onClose }: Props) {
+  const [start, setStart] = useState(addDays(row.startDate, 1));
+  const [end, setEnd] = useState(addDays(row.endDate, 1));
+  const clone = useCloneBooking();
+  const errors = fieldErrors(clone.error);
+  const made = clone.data?.bookings;
+  const submit = () => clone.mutate({ id: row.id, startDate: start, endDate: end });
+  return (
+    <Modal open onClose={onClose} size="md" title="Clone duty details">
+      <div className="space-y-4 p-5">
+        <p className="text-sm text-slate-600">Copies booking <b className="font-mono">{row.bookingNo}</b> ({row.customer} · {row.division}, {row.vehicleType}, {row.duty}) with its guests, labels, addresses and remarks. The new booking gets its own number and the rate of its date.</p>
+        {made ? (
+          <div role="status" className="rounded-xl bg-emerald-50 p-4 ring-1 ring-emerald-200">
+            <p className="text-sm font-bold text-emerald-800">{made.length > 1 ? `${made.length} bookings created` : "Booking created"}</p>
+            <ul className="mt-2 space-y-1 text-sm text-emerald-900">{made.map((b) => <li key={b.id}><span className="font-mono font-bold">{b.bookingNo}</span> · {dateSpan(b.startDate, b.endDate)}</li>)}</ul>
+          </div>
+        ) : (
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">
+            <FormField label="Start date" required error={errors.startDate}>{(a) => <input {...a} type="date" value={start} onChange={(e) => { const was = span(start, end); setStart(e.target.value); if (e.target.value) setEnd(addDays(e.target.value, Math.max(was, 0))); }} className={inputClass(errors.startDate)} />}</FormField>
+            <FormField label="End date" required error={errors.endDate}>{(a) => <input {...a} type="date" value={end} min={start || undefined} onChange={(e) => setEnd(e.target.value)} className={inputClass(errors.endDate)} />}</FormField>
+            <p className="text-xs text-slate-500 sm:col-span-2">Original: {dateSpan(row.startDate, row.endDate)}. A Local duty over several days becomes one booking per day.</p>
+          </div>
+        )}
+        <Banner text={clone.isError && !errors.startDate && !errors.endDate ? errorText(clone.error) : null} />
+      </div>
+      <Footer>
+        <button type="button" className={btnOutline} onClick={onClose}>{made ? "Close" : "Cancel"}</button>
+        {!made && <button type="button" className={btnPrimary} disabled={clone.isPending || !start || !end} onClick={submit}><Saving busy={clone.isPending} label={`Create copy for ${showDate(start)}`} /></button>}
+      </Footer>
+    </Modal>
+  );
+}

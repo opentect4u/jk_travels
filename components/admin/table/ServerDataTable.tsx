@@ -44,6 +44,10 @@ interface Props<T> {
   transformRows?: (rows: T[]) => Promise<T[]>;
   /** Extra filters sent with every request, e.g. { vehicleTypeId: "3" } (keep the object stable with useMemo). Changing them goes back to page 1. */
   extra?: Record<string, string>;
+  /** Re-fetch the page every this many seconds while it is open. */
+  refetchSeconds?: number;
+  /** Extra classes for a row (e.g. a colour tint). */
+  rowClassName?: (row: T) => string | undefined;
 }
 
 const hideClass = { sm: "hidden sm:table-cell", md: "hidden md:table-cell", lg: "hidden lg:table-cell", xl: "hidden xl:table-cell" } as const;
@@ -53,8 +57,8 @@ const alignClass = { left: "text-left", center: "text-center", right: "text-righ
  * THE data table of the admin portal. A page only describes its columns and names the endpoint; paging, sorting, search,
  * loading and error states, and the URL state all live here. Rows come from the backend one page at a time.
  */
-export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaultSort, defaultDir, searchPlaceholder = "Search…", toolbar, emptyTitle = "No records found", emptyHint, enabled = true, disabledMessage = "This list is not connected to the backend yet.", transformRows, extra }: Props<T>) {
-  const { params, update, query, data, isInitialLoading, isRefreshing } = useServerTable<T>({ queryKey, endpoint, defaultSort, defaultDir, enabled, transformRows, extra });
+export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaultSort, defaultDir, searchPlaceholder = "Search…", toolbar, emptyTitle = "No records found", emptyHint, enabled = true, disabledMessage = "This list is not connected to the backend yet.", transformRows, extra, refetchSeconds, rowClassName }: Props<T>) {
+  const { params, update, query, data, isInitialLoading, isRefreshing } = useServerTable<T>({ queryKey, endpoint, defaultSort, defaultDir, enabled, transformRows, extra, refetchSeconds });
 
   // search box: typing is instant, the request is sent after a short pause
   const [text, setText] = useState(params.search);
@@ -163,7 +167,7 @@ export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaul
               />
             ) : (
               rows.map((row) => (
-                <tr key={rowKey(row)} className="transition-colors hover:bg-brand/[0.04]">
+                <tr key={rowKey(row)} className={cn("transition-colors hover:bg-brand/[0.04]", rowClassName?.(row))}>
                   {columns.map((c) => (
                     <td key={c.key} className={cn("overflow-hidden px-5 py-3.5 align-middle text-slate-700", alignClass[c.align ?? "left"], c.hideBelow && hideClass[c.hideBelow], c.className)}>
                       {c.cell ? c.cell(row) : (String((row as Record<string, unknown>)[c.key] ?? "") || <span className="text-slate-300">—</span>)}

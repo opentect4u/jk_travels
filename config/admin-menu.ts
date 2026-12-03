@@ -70,8 +70,9 @@ export const adminMenu: MenuGroup[] = [
         label: "Bookings",
         icon: CalendarCheck,
         links: [
-          { label: "New Booking", href: "/admin/booking/new", permission: "new_booking" },
-          ...list("/admin/booking/list", [["upcoming", "Upcoming"], ["booked", "Booked"], ["allotted", "Allotted"], ["dispatched", "Dispatched"], ["cancelled", "Cancelled"], ["all", "All Bookings"]]),
+          { label: "New Booking", href: "/admin/booking/new", perm: "bookings", description: "Book a vehicle for a customer" },
+          { label: "Upcoming", href: "/admin/booking/list/upcoming", perm: "upcoming-bookings", description: "Booked and allotted bookings of the next days" },
+          ...list("/admin/booking/list", [["booked", "Booked"], ["allotted", "Allotted"], ["dispatched", "Dispatched"], ["cancelled", "Cancelled"], ["all", "All Bookings"]]),
         ],
       },
       {

@@ -1,0 +1,420 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useMemo, useRef, useState, type FormEvent } from "react";
+import { AlertTriangle, CalendarClock, CircleAlert, FileUp, Loader2, MapPin, Plus, Save, Trash2, Users, Building2, Search } from "lucide-react";
+import { FormField, SearchableMultiSelect, SearchableSelect, SegmentedField, inputClass } from "@/components/admin/form/controls";
+import { Modal } from "@/components/admin/ui/Modal";
+import { ApiError } from "@/lib/api/client";
+import { fetchGuests, fetchPeople, fetchPrice, checkPhone, useBookingFormOptions, useCreateBooking, useRateOptions, useUploadBookingDocument, type BookingFormOptions, type CreatedBookings, type PriceResult } from "@/lib/admin/bookings";
+import { cn } from "@/lib/utils/cn";
+import { ContactFields, blankContact, type Contact } from "./ContactFields";
+import { DocumentPicker } from "./DocumentPicker";
+import { BookingDone, type UploadRow } from "./BookingDone";
+
+type Errors = Record<string, string>;
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+
+interface FormState {
+  customerId: string; divisionId: string;
+  startDate: string; endDate: string; reportingTimeId: string; dropTimeId: string; garageBeforeId: string;
+  cityId: string; vehicleTypeId: string; dutyTypeId: string; dispatchCityId: string; billTo: string; bookingType: string;
+  reportingAddress: string; dropAddress: string; sameAddress: boolean; shortReportingAddress: string; flightTrainNumber: string;
+  labelIds: string[]; remarks: string; operatorNotes: string;
+}
+const BLANK: FormState = {
+  customerId: "", divisionId: "", startDate: "", endDate: "", reportingTimeId: "", dropTimeId: "", garageBeforeId: "", cityId: "", vehicleTypeId: "", dutyTypeId: "", dispatchCityId: "", billTo: "", bookingType: "",
+  reportingAddress: "", dropAddress: "", sameAddress: false, shortReportingAddress: "", flightTrainNumber: "", labelIds: [], remarks: "", operatorNotes: "",
+};
+
+/** Somebody already uses a phone number the user typed: ask whether to keep it. */
+interface Clash { kind: "person" | "guest"; key: number; phone: string; names: string[] }
+
+const dayCount = (a: string, b: string) => (DATE.test(a) && DATE.test(b) ? Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000) + 1 : 0);
+const showDate = (s: string) => s.split("-").reverse().join("-");
+const rupees = (n: number) => `₹ ${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
+const asOptions = (list: { id: number; label: string }[] | undefined) => (list ?? []).map((x) => ({ value: String(x.id), label: x.label }));
+
+/** The whole screen: fill it in, save, then see the booking number(s) while the documents upload. */
+export function BookingForm() {
+  const options = useBookingFormOptions();
+  const opts = options.data;
+  const [round, setRound] = useState(0); // "Add another booking" starts over with a fresh form
+  return opts ? <BookingFormBody key={round} opts={opts} onAnother={() => setRound((r) => r + 1)} /> : (
+    options.isError
+      ? <div role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 ring-1 ring-amber-200">Could not load the booking form. Reload the page to try again.</div>
+      : <div className="space-y-5" aria-busy aria-label="Loading">{[0, 1, 2].map((i) => <div key={i} className="h-48 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" />)}</div>
+  );
+}
+
+function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnother: () => void }) {
+  const router = useRouter();
+  const create = useCreateBooking();
+  const upload = useUploadBookingDocument();
+  const formRef = useRef<HTMLFormElement>(null);
+
+  const [f, setF] = useState<FormState>(() => ({ ...BLANK, startDate: opts.startDate.today, endDate: opts.startDate.today }));
+  const [person, setPerson] = useState<Contact>(blankContact);
+  const [guests, setGuests] = useState<Contact[]>(() => [blankContact()]);
+  const [files, setFiles] = useState<File[]>([]);
+  const [errors, setErrors] = useState<Errors>({});
+  const [formError, setFormError] = useState<string | null>(null);
+  const [price, setPrice] = useState<{ key: string; data: PriceResult } | null>(null);
+  const [priceBusy, setPriceBusy] = useState(false);
+  const [priceError, setPriceError] = useState<string | null>(null);
+  const [clash, setClash] = useState<Clash | null>(null);
+  const [done, setDone] = useState<{ result: CreatedBookings; uploads: UploadRow[]; busy: boolean } | null>(null);
+
+  const clear = (...keys: string[]) => setErrors((e) => { const n = { ...e }; for (const k of keys) delete n[k]; return n; });
+  const set = (patch: Partial<FormState>, ...clearKeys: string[]) => { setF((s) => ({ ...s, ...patch })); clear(...Object.keys(patch), ...clearKeys); };
+
+  // ---- customer -> division -> (start date) -> city -> vehicle type -> duty type ----------------------------------------------------
+  const customers = useMemo(() => {
+    const seen = new Map<number, { value: string; label: string }>();
+    for (const d of opts.divisions) if (!seen.has(d.customerId)) seen.set(d.customerId, { value: String(d.customerId), label: `${d.customerName}${opts.showBranch && d.branchName ? ` · ${d.branchName}` : ""}` });
+    return [...seen.values()];
+  }, [opts]);
+  const divisionOptions = useMemo(() => opts.divisions.filter((d) => String(d.customerId) === f.customerId).map((d) => ({ value: String(d.id), label: d.name })), [opts, f.customerId]);
+  const division = opts.divisions.find((d) => String(d.id) === f.divisionId) ?? null;
+  const peopleReady = Boolean(division);
+
+  const startOk = DATE.test(f.startDate) && f.startDate >= opts.startDate.min && f.startDate <= opts.startDate.max;
+  const rates = useRateOptions(f.divisionId, startOk ? f.startDate : "");
+  const tree = rates.data;
+  const cityNode = tree?.cities.find((c) => String(c.id) === f.cityId);
+  const vehicleNode = cityNode?.vehicles.find((v) => String(v.id) === f.vehicleTypeId);
+  const dutyNode = vehicleNode?.duties.find((d) => String(d.id) === f.dutyTypeId);
+  // a choice that is not offered for this division / date is treated as not chosen (derived, so a date change needs no effect)
+  const cityId = cityNode ? f.cityId : "", vehicleTypeId = vehicleNode ? f.vehicleTypeId : "", dutyTypeId = dutyNode ? f.dutyTypeId : "";
+  const dropTimeId = f.dropTimeId || (opts.defaultDropTimeId ? String(opts.defaultDropTimeId) : "");
+  const dispatchCityId = f.dispatchCityId || cityId;
+  const dropAddress = f.sameAddress ? f.reportingAddress : f.dropAddress;
+
+  const priceKey = [f.divisionId, f.startDate, cityId, vehicleTypeId, dutyTypeId].join("|");
+  const priceShown = price && price.key === priceKey ? price.data : null;
+  const canPrice = Boolean(f.divisionId && startOk && cityId && vehicleTypeId && dutyTypeId);
+  const span = dayCount(f.startDate, f.endDate);
+  const splitting = Boolean(dutyNode && opts.onePerDayCategoryIds.includes(dutyNode.categoryId) && span > 1);
+
+  function changeDivision(divisionId: string) {
+    set({ divisionId, cityId: "", vehicleTypeId: "", dutyTypeId: "", dispatchCityId: "" }, "customerId", "price");
+    setPerson(blankContact()); setGuests([blankContact()]); // saved people belong to one division
+  }
+  function changeCustomer(customerId: string) {
+    const only = opts.divisions.filter((d) => String(d.customerId) === customerId);
+    if (only.length === 1) { set({ customerId }); changeDivision(String(only[0].id)); return; }
+    set({ customerId, divisionId: "", cityId: "", vehicleTypeId: "", dutyTypeId: "", dispatchCityId: "" }, "divisionId");
+    setPerson(blankContact()); setGuests([blankContact()]);
+  }
+  function changeStart(startDate: string) {
+    set({ startDate, ...(!f.endDate || f.endDate < startDate ? { endDate: startDate } : {}) }, "endDate", "price");
+  }
+
+  async function getPrice() {
+    if (!canPrice || priceBusy) return;
+    setPriceBusy(true); setPriceError(null); clear("price");
+    try {
+      const data = await fetchPrice({ divisionId: f.divisionId, date: f.startDate, cityId, vehicleTypeId, dutyTypeId });
+      setPrice({ key: priceKey, data });
+    } catch (err) {
+      setPrice(null);
+      setPriceError(err instanceof ApiError && err.status === 404 ? "No rate is set for this choice on the start date." : err instanceof Error ? err.message : "Could not fetch the price.");
+    } finally { setPriceBusy(false); }
+  }
+
+  // ---- booking person / guests: phone numbers are checked against the database --------------------------------------------------------
+  const patchGuest = (key: number, patch: Partial<Contact>) => setGuests((g) => g.map((x) => (x.key === key ? { ...x, ...patch } : x)));
+  const patchContact = (kind: "person" | "guest", key: number, patch: Partial<Contact>) => {
+    if (kind === "person") setPerson((p) => ({ ...p, ...patch })); else patchGuest(key, patch);
+    clear(...(kind === "person" ? ["person"] : [`guests.${guests.findIndex((g) => g.key === key)}`]).flatMap((p) => ["name", "phone", "email", "externalId"].map((x) => `${p}.${x}`)));
+  };
+
+  /** true = fine to go on; false = a clash is waiting for the user's answer. The server stays the authority. */
+  async function phoneIsFine(kind: "person" | "guest", c: Contact): Promise<boolean> {
+    const phone = c.phone.trim();
+    if (!phone || phone === c.confirmedPhone || phone.length < opts.phoneDigits.min || !division) return true;
+    const names: string[] = [];
+    if (kind === "guest") for (const g of guests) if (g.key !== c.key && g.phone.trim() === phone) names.push(g.name.trim() || "another guest of this booking");
+    try {
+      const r = await checkPhone(kind, String(division.id), phone, c.id ?? 0);
+      names.push(...r.matches.map((m) => m.name));
+    } catch { return true; }
+    if (names.length) { setClash({ kind, key: c.key, phone, names: [...new Set(names)] }); return false; }
+    markConfirmed(kind, c.key, phone);
+    return true;
+  }
+  const markConfirmed = (kind: "person" | "guest", key: number, phone: string) => {
+    if (kind === "person") setPerson((p) => (p.phone.trim() === phone ? { ...p, confirmedPhone: phone } : p));
+    else setGuests((g) => g.map((x) => (x.key === key && x.phone.trim() === phone ? { ...x, confirmedPhone: phone } : x)));
+  };
+  function answerClash(keep: boolean) {
+    const c = clash; if (!c) return;
+    setClash(null);
+    if (keep) { markConfirmed(c.kind, c.key, c.phone); return; }
+    const empty = (x: Contact) => (x.key === c.key && x.phone.trim() === c.phone ? { ...x, phone: "", confirmedPhone: "" } : x);
+    if (c.kind === "person") setPerson(empty); else setGuests((g) => g.map(empty));
+    const input = `${c.kind === "person" ? "person" : `guests.${guests.findIndex((g) => g.key === c.key)}`}.phone`;
+    setTimeout(() => formRef.current?.querySelector<HTMLElement>(`[name="${input}"]`)?.focus(), 0);
+  }
+
+  // ---- validation (the server checks again) ---------------------------------------------------------------------------------------------
+  function validate(): Errors {
+    const e: Errors = {};
+    const phoneRe = new RegExp(`^\\d{${opts.phoneDigits.min},${opts.phoneDigits.max}}$`);
+    const contact = (c: Contact, key: string, phoneRequired: boolean) => {
+      if (!c.name.trim()) e[`${key}.name`] = "Enter the name.";
+      if (!c.phone.trim()) { if (phoneRequired) e[`${key}.phone`] = "Enter the phone number."; }
+      else if (!(c.id !== null && c.phone.trim() === c.savedPhone) && !phoneRe.test(c.phone.trim())) e[`${key}.phone`] = `Enter ${opts.phoneDigits.min}-${opts.phoneDigits.max} digits (numbers only).`;
+      if (c.email.trim() && !(c.id !== null && c.email.trim() === c.savedEmail) && !EMAIL.test(c.email.trim())) e[`${key}.email`] = "Enter a valid email address.";
+    };
+    if (!f.customerId) e.customerId = "Select the customer.";
+    if (!f.divisionId) e.divisionId = "Select the division.";
+    contact(person, "person", true);
+    guests.forEach((g, i) => contact(g, `guests.${i}`, false));
+    if (!startOk) e.startDate = DATE.test(f.startDate) ? `The start date must be between ${showDate(opts.startDate.min)} and ${showDate(opts.startDate.max)}.` : "Choose the start date.";
+    if (!DATE.test(f.endDate)) e.endDate = "Choose the end date.";
+    else if (DATE.test(f.startDate) && f.endDate < f.startDate) e.endDate = "The end date cannot be before the start date.";
+    else if (span > opts.maxDays) e.endDate = `A booking can cover at most ${opts.maxDays} days.`;
+    if (!f.reportingTimeId) e.reportingTimeId = "Select the reporting time.";
+    if (!dropTimeId) e.dropTimeId = "Select the estimated drop time.";
+    if (!f.garageBeforeId) e.garageBeforeId = "Select when to start from the garage.";
+    if (!cityId) e.cityId = "Select the city.";
+    if (!vehicleTypeId) e.vehicleTypeId = "Select the vehicle type.";
+    if (!dutyTypeId) e.dutyTypeId = "Select the duty type.";
+    if (!dispatchCityId) e.dispatchCityId = "Select the dispatch city.";
+    if (!f.billTo) e.billTo = "Select who to bill.";
+    if (!f.bookingType) e.bookingType = "Select the booking type.";
+    if (!e.cityId && !e.vehicleTypeId && !e.dutyTypeId && !e.startDate && !priceShown) e.price = "Click Get Price to fetch the rates for this choice.";
+    return e;
+  }
+  const focusFirst = (e: Errors) => {
+    const first = Object.keys(e)[0];
+    if (!first) return;
+    formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
+    if (first === "price") document.getElementById("price-card")?.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
+
+  // ---- save, then upload the documents -----------------------------------------------------------------------------------------------------
+  async function runUploads(result: CreatedBookings, rows: UploadRow[]) {
+    const ids = result.bookings.map((b) => b.id);
+    setDone({ result, uploads: rows, busy: true });
+    for (const row of rows) {
+      if (row.status === "done") continue;
+      const file = files.find((x) => x.name === row.name && x.size === row.size);
+      let next: Partial<UploadRow>;
+      if (!file) next = { status: "failed", message: "The file is no longer available." };
+      else {
+        try { await upload(ids[0], file, ids.slice(1)); next = { status: "done", message: undefined }; }
+        catch (err) { next = { status: "failed", message: err instanceof ApiError ? (err.fields.document ?? err.message) : "Upload failed." }; }
+      }
+      setDone((d) => (d ? { ...d, uploads: d.uploads.map((u) => (u.name === row.name && u.size === row.size ? { ...u, ...next } : u)) } : d));
+    }
+    setDone((d) => (d ? { ...d, busy: false } : d));
+  }
+
+  async function onSubmit(ev: FormEvent) {
+    ev.preventDefault();
+    if (create.isPending) return;
+    setFormError(null);
+    const e = validate();
+    setErrors(e);
+    if (Object.keys(e).length) return focusFirst(e);
+    if (!(await phoneIsFine("person", person))) return;
+    for (const g of guests) if (!(await phoneIsFine("guest", g))) return;
+    const contactBody = (c: Contact) => ({ id: c.id, name: c.name.trim(), phone: c.phone.trim(), email: c.email.trim(), externalId: c.externalId.trim() });
+    try {
+      const result = await create.mutateAsync({
+        divisionId: f.divisionId, customerId: f.customerId, person: contactBody(person), guests: guests.map(contactBody),
+        startDate: f.startDate, endDate: f.endDate, reportingTimeId: f.reportingTimeId, dropTimeId, garageBeforeId: f.garageBeforeId,
+        cityId, vehicleTypeId, dutyTypeId, reportingAddress: f.reportingAddress.trim(), dropAddress: dropAddress.trim(), shortReportingAddress: f.shortReportingAddress.trim(),
+        flightTrainNumber: f.flightTrainNumber.trim(), dispatchCityId, billTo: f.billTo, bookingType: f.bookingType, labelIds: f.labelIds, remarks: f.remarks.trim(), operatorNotes: f.operatorNotes.trim(),
+      });
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      await runUploads(result, files.map((x) => ({ name: x.name, size: x.size, status: "waiting" as const })));
+    } catch (err) {
+      if (err instanceof ApiError && Object.keys(err.fields).length) { setErrors(err.fields); focusFirst(err.fields); setFormError("Please correct the highlighted fields."); }
+      else setFormError(err instanceof Error ? err.message : "Could not save the booking. Please try again.");
+    }
+  }
+
+  if (done) {
+    return (
+      <BookingDone result={done.result} uploads={done.uploads} busy={done.busy} onAnother={onAnother} onHome={() => router.push("/admin/dashboard")}
+        onRetry={() => runUploads(done.result, done.uploads.map((u) => (u.status === "failed" ? { ...u, status: "waiting" as const } : u)))} />
+    );
+  }
+
+  const ctl = (name: string) => ({ name, error: errors[name] });
+  const tile = (label: string, value: string | null) => (
+    <div className={cn("rounded-xl px-3 py-1.5 ring-1", value ? "bg-brand/5 ring-brand/20" : "bg-slate-50 ring-slate-200")}>
+      <dt className="text-[11px] font-medium text-slate-500">{label}</dt>
+      <dd className={cn("text-sm font-bold tabular-nums", value ? "text-slate-900" : "text-slate-300")}>{value || "—"}</dd>
+    </div>
+  );
+
+  return (
+    <form ref={formRef} onSubmit={onSubmit} noValidate className="space-y-3 pb-20">
+      {formError && <div role="alert" className="flex items-start gap-3 rounded-xl bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200"><CircleAlert className="mt-0.5 size-5 shrink-0" /> {formError}</div>}
+
+      {/* One column, top to bottom, in the order the data is entered: Tab always moves to the next field. */}
+      <Card icon={<Building2 className="size-4" />} title="Customer and booking person">
+        <FormField label="Customer" required error={errors.customerId} className="md:col-span-1 xl:col-span-6">
+          {(a) => <SearchableSelect {...a} {...ctl("customerId")} value={f.customerId} onChange={changeCustomer} options={customers} placeholder="Select customer" searchPlaceholder="Search customer…" />}
+        </FormField>
+        <FormField label="Division" required error={errors.divisionId} className="md:col-span-1 xl:col-span-6">
+          {(a) => <SearchableSelect {...a} {...ctl("divisionId")} value={f.divisionId} onChange={changeDivision} options={divisionOptions} disabled={!f.customerId} placeholder={f.customerId ? "Select division" : "Select the customer first"} searchPlaceholder="Search division…" />}
+        </FormField>
+        <ContactFields className="md:col-span-2 xl:col-span-12" prefix="person" contact={person} errors={errors} options={opts} noun="person" disabled={!peopleReady}
+          load={(q) => fetchPeople(f.divisionId, q)} onChange={(p) => patchContact("person", person.key, p)} onPhoneBlur={() => void phoneIsFine("person", person)} />
+      </Card>
+
+      <Card icon={<Users className="size-4" />} title="Guest details" body="space-y-3">
+        {errors.guests && <p role="alert" className="text-sm font-medium text-red-600">{errors.guests}</p>}
+        {guests.map((g, i) => (
+          <ContactFields key={g.key} prefix={`guests.${i}`} contact={g} errors={errors} options={opts} noun="guest" disabled={!peopleReady}
+            load={(q) => fetchGuests(f.divisionId, q)} onChange={(p) => patchContact("guest", g.key, p)} onPhoneBlur={() => void phoneIsFine("guest", g)}
+            trailing={<button type="button" tabIndex={-1} onClick={() => { setGuests((x) => x.filter((y) => y.key !== g.key)); clear("guests"); }} disabled={guests.length === 1}
+              className="inline-flex size-10 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-30" aria-label={`Delete guest ${i + 1}`} title="Delete this guest"><Trash2 className="size-4" /></button>} />
+        ))}
+        <button type="button" onClick={() => { setGuests((g) => [...g, blankContact()]); clear("guests"); }} disabled={!peopleReady || guests.length >= opts.maxGuests}
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-brand ring-1 ring-brand/30 hover:bg-brand/10 disabled:opacity-50"><Plus className="size-4" /> Add guest</button>
+      </Card>
+
+      <Card icon={<CalendarClock className="size-4" />} title="Trip and rates">
+        <FormField label="Start date" required error={errors.startDate} className="xl:col-span-3">
+          {(a) => <input {...a} name="startDate" type="date" value={f.startDate} min={opts.startDate.min} max={opts.startDate.max} onChange={(e) => changeStart(e.target.value)} className={inputClass(errors.startDate)} />}
+        </FormField>
+        <FormField label="End date" required error={errors.endDate} className="xl:col-span-3" aside={splitting ? <span className="text-amber-600">{span} bookings, one per day</span> : null}>
+          {(a) => <input {...a} name="endDate" type="date" value={f.endDate} min={f.startDate || opts.startDate.min} onChange={(e) => set({ endDate: e.target.value })} className={inputClass(errors.endDate)} />}
+        </FormField>
+        <FormField label="Reporting time" required error={errors.reportingTimeId} className="xl:col-span-3">
+          {(a) => <SearchableSelect {...a} {...ctl("reportingTimeId")} value={f.reportingTimeId} onChange={(v) => set({ reportingTimeId: v })} options={asOptions(opts.reportingTimes)} placeholder="Select time" searchPlaceholder="Search time…" />}
+        </FormField>
+        <FormField label="Estimated drop time" error={errors.dropTimeId} className="xl:col-span-3">
+          {(a) => <SearchableSelect {...a} {...ctl("dropTimeId")} value={dropTimeId} onChange={(v) => set({ dropTimeId: v })} options={asOptions(opts.dropTimes)} placeholder="Select time" searchPlaceholder="Search time…" />}
+        </FormField>
+        <RateNote className="md:col-span-2 xl:col-span-12 -mt-1" divisionChosen={Boolean(f.divisionId)} startOk={startOk} loading={rates.isFetching} failed={rates.isError} agreement={tree?.agreement ?? null} loaded={Boolean(tree)} />
+
+        <FormField label="Start from garage before" required error={errors.garageBeforeId} className="xl:col-span-3">
+          {(a) => <SearchableSelect {...a} {...ctl("garageBeforeId")} value={f.garageBeforeId} onChange={(v) => set({ garageBeforeId: v })} options={asOptions(opts.garageTimes)} placeholder="Select" searchPlaceholder="Search…" />}
+        </FormField>
+        <FormField label="City" required error={errors.cityId} className="xl:col-span-3">
+          {(a) => <SearchableSelect {...a} {...ctl("cityId")} value={cityId} onChange={(v) => set({ cityId: v, vehicleTypeId: "", dutyTypeId: "" }, "price")} options={(tree?.cities ?? []).map((c) => ({ value: String(c.id), label: c.name }))} disabled={!f.divisionId} emptyText={rates.isFetching ? "Loading rates…" : "No rates for this division on the start date. Change the start date."} placeholder={!f.divisionId ? "Select the division first" : "Select city"} searchPlaceholder="Search city…" />}
+        </FormField>
+        <FormField label="Vehicle type" required error={errors.vehicleTypeId} className="xl:col-span-3">
+          {(a) => <SearchableSelect {...a} {...ctl("vehicleTypeId")} value={vehicleTypeId} onChange={(v) => set({ vehicleTypeId: v, dutyTypeId: "" }, "price")} options={(cityNode?.vehicles ?? []).map((v) => ({ value: String(v.id), label: v.name }))} disabled={!cityNode} placeholder={cityNode ? "Select vehicle type" : "Select the city first"} searchPlaceholder="Search vehicle type…" />}
+        </FormField>
+        <FormField label="Duty type" required error={errors.dutyTypeId} className="xl:col-span-3">
+          {(a) => <SearchableSelect {...a} {...ctl("dutyTypeId")} value={dutyTypeId} onChange={(v) => set({ dutyTypeId: v }, "price")} options={(vehicleNode?.duties ?? []).map((d) => ({ value: String(d.id), label: d.name }))} disabled={!vehicleNode} placeholder={vehicleNode ? "Select duty type" : "Select the vehicle type first"} searchPlaceholder="Search duty type…" />}
+        </FormField>
+
+        <FormField label="Dispatch city" required error={errors.dispatchCityId} className="xl:col-span-3">
+          {(a) => <SearchableSelect {...a} {...ctl("dispatchCityId")} value={dispatchCityId} onChange={(v) => set({ dispatchCityId: v })} options={asOptions(opts.cities)} placeholder="Select dispatch city" searchPlaceholder="Search city…" />}
+        </FormField>
+        <FormField label="Bill to" required error={errors.billTo} className="xl:col-span-4">
+          {(a) => <SegmentedField {...a} name="billTo" value={f.billTo} onChange={(v) => set({ billTo: v })} options={opts.billTo.map((b) => ({ value: b.value, label: b.label }))} error={errors.billTo} />}
+        </FormField>
+        <FormField label="Booking type" required error={errors.bookingType} className="xl:col-span-5">
+          {(a) => <SegmentedField {...a} name="bookingType" value={f.bookingType} onChange={(v) => set({ bookingType: v })} options={opts.bookingTypes.map((b) => ({ value: b.value, label: b.label }))} error={errors.bookingType} />}
+        </FormField>
+
+        <div id="price-card" className="md:col-span-2 xl:col-span-12">
+          <div className="flex flex-wrap items-stretch gap-3 rounded-xl bg-slate-50/70 p-3 ring-1 ring-slate-200">
+            <button type="button" name="price" onClick={getPrice} disabled={!canPrice || priceBusy}
+              className="inline-flex h-auto min-h-10 items-center gap-2 rounded-xl bg-brand px-5 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-50">
+              {priceBusy ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />} Get Price
+            </button>
+            <dl className="grid min-w-0 flex-1 grid-cols-2 gap-2 sm:grid-cols-5">
+              {tile("Min Hr", priceShown && `${priceShown.minHr}`)}{tile("Min KM", priceShown && `${priceShown.minKm}`)}{tile("Basic rate", priceShown && rupees(priceShown.basicRate))}{tile("Extra Hr", priceShown && rupees(priceShown.extraHrRate))}{tile("Extra KM", priceShown && rupees(priceShown.extraKmRate))}
+            </dl>
+          </div>
+          {errors.price && <p role="alert" className="mt-1.5 text-sm font-medium text-red-600">{errors.price}</p>}
+          {priceError && <p role="alert" className="mt-1.5 flex items-start gap-2 text-sm font-medium text-amber-700"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {priceError}</p>}
+          {price && !priceShown && <p className="mt-1.5 text-xs text-amber-700">The choices changed since the last price. Click Get Price again.</p>}
+          {!price && !errors.price && !priceError && !canPrice && <p className="mt-1.5 text-xs text-slate-500">Choose the division, start date, city, vehicle type and duty type to get the price.</p>}
+        </div>
+      </Card>
+
+      <Card icon={<MapPin className="size-4" />} title="Addresses and notes">
+        <FormField label="Reporting address" error={errors.reportingAddress} className="xl:col-span-6">
+          {(a) => <textarea {...a} name="reportingAddress" rows={2} value={f.reportingAddress} maxLength={opts.maxLength.address} onChange={(e) => set({ reportingAddress: e.target.value })} className={cn(inputClass(errors.reportingAddress), "resize-none")} />}
+        </FormField>
+        <FormField label="Drop address" error={errors.dropAddress} className="xl:col-span-6"
+          aside={<label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-600"><input type="checkbox" name="sameAddress" checked={f.sameAddress} onChange={(e) => set(e.target.checked ? { sameAddress: true } : { sameAddress: false, dropAddress: f.reportingAddress })} className="size-3.5 rounded border-slate-300 accent-brand" /> Same as reporting address</label>}>
+          {(a) => <textarea {...a} name="dropAddress" rows={2} value={dropAddress} readOnly={f.sameAddress} maxLength={opts.maxLength.address} onChange={(e) => set({ dropAddress: e.target.value })} className={cn(inputClass(errors.dropAddress), "resize-none", f.sameAddress && "bg-slate-50 text-slate-600")} />}
+        </FormField>
+        <FormField label="Short reporting address" error={errors.shortReportingAddress} className="xl:col-span-6">
+          {(a) => <input {...a} name="shortReportingAddress" value={f.shortReportingAddress} maxLength={opts.maxLength.shortAddress} onChange={(e) => set({ shortReportingAddress: e.target.value })} autoComplete="off" className={inputClass(errors.shortReportingAddress)} />}
+        </FormField>
+        <FormField label="Flight / train number" error={errors.flightTrainNumber} className="xl:col-span-6">
+          {(a) => <input {...a} name="flightTrainNumber" value={f.flightTrainNumber} maxLength={opts.maxLength.flightTrain} onChange={(e) => set({ flightTrainNumber: e.target.value })} autoComplete="off" placeholder="Optional" className={inputClass(errors.flightTrainNumber)} />}
+        </FormField>
+        <FormField label="Labels" error={errors.labelIds} className="md:col-span-2 xl:col-span-12">
+          {(a) => <SearchableMultiSelect {...a} name="labelIds" values={f.labelIds} onChange={(v) => set({ labelIds: v })} options={asOptions(opts.labels)} placeholder="No labels" searchPlaceholder="Search labels…" error={errors.labelIds} />}
+        </FormField>
+        <FormField label="Customer remarks" error={errors.remarks} className="xl:col-span-6">
+          {(a) => <textarea {...a} name="remarks" rows={2} value={f.remarks} maxLength={opts.maxLength.remarks} onChange={(e) => set({ remarks: e.target.value })} className={cn(inputClass(errors.remarks), "resize-none")} />}
+        </FormField>
+        <FormField label="JK Travels remarks" error={errors.operatorNotes} className="xl:col-span-6">
+          {(a) => <textarea {...a} name="operatorNotes" rows={2} value={f.operatorNotes} maxLength={opts.maxLength.remarks} onChange={(e) => set({ operatorNotes: e.target.value })} className={cn(inputClass(errors.operatorNotes), "resize-none")} />}
+        </FormField>
+      </Card>
+
+      <Card icon={<FileUp className="size-4" />} title="Documents" body="p-4">
+        <DocumentPicker files={files} onChange={setFiles} max={opts.documents.max} extensions={opts.documents.extensions} maxBytes={opts.documents.maxBytes} disabled={create.isPending} />
+      </Card>
+
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-6">
+        <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3">
+          <p className="hidden text-xs text-slate-500 sm:block"><span className="text-red-500">*</span> Required fields</p>
+          <div className="ml-auto flex items-center gap-3">
+            <button type="button" onClick={() => router.push("/admin/dashboard")} disabled={create.isPending} className="h-10 rounded-xl px-5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-60">Cancel</button>
+            <button type="submit" disabled={create.isPending} className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60">
+              {create.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+              {create.isPending ? "Saving…" : splitting ? `Create ${span} bookings` : "Create booking"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <Modal open={Boolean(clash)} onClose={() => answerClash(false)} title="This phone number is already saved" size="md">
+        {clash && (
+          <div className="space-y-4 p-5">
+            <p className="text-sm text-slate-700">
+              <span className="font-semibold tabular-nums">{clash.phone}</span> already belongs to {clash.names.length === 1 ? <strong>{clash.names[0]}</strong> : <>{clash.names.map((n, i) => <strong key={n}>{i > 0 && ", "}{n}</strong>)}</>}
+              {clash.kind === "person" ? " in this division's booking persons" : clash.names.length ? " among this customer's guests" : ""}.
+            </p>
+            <p className="text-sm font-semibold text-slate-900">Do you want to continue with this number?</p>
+            <div className="flex justify-end gap-3">
+              <button type="button" autoFocus onClick={() => answerClash(false)} className="h-10 rounded-xl px-5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50">No, clear the number</button>
+              <button type="button" onClick={() => answerClash(true)} className="h-10 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark">Continue</button>
+            </div>
+          </div>
+        )}
+      </Modal>
+    </form>
+  );
+}
+
+/** A compact titled card; `body` replaces the default 12-column field grid. */
+function Card({ icon, title, body, children }: { icon: React.ReactNode; title: string; body?: string; children: React.ReactNode }) {
+  return (
+    <section className="rounded-2xl bg-white ring-1 ring-slate-200">
+      <header className="flex items-center gap-2.5 border-b border-slate-100 px-4 py-2">
+        <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-brand/10 text-brand">{icon}</span>
+        <h2 className="text-sm font-bold text-slate-900">{title}</h2>
+      </header>
+      <div className={body ?? "grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-3 p-4 md:grid-cols-2 xl:grid-cols-12"}>{body && !body.includes("p-") ? <div className="p-4 space-y-3">{children}</div> : children}</div>
+    </section>
+  );
+}
+
+/** One line under the dates: which rate agreement the start date falls in (or that there is none). */
+function RateNote({ className, divisionChosen, startOk, loading, failed, loaded, agreement }: { className?: string; divisionChosen: boolean; startOk: boolean; loading: boolean; failed: boolean; loaded: boolean; agreement: { fromDate: string; toDate: string } | null }) {
+  if (!divisionChosen || !startOk) return <p className={cn("text-xs text-slate-500", className)}>Choose the division and a start date to see the rates available.</p>;
+  if (failed) return <p role="alert" className={cn("text-xs font-medium text-red-600", className)}>Could not load the rates. Check your connection and change the date to retry.</p>;
+  if (loading && !loaded) return <p className={cn("flex items-center gap-2 text-xs text-slate-500", className)}><Loader2 className="size-3.5 animate-spin" /> Checking the rate agreement…</p>;
+  if (!agreement) return <p role="alert" className={cn("flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 ring-1 ring-amber-200", className)}><AlertTriangle className="mt-0.5 size-4 shrink-0" /> No rate agreement is running for this division on that date, so no booking can be priced. Pick another date or add the agreement.</p>;
+  return <p className={cn("text-xs text-slate-500", className)}>Rate agreement running on this date: <span className="font-semibold text-slate-700">{showDate(agreement.fromDate)} to {showDate(agreement.toDate)}</span></p>;
+}

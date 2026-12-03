@@ -13,7 +13,7 @@ export const inputClass = (error?: string) =>
   );
 
 /** Label + control + hint / error message. The control gets `id`, `aria-invalid` and `aria-describedby` through the render prop. */
-export function FormField({ label, required, hint, error, className, children }: { label: string; required?: boolean; hint?: string; error?: string; className?: string; children: (a: { id: string; "aria-invalid": boolean; "aria-describedby"?: string }) => ReactNode }) {
+export function FormField({ label, required, hint, error, className, aside, children }: { label: string; required?: boolean; hint?: string; error?: string; className?: string; aside?: ReactNode; children: (a: { id: string; "aria-invalid": boolean; "aria-describedby"?: string }) => ReactNode }) {
   const id = useId();
   const note = id + "-note";
   return (
@@ -21,6 +21,7 @@ export function FormField({ label, required, hint, error, className, children }:
       <label htmlFor={id} className="mb-1.5 flex items-baseline gap-1 text-sm font-semibold text-slate-800">
         {label}
         {required && <span className="text-red-500" aria-hidden>*</span>}
+        {aside && <span className="ml-auto text-xs font-medium">{aside}</span>}
       </label>
       {children({ id, "aria-invalid": Boolean(error), "aria-describedby": error || hint ? note : undefined })}
       {error ? <p id={note} role="alert" className="mt-1.5 text-xs font-medium text-red-600">{error}</p> : hint ? <p id={note} className="mt-1.5 text-xs text-slate-500">{hint}</p> : null}
@@ -39,7 +40,7 @@ export function FormSection({ icon, title, description, children }: { icon: Reac
           {description && <p className="text-xs text-slate-500">{description}</p>}
         </div>
       </header>
-      <div className="grid gap-x-5 gap-y-4 p-5 sm:grid-cols-2">{children}</div>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-x-5 gap-y-4 p-5 sm:grid-cols-2">{children}</div>
     </section>
   );
 }
@@ -359,10 +360,11 @@ export function SearchableMultiSelect({ id, name, values, onChange, options, pla
     if (!open) return;
     search.current?.focus();
     const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    // capture phase + stopPropagation: Esc only closes the list, not a dialog the list sits in
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
     document.addEventListener("mousedown", away);
-    document.addEventListener("keydown", esc);
-    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc); };
+    document.addEventListener("keydown", esc, true);
+    return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc, true); };
   }, [open]);
 
   return (

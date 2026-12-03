@@ -10,7 +10,15 @@ import { cn } from "@/lib/utils/cn";
 
 export interface ActionItem {
   label: string;
-  href: string;
+  /** A link item. Give either `href` or `onSelect`. */
+  href?: string;
+  /** A button item: called when it is chosen (e.g. opens a dialog). */
+  onSelect?: () => void;
+  /** Shown greyed out and not clickable (a feature that is not available yet); `hint` explains why. */
+  disabled?: boolean;
+  hint?: string;
+  /** Red text (for destructive actions such as cancelling). */
+  danger?: boolean;
   icon?: ReactNode;
   /** A number shown on the right (e.g. how many addresses). */
   count?: number;
@@ -40,7 +48,7 @@ export function ActionMenu({ items: allItems, label = "Manage", ariaLabel }: { i
     document.addEventListener("keydown", esc);
     window.addEventListener("scroll", close, true);
     window.addEventListener("resize", close);
-    menu.current?.querySelector<HTMLElement>("a")?.focus();
+    menu.current?.querySelector<HTMLElement>("a, button:not([disabled])")?.focus();
     return () => { document.removeEventListener("mousedown", outside); document.removeEventListener("keydown", esc); window.removeEventListener("scroll", close, true); window.removeEventListener("resize", close); };
   }, [open]);
 
@@ -61,13 +69,21 @@ export function ActionMenu({ items: allItems, label = "Manage", ariaLabel }: { i
       </button>
       {open && typeof document !== "undefined" && createPortal(
         <div ref={menu} id={id} role="menu" style={{ top: pos.top, right: pos.right }} className="menu-in fixed z-[70] w-60 overflow-hidden rounded-xl bg-white py-1.5 shadow-xl ring-1 ring-slate-200">
-          {items.map((it) => (
-            <Link key={it.href} href={it.href} prefetch={false} role="menuitem" onClick={() => setPos(null)} className="flex items-center gap-3 px-3.5 py-2.5 text-sm font-medium text-slate-700 outline-none hover:bg-slate-50 focus:bg-slate-50">
-              <span className="text-slate-400" aria-hidden>{it.icon}</span>
-              <span className="flex-1">{it.label}</span>
-              {it.count !== undefined && <span className={cn("min-w-6 rounded-full px-1.5 py-0.5 text-center text-xs font-bold tabular-nums", it.count ? "bg-brand/10 text-brand" : "bg-slate-100 text-slate-400")}>{it.count.toLocaleString("en-IN")}</span>}
-            </Link>
-          ))}
+          {items.map((it) => {
+            const row = (
+              <>
+                <span className={it.danger ? "text-red-400" : "text-slate-400"} aria-hidden>{it.icon}</span>
+                <span className="flex-1">{it.label}{it.hint && <span className="block text-[11px] font-normal text-slate-400">{it.hint}</span>}</span>
+                {it.count !== undefined && <span className={cn("min-w-6 rounded-full px-1.5 py-0.5 text-center text-xs font-bold tabular-nums", it.count ? "bg-brand/10 text-brand" : "bg-slate-100 text-slate-400")}>{it.count.toLocaleString("en-IN")}</span>}
+              </>
+            );
+            const cls = cn("flex w-full items-center gap-3 px-3.5 py-2.5 text-left text-sm font-medium outline-none", it.danger ? "text-red-600 hover:bg-red-50 focus:bg-red-50" : "text-slate-700 hover:bg-slate-50 focus:bg-slate-50", it.disabled && "cursor-not-allowed opacity-50 hover:bg-transparent");
+            return it.href && !it.disabled ? (
+              <Link key={it.label} href={it.href} prefetch={false} role="menuitem" onClick={() => setPos(null)} className={cls}>{row}</Link>
+            ) : (
+              <button key={it.label} type="button" role="menuitem" disabled={it.disabled} onClick={() => { setPos(null); it.onSelect?.(); }} className={cls}>{row}</button>
+            );
+          })}
         </div>,
         document.body,
       )}
