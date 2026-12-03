@@ -228,11 +228,62 @@ module.exports = {
     },
   },
 
+  /** Upcoming bookings screen (Booking > Bookings > Upcoming): the booked / allotted bookings inside a date frame, with row actions. */
+  upcomingBookings: {
+    /** The default date frame is today + (days - 1): 2 = today and tomorrow. */
+    defaultDays: 2,
+    /** Longest date frame the list accepts (days), so one request cannot pull years of bookings. */
+    maxRangeDays: 92,
+    /** td_booking_details.status values: what the list shows, what a cancelled booking gets. */
+    statuses: [{ value: "2", label: "Booked" }, { value: "3", label: "Allotted" }],
+    cancelledStatus: "8",
+    /** Colour code: the car must leave the garage at (reporting time - "start from garage before"). Within this many minutes before that = yellow, past it = red. */
+    soonMinutes: 120,
+    /** The clock the dispatch times are compared with (the bookings are made for India). */
+    timezone: "Asia/Kolkata",
+    /** The list re-asks the server this often, so the colours change while the page stays open. */
+    refreshSeconds: 60,
+    maxLength: { cancelReason: 500, placard: 60 },
+    activity: {
+      cancelled: "Booking cancelled", labels: "Labels changed", remarks: "Remarks changed", guestAdded: "Guest added", guestRemoved: "Guest removed",
+      clonedFrom: "Created as a copy of booking", clonedTo: "Booking copied to", dutySlip: "Duty slip printed", placard: "Placard printed",
+    },
+  },
+
   /** Booking person master (public.md_booking_person_details): the people of a customer division who make bookings. */
   bookingPerson: {
     maxLength: { name: 100, email: 100 },
     phoneDigits: { min: 8, max: 12 }, // landlines with the area code are allowed, as in the old app
     maxPeoplePerSave: 20,
+  },
+
+  /** New Booking (public.td_booking_details and its child tables). */
+  booking: {
+    maxLength: { personName: 100, guestName: 100, email: 100, externalId: 50, address: 500, shortAddress: 150, flightTrain: 50, remarks: 1000 },
+    phoneDigits: { min: 8, max: 12 },
+    maxGuests: 10,
+    /** Start date window (the old app allowed 2 years back and 2 months ahead). */
+    startDateWindow: { pastMonths: 24, futureMonths: 2 },
+    /** Longest booking span in days (a Local duty is saved as one booking per day, so this also caps how many bookings one save can create). */
+    maxDays: 31,
+    /** Local-type duty categories (md_duty_type_category) are saved as ONE BOOKING PER DAY; the other categories as one booking from start to end date. */
+    onePerDayCategoryIds: [1],
+    /** How many name suggestions the typing boxes get. */
+    suggestLimit: { person: 200, guest: 30 },
+    defaultDropTime: "23:59",
+    newStatus: "2", // td_booking_details.status of a freshly created booking
+    billTo: [{ value: "1", label: "Company / Customer" }, { value: "2", label: "Personal" }],
+    bookingTypes: [{ value: "1", label: "Confirmed booking" }, { value: "2", label: "Unconfirmed booking" }],
+    activityNew: "Created as a new booking",
+    /** Documents of a booking: many per booking, one file per upload request. */
+    maxDocumentsPerBooking: 10,
+    /** A document can only be attached by the person who created the booking, within this many minutes (there is no booking edit screen yet). */
+    attachWindowMinutes: 60,
+    documentUpload: {
+      dir: "uploads/bookings",
+      groups: { document: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
+      kinds: { document: { column: "file_name", folder: "documents", label: "Document", group: "document", maxBytes: 5 * 1024 * 1024 } },
+    },
   },
 
   /** Supplier master (public.md_vendor_details): vehicle / driver suppliers, with their bank details. A supplier belongs to one real branch and may also be a customer. */
@@ -426,7 +477,7 @@ module.exports = {
     /** Words used in the narration for the first part of an API path. */
     moduleLabels: {
       employees: "employee", suppliers: "supplier", "supplier-rates": "supplier rate", "supplier-rate-view": "supplier rate view", customers: "customer", divisions: "division",
-      "division-rates": "division rate", "booking-persons": "booking person", drivers: "driver", vehicles: "vehicle", branches: "branch", masters: "master", roles: "role", auth: "account", audit: "audit trail",
+      "division-rates": "division rate", "booking-persons": "booking person", bookings: "booking", "booking-list": "booking", drivers: "driver", vehicles: "vehicle", branches: "branch", masters: "master", roles: "role", auth: "account", audit: "audit trail",
     },
     maxLabelLength: 120,
     maxPathLength: 300,

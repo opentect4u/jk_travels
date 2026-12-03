@@ -13,6 +13,13 @@ const OPERATIONS = {
   delete: "Delete",
   lock: "Lock / unlock",
   reset: "Reset password",
+  labels: "Add / remove labels",
+  remarks: "Edit remarks",
+  dutyslip: "Print duty slip",
+  placard: "Create placard",
+  clone: "Clone duty details",
+  details: "Add / remove guest details",
+  cancel: "Cancel booking",
 };
 
 const VAE = ["view", "add", "edit"];
@@ -32,6 +39,10 @@ const CATALOG = [
       { section: "Others", pages: [page("labels", "Labels"), page("duty-types", "Duty Types"), page("service-types", "Service Types")] },
     ],
   },
+  { group: "Booking", sections: [{ section: "Bookings", pages: [
+    page("bookings", "Bookings (new booking)", ["view", "add"]),
+    page("upcoming-bookings", "Upcoming bookings (list, view booking and row actions)", ["view", "labels", "remarks", "dutyslip", "placard", "clone", "details", "cancel"]),
+  ] }] },
   { group: "Report", sections: [{ section: "Supplier rates", pages: [page("supplier-rate-view", "Suppliers / Vendor Rate Details (report and rate list)", ["view"])] }] },
   { group: "User Management", sections: [{ section: "Users and system", pages: [page("users", "User Management", ["view", "lock", "reset"]), page("audit", "Audit Trail", ["view", "delete"])] }] },
 ];

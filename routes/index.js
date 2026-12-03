@@ -17,6 +17,8 @@ router.use("/supplier-rate-view", require("./supplierRateView.routes"));
 router.use("/vehicles", require("./vehicle.routes"));
 router.use("/masters", require("./master.routes"));
 router.use("/audit", require("./audit.routes"));
-// router.use("/bookings", require("./booking.routes"));   // next modules plug in here
+router.use("/bookings", require("./booking.routes"));
+router.use("/booking-list", require("./bookingList.routes"));
+// next modules plug in here
 
 module.exports = router;
