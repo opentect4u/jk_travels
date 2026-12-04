@@ -3,13 +3,14 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, CalendarClock, CircleAlert, FileUp, Loader2, MapPin, Plus, Save, Trash2, Users, Building2, Search } from "lucide-react";
-import { FormField, SearchableMultiSelect, SearchableSelect, SegmentedField, inputClass } from "@/components/admin/form/controls";
+import { FormField, SearchableMultiSelect, SearchableSelect, matchHour, inputClass } from "@/components/admin/form/controls";
 import { Modal } from "@/components/admin/ui/Modal";
 import { ApiError } from "@/lib/api/client";
-import { fetchGuests, fetchPeople, fetchPrice, checkPhone, useBookingFormOptions, useCreateBooking, useRateOptions, useUploadBookingDocument, type BookingFormOptions, type CreatedBookings, type PriceResult } from "@/lib/admin/bookings";
+import { fetchGuests, fetchPeople, fetchPrice, checkPhone, useBookingFormOptions, useCreateBooking, useGuestAddresses, useRateOptions, useUploadBookingDocument, type BookingFormOptions, type CreatedBookings, type PriceResult } from "@/lib/admin/bookings";
 import { cn } from "@/lib/utils/cn";
 import { ContactFields, blankContact, type Contact } from "./ContactFields";
 import { DocumentPicker } from "./DocumentPicker";
+import { AddressSuggest } from "./AddressSuggest";
 import { BookingDone, type UploadRow } from "./BookingDone";
 
 type Errors = Record<string, string>;
@@ -20,20 +21,24 @@ interface FormState {
   customerId: string; divisionId: string;
   startDate: string; endDate: string; reportingTimeId: string; dropTimeId: string; garageBeforeId: string;
   cityId: string; vehicleTypeId: string; dutyTypeId: string; dispatchCityId: string; billTo: string; bookingType: string;
-  reportingAddress: string; dropAddress: string; sameAddress: boolean; shortReportingAddress: string; flightTrainNumber: string;
+  reportingAddress: string; dropAddress: string; sameAddress: boolean; flightTrainNumber: string;
   labelIds: string[]; remarks: string; operatorNotes: string;
 }
 const BLANK: FormState = {
   customerId: "", divisionId: "", startDate: "", endDate: "", reportingTimeId: "", dropTimeId: "", garageBeforeId: "", cityId: "", vehicleTypeId: "", dutyTypeId: "", dispatchCityId: "", billTo: "", bookingType: "",
-  reportingAddress: "", dropAddress: "", sameAddress: false, shortReportingAddress: "", flightTrainNumber: "", labelIds: [], remarks: "", operatorNotes: "",
+  reportingAddress: "", dropAddress: "", sameAddress: false, flightTrainNumber: "", labelIds: [], remarks: "", operatorNotes: "",
 };
 
 /** Somebody already uses a phone number the user typed: ask whether to keep it. */
 interface Clash { kind: "person" | "guest"; key: number; phone: string; names: string[] }
 
 const dayCount = (a: string, b: string) => (DATE.test(a) && DATE.test(b) ? Math.round((Date.parse(`${b}T00:00:00Z`) - Date.parse(`${a}T00:00:00Z`)) / 86_400_000) + 1 : 0);
+const RATE_KEYS = ["minHr", "minKm", "basicRate", "extraHrRate", "extraKmRate"] as const;
+type RateKey = (typeof RATE_KEYS)[number];
+const RATE_LABEL: Record<RateKey, string> = { minHr: "Min Hr", minKm: "Min KM", basicRate: "Basic rate", extraHrRate: "Extra Hr", extraKmRate: "Extra KM" };
+const ZERO_RATES: Record<RateKey, string> = { minHr: "0", minKm: "0", basicRate: "0", extraHrRate: "0", extraKmRate: "0" };
+const RATE = /^\d+(\.\d{1,2})?$/;
 const showDate = (s: string) => s.split("-").reverse().join("-");
-const rupees = (n: number) => `₹ ${n.toLocaleString("en-IN", { maximumFractionDigits: 2 })}`;
 const asOptions = (list: { id: number; label: string }[] | undefined) => (list ?? []).map((x) => ({ value: String(x.id), label: x.label }));
 
 /** The whole screen: fill it in, save, then see the booking number(s) while the documents upload. */
@@ -53,14 +58,22 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
   const create = useCreateBooking();
   const upload = useUploadBookingDocument();
   const formRef = useRef<HTMLFormElement>(null);
+  const byKeyboard = useRef(false);
+  /** Tabbing to a field brings it to the middle of the screen, so a dropdown that opens below it always has room (a mouse click never moves the page). */
+  const centreFocused = (e: React.FocusEvent) => {
+    const el = e.target as HTMLElement;
+    if (!byKeyboard.current || !(el instanceof HTMLElement) || (el instanceof HTMLInputElement && el.type === "hidden")) return;
+    el.scrollIntoView({ block: "center", behavior: "smooth" });
+  };
 
-  const [f, setF] = useState<FormState>(() => ({ ...BLANK, startDate: opts.startDate.today, endDate: opts.startDate.today }));
+  const [f, setF] = useState<FormState>(() => ({ ...BLANK, billTo: opts.billTo[0]?.value ?? "", bookingType: opts.bookingTypes[0]?.value ?? "" })) // defaults: Company / Customer, Confirmed booking;
   const [person, setPerson] = useState<Contact>(blankContact);
   const [guests, setGuests] = useState<Contact[]>(() => [blankContact()]);
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
   const [price, setPrice] = useState<{ key: string; data: PriceResult } | null>(null);
+  const [rateText, setRateText] = useState<Record<RateKey, string>>(ZERO_RATES); // what the rate boxes show (the user may type over the fetched values)
   const [priceBusy, setPriceBusy] = useState(false);
   const [priceError, setPriceError] = useState<string | null>(null);
   const [clash, setClash] = useState<Clash | null>(null);
@@ -78,33 +91,34 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
   const divisionOptions = useMemo(() => opts.divisions.filter((d) => String(d.customerId) === f.customerId).map((d) => ({ value: String(d.id), label: d.name })), [opts, f.customerId]);
   const division = opts.divisions.find((d) => String(d.id) === f.divisionId) ?? null;
   const peopleReady = Boolean(division);
+  const addresses = useGuestAddresses(f.divisionId, guests.flatMap((g) => (g.id !== null ? [g.id] : []))); // previous addresses of the picked (saved) guests
 
   const startOk = DATE.test(f.startDate) && f.startDate >= opts.startDate.min && f.startDate <= opts.startDate.max;
   const rates = useRateOptions(f.divisionId, startOk ? f.startDate : "");
   const tree = rates.data;
-  const cityNode = tree?.cities.find((c) => String(c.id) === f.cityId);
-  const vehicleNode = cityNode?.vehicles.find((v) => String(v.id) === f.vehicleTypeId);
-  const dutyNode = vehicleNode?.duties.find((d) => String(d.id) === f.dutyTypeId);
-  // a choice that is not offered for this division / date is treated as not chosen (derived, so a date change needs no effect)
-  const cityId = cityNode ? f.cityId : "", vehicleTypeId = vehicleNode ? f.vehicleTypeId : "", dutyTypeId = dutyNode ? f.dutyTypeId : "";
+  // city, vehicle type and duty type are every active master value: they do not depend on the customer, division or date
+  const dutyNode = opts.dutyTypes.find((d) => String(d.id) === f.dutyTypeId);
+  const cityId = opts.cities.some((c) => String(c.id) === f.cityId) ? f.cityId : "", vehicleTypeId = opts.vehicleTypes.some((v) => String(v.id) === f.vehicleTypeId) ? f.vehicleTypeId : "";
+  const dutyTypeId = dutyNode ? f.dutyTypeId : "";
   const dropTimeId = f.dropTimeId || (opts.defaultDropTimeId ? String(opts.defaultDropTimeId) : "");
   const dispatchCityId = f.dispatchCityId || cityId;
   const dropAddress = f.sameAddress ? f.reportingAddress : f.dropAddress;
 
   const priceKey = [f.divisionId, f.startDate, cityId, vehicleTypeId, dutyTypeId].join("|");
   const priceShown = price && price.key === priceKey ? price.data : null;
+  const rateEditable = (k: RateKey) => Boolean(priceShown) && (!priceShown?.found || (k !== "minHr" && k !== "minKm")); // Min Hr / Min KM of a found rate come from the agreement
   const canPrice = Boolean(f.divisionId && startOk && cityId && vehicleTypeId && dutyTypeId);
   const span = dayCount(f.startDate, f.endDate);
   const splitting = Boolean(dutyNode && opts.onePerDayCategoryIds.includes(dutyNode.categoryId) && span > 1);
 
   function changeDivision(divisionId: string) {
-    set({ divisionId, cityId: "", vehicleTypeId: "", dutyTypeId: "", dispatchCityId: "" }, "customerId", "price");
+    set({ divisionId }, "customerId", "price");
     setPerson(blankContact()); setGuests([blankContact()]); // saved people belong to one division
   }
   function changeCustomer(customerId: string) {
     const only = opts.divisions.filter((d) => String(d.customerId) === customerId);
     if (only.length === 1) { set({ customerId }); changeDivision(String(only[0].id)); return; }
-    set({ customerId, divisionId: "", cityId: "", vehicleTypeId: "", dutyTypeId: "", dispatchCityId: "" }, "divisionId");
+    set({ customerId, divisionId: "" }, "divisionId");
     setPerson(blankContact()); setGuests([blankContact()]);
   }
   function changeStart(startDate: string) {
@@ -117,9 +131,11 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
     try {
       const data = await fetchPrice({ divisionId: f.divisionId, date: f.startDate, cityId, vehicleTypeId, dutyTypeId });
       setPrice({ key: priceKey, data });
+      // Get Price always replaces whatever was typed with the fetched values (all 0 when there is no rate)
+      setRateText({ minHr: String(data.minHr), minKm: String(data.minKm), basicRate: String(data.basicRate), extraHrRate: String(data.extraHrRate), extraKmRate: String(data.extraKmRate) });
     } catch (err) {
       setPrice(null);
-      setPriceError(err instanceof ApiError && err.status === 404 ? "No rate is set for this choice on the start date." : err instanceof Error ? err.message : "Could not fetch the price.");
+      setPriceError(err instanceof Error ? err.message : "Could not fetch the price.");
     } finally { setPriceBusy(false); }
   }
 
@@ -186,6 +202,10 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
     if (!f.billTo) e.billTo = "Select who to bill.";
     if (!f.bookingType) e.bookingType = "Select the booking type.";
     if (!e.cityId && !e.vehicleTypeId && !e.dutyTypeId && !e.startDate && !priceShown) e.price = "Click Get Price to fetch the rates for this choice.";
+    else if (priceShown) {
+      const bad = RATE_KEYS.find((k) => !RATE.test(rateText[k].trim()) || Number(rateText[k]) > opts.rateInput.max);
+      if (bad) e.price = `Enter ${RATE_LABEL[bad]} as a number from 0 to ${opts.rateInput.max} (at most ${opts.rateInput.decimals} decimals).`;
+    }
     return e;
   }
   const focusFirst = (e: Errors) => {
@@ -227,8 +247,8 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
       const result = await create.mutateAsync({
         divisionId: f.divisionId, customerId: f.customerId, person: contactBody(person), guests: guests.map(contactBody),
         startDate: f.startDate, endDate: f.endDate, reportingTimeId: f.reportingTimeId, dropTimeId, garageBeforeId: f.garageBeforeId,
-        cityId, vehicleTypeId, dutyTypeId, reportingAddress: f.reportingAddress.trim(), dropAddress: dropAddress.trim(), shortReportingAddress: f.shortReportingAddress.trim(),
-        flightTrainNumber: f.flightTrainNumber.trim(), dispatchCityId, billTo: f.billTo, bookingType: f.bookingType, labelIds: f.labelIds, remarks: f.remarks.trim(), operatorNotes: f.operatorNotes.trim(),
+        cityId, vehicleTypeId, dutyTypeId, reportingAddress: f.reportingAddress.trim(), dropAddress: dropAddress.trim(),
+        flightTrainNumber: f.flightTrainNumber.trim(), dispatchCityId, rates: Object.fromEntries(RATE_KEYS.map((k) => [k, Number(rateText[k])])), billTo: f.billTo, bookingType: f.bookingType, labelIds: f.labelIds, remarks: f.remarks.trim(), operatorNotes: f.operatorNotes.trim(),
       });
       window.scrollTo({ top: 0, behavior: "smooth" });
       await runUploads(result, files.map((x) => ({ name: x.name, size: x.size, status: "waiting" as const })));
@@ -246,15 +266,20 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
   }
 
   const ctl = (name: string) => ({ name, error: errors[name] });
-  const tile = (label: string, value: string | null) => (
-    <div className={cn("rounded-xl px-3 py-1.5 ring-1", value ? "bg-brand/5 ring-brand/20" : "bg-slate-50 ring-slate-200")}>
-      <dt className="text-[11px] font-medium text-slate-500">{label}</dt>
-      <dd className={cn("text-sm font-bold tabular-nums", value ? "text-slate-900" : "text-slate-300")}>{value || "—"}</dd>
+  const rateBox = (k: RateKey, money: boolean) => (
+    <div className={cn("rounded-xl px-3 py-1.5 ring-1", priceShown ? (rateEditable(k) ? "bg-white ring-brand/30" : "bg-brand/5 ring-brand/20") : "bg-slate-50 ring-slate-200")}>
+      <label htmlFor={`rate-${k}`} className="block text-[11px] font-medium text-slate-500">{RATE_LABEL[k]}</label>
+      <div className="flex items-center gap-1">
+        {money && <span className="text-sm font-bold text-slate-400">₹</span>}
+        <input id={`rate-${k}`} name={`rate-${k}`} inputMode="decimal" autoComplete="off" disabled={!priceShown} readOnly={priceShown ? !rateEditable(k) : false}
+          value={priceShown ? rateText[k] : ""} placeholder="—" onChange={(e) => { setRateText((r) => ({ ...r, [k]: e.target.value })); clear("price"); }}
+          className="w-full min-w-0 bg-transparent text-sm font-bold tabular-nums text-slate-900 outline-none placeholder:text-slate-300 read-only:text-slate-700 disabled:cursor-not-allowed" />
+      </div>
     </div>
   );
 
   return (
-    <form ref={formRef} onSubmit={onSubmit} noValidate className="space-y-3 pb-20">
+    <form ref={formRef} onSubmit={onSubmit} onKeyDownCapture={(e) => { if (e.key === "Tab") byKeyboard.current = true; }} onMouseDownCapture={() => { byKeyboard.current = false; }} onFocus={centreFocused} noValidate className="space-y-3 pb-[45vh]">
       {formError && <div role="alert" className="flex items-start gap-3 rounded-xl bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200"><CircleAlert className="mt-0.5 size-5 shrink-0" /> {formError}</div>}
 
       {/* One column, top to bottom, in the order the data is entered: Tab always moves to the next field. */}
@@ -282,41 +307,44 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
       </Card>
 
       <Card icon={<CalendarClock className="size-4" />} title="Trip and rates">
-        <FormField label="Start date" required error={errors.startDate} className="xl:col-span-3">
-          {(a) => <input {...a} name="startDate" type="date" value={f.startDate} min={opts.startDate.min} max={opts.startDate.max} onChange={(e) => changeStart(e.target.value)} className={inputClass(errors.startDate)} />}
-        </FormField>
-        <FormField label="End date" required error={errors.endDate} className="xl:col-span-3" aside={splitting ? <span className="text-amber-600">{span} bookings, one per day</span> : null}>
-          {(a) => <input {...a} name="endDate" type="date" value={f.endDate} min={f.startDate || opts.startDate.min} onChange={(e) => set({ endDate: e.target.value })} className={inputClass(errors.endDate)} />}
-        </FormField>
-        <FormField label="Reporting time" required error={errors.reportingTimeId} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("reportingTimeId")} value={f.reportingTimeId} onChange={(v) => set({ reportingTimeId: v })} options={asOptions(opts.reportingTimes)} placeholder="Select time" searchPlaceholder="Search time…" />}
-        </FormField>
-        <FormField label="Estimated drop time" error={errors.dropTimeId} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("dropTimeId")} value={dropTimeId} onChange={(v) => set({ dropTimeId: v })} options={asOptions(opts.dropTimes)} placeholder="Select time" searchPlaceholder="Search time…" />}
-        </FormField>
+        {/* the five date / time fields share one line on wide screens */}
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-3 md:col-span-2 md:grid-cols-2 xl:col-span-12 xl:grid-cols-5">
+          <FormField label="Start date" required error={errors.startDate}>
+            {(a) => <input {...a} name="startDate" type="date" value={f.startDate} min={opts.startDate.min} max={opts.startDate.max} onChange={(e) => changeStart(e.target.value)} className={inputClass(errors.startDate)} />}
+          </FormField>
+          <FormField label="End date" required error={errors.endDate} aside={splitting ? <span className="text-amber-600">{span} bookings, one per day</span> : null}>
+            {(a) => <input {...a} name="endDate" type="date" value={f.endDate} min={f.startDate || opts.startDate.min} onChange={(e) => set({ endDate: e.target.value })} className={inputClass(errors.endDate)} />}
+          </FormField>
+          <FormField label="Reporting time" required error={errors.reportingTimeId}>
+            {(a) => <SearchableSelect {...a} {...ctl("reportingTimeId")} value={f.reportingTimeId} onChange={(v) => set({ reportingTimeId: v })} options={asOptions(opts.reportingTimes)} placeholder="Select time" matches={matchHour} searchPlaceholder="Search hour (e.g. 14)…" />}
+          </FormField>
+          <FormField label="Estimated drop time" error={errors.dropTimeId}>
+            {(a) => <SearchableSelect {...a} {...ctl("dropTimeId")} value={dropTimeId} onChange={(v) => set({ dropTimeId: v })} options={asOptions(opts.dropTimes)} placeholder="Select time" matches={matchHour} searchPlaceholder="Search hour (e.g. 14)…" />}
+          </FormField>
+          <FormField label="Start from garage before" required error={errors.garageBeforeId}>
+            {(a) => <SearchableSelect {...a} {...ctl("garageBeforeId")} value={f.garageBeforeId} onChange={(v) => set({ garageBeforeId: v })} options={asOptions(opts.garageTimes)} placeholder="Select" searchPlaceholder="Search…" />}
+          </FormField>
+        </div>
         <RateNote className="md:col-span-2 xl:col-span-12 -mt-1" divisionChosen={Boolean(f.divisionId)} startOk={startOk} loading={rates.isFetching} failed={rates.isError} agreement={tree?.agreement ?? null} loaded={Boolean(tree)} />
 
-        <FormField label="Start from garage before" required error={errors.garageBeforeId} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("garageBeforeId")} value={f.garageBeforeId} onChange={(v) => set({ garageBeforeId: v })} options={asOptions(opts.garageTimes)} placeholder="Select" searchPlaceholder="Search…" />}
-        </FormField>
         <FormField label="City" required error={errors.cityId} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("cityId")} value={cityId} onChange={(v) => set({ cityId: v, vehicleTypeId: "", dutyTypeId: "" }, "price")} options={(tree?.cities ?? []).map((c) => ({ value: String(c.id), label: c.name }))} disabled={!f.divisionId} emptyText={rates.isFetching ? "Loading rates…" : "No rates for this division on the start date. Change the start date."} placeholder={!f.divisionId ? "Select the division first" : "Select city"} searchPlaceholder="Search city…" />}
+          {(a) => <SearchableSelect {...a} {...ctl("cityId")} value={cityId} onChange={(v) => set({ cityId: v }, "price")} options={asOptions(opts.cities)} placeholder="Select city" searchPlaceholder="Search city…" />}
         </FormField>
         <FormField label="Vehicle type" required error={errors.vehicleTypeId} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("vehicleTypeId")} value={vehicleTypeId} onChange={(v) => set({ vehicleTypeId: v, dutyTypeId: "" }, "price")} options={(cityNode?.vehicles ?? []).map((v) => ({ value: String(v.id), label: v.name }))} disabled={!cityNode} placeholder={cityNode ? "Select vehicle type" : "Select the city first"} searchPlaceholder="Search vehicle type…" />}
+          {(a) => <SearchableSelect {...a} {...ctl("vehicleTypeId")} value={vehicleTypeId} onChange={(v) => set({ vehicleTypeId: v }, "price")} options={asOptions(opts.vehicleTypes)} placeholder="Select vehicle type" searchPlaceholder="Search vehicle type…" />}
         </FormField>
         <FormField label="Duty type" required error={errors.dutyTypeId} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("dutyTypeId")} value={dutyTypeId} onChange={(v) => set({ dutyTypeId: v }, "price")} options={(vehicleNode?.duties ?? []).map((d) => ({ value: String(d.id), label: d.name }))} disabled={!vehicleNode} placeholder={vehicleNode ? "Select duty type" : "Select the vehicle type first"} searchPlaceholder="Search duty type…" />}
+          {(a) => <SearchableSelect {...a} {...ctl("dutyTypeId")} value={dutyTypeId} onChange={(v) => set({ dutyTypeId: v }, "price")} options={asOptions(opts.dutyTypes)} placeholder="Select duty type" searchPlaceholder="Search duty type…" />}
         </FormField>
 
         <FormField label="Dispatch city" required error={errors.dispatchCityId} className="xl:col-span-3">
           {(a) => <SearchableSelect {...a} {...ctl("dispatchCityId")} value={dispatchCityId} onChange={(v) => set({ dispatchCityId: v })} options={asOptions(opts.cities)} placeholder="Select dispatch city" searchPlaceholder="Search city…" />}
         </FormField>
-        <FormField label="Bill to" required error={errors.billTo} className="xl:col-span-4">
-          {(a) => <SegmentedField {...a} name="billTo" value={f.billTo} onChange={(v) => set({ billTo: v })} options={opts.billTo.map((b) => ({ value: b.value, label: b.label }))} error={errors.billTo} />}
+        <FormField label="Bill to" required error={errors.billTo} className="xl:col-span-3">
+          {(a) => <SearchableSelect {...a} {...ctl("billTo")} value={f.billTo} onChange={(v) => set({ billTo: v })} options={opts.billTo} placeholder="Select who to bill" searchPlaceholder="Search…" />}
         </FormField>
-        <FormField label="Booking type" required error={errors.bookingType} className="xl:col-span-5">
-          {(a) => <SegmentedField {...a} name="bookingType" value={f.bookingType} onChange={(v) => set({ bookingType: v })} options={opts.bookingTypes.map((b) => ({ value: b.value, label: b.label }))} error={errors.bookingType} />}
+        <FormField label="Booking type" required error={errors.bookingType} className="xl:col-span-3">
+          {(a) => <SearchableSelect {...a} {...ctl("bookingType")} value={f.bookingType} onChange={(v) => set({ bookingType: v })} options={opts.bookingTypes} placeholder="Select booking type" searchPlaceholder="Search…" />}
         </FormField>
 
         <div id="price-card" className="md:col-span-2 xl:col-span-12">
@@ -326,31 +354,30 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
               {priceBusy ? <Loader2 className="size-4 animate-spin" /> : <Search className="size-4" />} Get Price
             </button>
             <dl className="grid min-w-0 flex-1 grid-cols-2 gap-2 sm:grid-cols-5">
-              {tile("Min Hr", priceShown && `${priceShown.minHr}`)}{tile("Min KM", priceShown && `${priceShown.minKm}`)}{tile("Basic rate", priceShown && rupees(priceShown.basicRate))}{tile("Extra Hr", priceShown && rupees(priceShown.extraHrRate))}{tile("Extra KM", priceShown && rupees(priceShown.extraKmRate))}
+              {rateBox("minHr", false)}{rateBox("minKm", false)}{rateBox("basicRate", true)}{rateBox("extraHrRate", true)}{rateBox("extraKmRate", true)}
             </dl>
           </div>
           {errors.price && <p role="alert" className="mt-1.5 text-sm font-medium text-red-600">{errors.price}</p>}
           {priceError && <p role="alert" className="mt-1.5 flex items-start gap-2 text-sm font-medium text-amber-700"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> {priceError}</p>}
           {price && !priceShown && <p className="mt-1.5 text-xs text-amber-700">The choices changed since the last price. Click Get Price again.</p>}
-          {!price && !errors.price && !priceError && !canPrice && <p className="mt-1.5 text-xs text-slate-500">Choose the division, start date, city, vehicle type and duty type to get the price.</p>}
+          {priceShown && !priceShown.found && <p className="mt-1.5 flex items-start gap-2 text-xs font-medium text-amber-700"><AlertTriangle className="mt-0.5 size-4 shrink-0" /> No rate is set for this choice on the start date. All values are 0: type the rates for this booking.</p>}
+          {priceShown?.found && <p className="mt-1.5 text-xs text-slate-500">Basic rate, Extra Hr and Extra KM can be changed for this booking only (the rate agreement is not changed). Get Price again to bring back the agreement rates.</p>}
+          {!price && !errors.price && !priceError && !canPrice && <p className="mt-1.5 text-xs text-slate-500">Choose the division, start date, city, vehicle type and duty type, then click Get Price.</p>}
         </div>
       </Card>
 
       <Card icon={<MapPin className="size-4" />} title="Addresses and notes">
         <FormField label="Reporting address" error={errors.reportingAddress} className="xl:col-span-6">
-          {(a) => <textarea {...a} name="reportingAddress" rows={2} value={f.reportingAddress} maxLength={opts.maxLength.address} onChange={(e) => set({ reportingAddress: e.target.value })} className={cn(inputClass(errors.reportingAddress), "resize-none")} />}
+          {(a) => <AddressSuggest {...a} name="reportingAddress" value={f.reportingAddress} suggestions={addresses.data?.reporting ?? []} maxLength={opts.maxLength.address} onChange={(t) => set({ reportingAddress: t })} error={errors.reportingAddress} />}
         </FormField>
         <FormField label="Drop address" error={errors.dropAddress} className="xl:col-span-6"
           aside={<label className="inline-flex cursor-pointer items-center gap-1.5 font-semibold text-slate-600"><input type="checkbox" name="sameAddress" checked={f.sameAddress} onChange={(e) => set(e.target.checked ? { sameAddress: true } : { sameAddress: false, dropAddress: f.reportingAddress })} className="size-3.5 rounded border-slate-300 accent-brand" /> Same as reporting address</label>}>
-          {(a) => <textarea {...a} name="dropAddress" rows={2} value={dropAddress} readOnly={f.sameAddress} maxLength={opts.maxLength.address} onChange={(e) => set({ dropAddress: e.target.value })} className={cn(inputClass(errors.dropAddress), "resize-none", f.sameAddress && "bg-slate-50 text-slate-600")} />}
-        </FormField>
-        <FormField label="Short reporting address" error={errors.shortReportingAddress} className="xl:col-span-6">
-          {(a) => <input {...a} name="shortReportingAddress" value={f.shortReportingAddress} maxLength={opts.maxLength.shortAddress} onChange={(e) => set({ shortReportingAddress: e.target.value })} autoComplete="off" className={inputClass(errors.shortReportingAddress)} />}
+          {(a) => <AddressSuggest {...a} name="dropAddress" value={dropAddress} readOnly={f.sameAddress} suggestions={addresses.data?.drop ?? []} maxLength={opts.maxLength.address} onChange={(t) => set({ dropAddress: t })} error={errors.dropAddress} />}
         </FormField>
         <FormField label="Flight / train number" error={errors.flightTrainNumber} className="xl:col-span-6">
           {(a) => <input {...a} name="flightTrainNumber" value={f.flightTrainNumber} maxLength={opts.maxLength.flightTrain} onChange={(e) => set({ flightTrainNumber: e.target.value })} autoComplete="off" placeholder="Optional" className={inputClass(errors.flightTrainNumber)} />}
         </FormField>
-        <FormField label="Labels" error={errors.labelIds} className="md:col-span-2 xl:col-span-12">
+        <FormField label="Labels" error={errors.labelIds} className="xl:col-span-6">
           {(a) => <SearchableMultiSelect {...a} name="labelIds" values={f.labelIds} onChange={(v) => set({ labelIds: v })} options={asOptions(opts.labels)} placeholder="No labels" searchPlaceholder="Search labels…" error={errors.labelIds} />}
         </FormField>
         <FormField label="Customer remarks" error={errors.remarks} className="xl:col-span-6">
@@ -415,6 +442,6 @@ function RateNote({ className, divisionChosen, startOk, loading, failed, loaded,
   if (!divisionChosen || !startOk) return <p className={cn("text-xs text-slate-500", className)}>Choose the division and a start date to see the rates available.</p>;
   if (failed) return <p role="alert" className={cn("text-xs font-medium text-red-600", className)}>Could not load the rates. Check your connection and change the date to retry.</p>;
   if (loading && !loaded) return <p className={cn("flex items-center gap-2 text-xs text-slate-500", className)}><Loader2 className="size-3.5 animate-spin" /> Checking the rate agreement…</p>;
-  if (!agreement) return <p role="alert" className={cn("flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 ring-1 ring-amber-200", className)}><AlertTriangle className="mt-0.5 size-4 shrink-0" /> No rate agreement is running for this division on that date, so no booking can be priced. Pick another date or add the agreement.</p>;
+  if (!agreement) return <p role="alert" className={cn("flex items-start gap-2 rounded-lg bg-amber-50 px-3 py-2 text-xs font-medium text-amber-800 ring-1 ring-amber-200", className)}><AlertTriangle className="mt-0.5 size-4 shrink-0" /> No rate agreement is running for this division on that date, so the rates will be 0 and can be typed in for this booking.</p>;
   return <p className={cn("text-xs text-slate-500", className)}>Rate agreement running on this date: <span className="font-semibold text-slate-700">{showDate(agreement.fromDate)} to {showDate(agreement.toDate)}</span></p>;
 }

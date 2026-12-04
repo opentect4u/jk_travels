@@ -15,6 +15,10 @@ export interface BookingFormOptions {
   dropTimes: IdLabel[];
   garageTimes: IdLabel[];
   cities: IdLabel[];
+  /** City, vehicle type and duty type: every active master value, independent of customer / division. */
+  vehicleTypes: IdLabel[];
+  dutyTypes: (IdLabel & { categoryId: number })[];
+  rateInput: { max: number; decimals: number };
   labels: IdLabel[];
   defaultDropTimeId: number | null;
   billTo: { value: string; label: string }[];
@@ -34,7 +38,8 @@ export interface RateOptions {
   cities: { id: number; name: string; vehicles: { id: number; name: string; duties: { id: number; name: string; categoryId: number }[] }[] }[];
 }
 
-export interface PriceResult { minHr: number; minKm: number; basicRate: number; extraHrRate: number; extraKmRate: number }
+/** `found: false` = the division has no rate for the choice (all values 0, every field editable). */
+export interface PriceResult { found: boolean; minHr: number; minKm: number; basicRate: number; extraHrRate: number; extraKmRate: number }
 
 /** A saved booking person / guest offered as a suggestion. */
 export interface PersonSuggestion { id: number; name: string; phone: string; email: string }
@@ -70,6 +75,15 @@ export const fetchPrice = (p: { divisionId: string; date: string; cityId: string
 
 export const fetchPeople = (divisionId: string, q: string) => apiRequest<{ rows: PersonSuggestion[] }>(`/bookings/people?${qs({ divisionId, q })}`).then((r) => r.rows);
 export const fetchGuests = (divisionId: string, q: string) => apiRequest<{ rows: PersonSuggestion[] }>(`/bookings/guests?${qs({ divisionId, q })}`).then((r) => r.rows);
+/** Previous reporting / drop addresses of saved guests (guests typed as new entries have none). */
+export const useGuestAddresses = (divisionId: string, guestIds: number[]) => {
+  const ids = [...guestIds].sort((a, b) => a - b).join(",");
+  return useQuery({
+    queryKey: ["admin", "bookings", "guest-addresses", divisionId, ids],
+    queryFn: () => apiRequest<{ reporting: string[]; drop: string[] }>(`/bookings/guest-addresses?${qs({ divisionId, guestIds: ids })}`),
+    enabled: Boolean(divisionId && ids), staleTime: 30_000, refetchOnWindowFocus: false,
+  });
+};
 export const checkPhone = (kind: "person" | "guest", divisionId: string, phone: string, exceptId: number) =>
   apiRequest<PhoneCheck>(`/bookings/phone-check?${qs({ kind, divisionId, phone, exceptId })}`);
 

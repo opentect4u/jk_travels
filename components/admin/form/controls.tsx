@@ -102,8 +102,16 @@ export const ColorDot = ({ color }: { color: string }) => <span className="inlin
  * type to filter, ArrowUp / ArrowDown to move, Enter to choose, Esc to close. `name` is put on the button so the form can focus it on error.
  * Spread the FormField render-prop arguments onto it (id, aria-invalid, aria-describedby).
  */
-export function SearchableSelect({ id, name, value, onChange, options, placeholder = "Select", searchPlaceholder = "Search…", emptyText = "No matches", disabled, error, ...aria }: {
+/** For "HH:MM" labels: only the hour (the first two characters) is searched. "9" finds 09, "14" finds 14:00 to 14:45, anything typed after the hour is ignored. */
+export const matchHour = (label: string, query: string) => {
+  const q = query.replace(/\D/g, "").slice(0, 2), hour = label.slice(0, 2);
+  return q.length === 0 ? query.trim() === "" : q.length === 1 ? hour.startsWith(q) || hour === `0${q}` : hour === q;
+};
+
+export function SearchableSelect({ id, name, value, onChange, options, placeholder = "Select", searchPlaceholder = "Search…", emptyText = "No matches", disabled, error, matches, ...aria }: {
   id?: string; name?: string; value: string; onChange: (value: string) => void; options: SelectOption[]; placeholder?: string; searchPlaceholder?: string; emptyText?: string; disabled?: boolean; error?: string;
+  /** Own rule for what a typed query keeps (default: the label contains the text). */
+  matches?: (label: string, query: string) => boolean;
   "aria-invalid"?: boolean; "aria-describedby"?: string;
 }) {
   const [open, setOpen] = useState(false);
@@ -114,12 +122,14 @@ export function SearchableSelect({ id, name, value, onChange, options, placehold
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
   const listId = useId();
+  const pointer = useRef(false); // a mouse press is focusing the field: the click itself toggles the list
+  const quiet = useRef(false);
 
   const selected = options.find((o) => o.value === value);
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options;
-  }, [options, query]);
+    return q ? options.filter((o) => (matches ? matches(o.label, q) : o.label.toLowerCase().includes(q))) : options;
+  }, [options, query, matches]);
 
   const openMenu = () => {
     if (disabled) return;
@@ -129,7 +139,13 @@ export function SearchableSelect({ id, name, value, onChange, options, placehold
   };
   const close = (refocus = false) => {
     setOpen(false);
-    if (refocus) trigger.current?.focus();
+    if (refocus) { quiet.current = true; trigger.current?.focus(); quiet.current = false; } // back on the field, but closed (do not reopen)
+  };
+  // Reaching the field with Tab opens the list at once (type to filter, Enter to choose). A mouse press, or focus coming back from our own list, does not.
+  const onTriggerFocus = (e: React.FocusEvent) => {
+    if (pointer.current) { pointer.current = false; return; }
+    if (quiet.current || box.current?.contains(e.relatedTarget as Node)) return;
+    openMenu();
   };
   const choose = (o: SelectOption) => {
     onChange(o.value);
@@ -168,7 +184,9 @@ export function SearchableSelect({ id, name, value, onChange, options, placehold
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         disabled={disabled}
-        onClick={() => (open ? close() : openMenu())}
+        onMouseDown={() => { pointer.current = true; }}
+        onFocus={onTriggerFocus}
+        onClick={() => { pointer.current = false; if (open) close(); else openMenu(); }}
         onKeyDown={(e) => { if (!open && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); openMenu(); } }}
         className={cn(inputClass(error), "flex items-center justify-between gap-2 text-left", !selected && "text-slate-400")}
         {...aria}
@@ -355,13 +373,26 @@ export function SearchableMultiSelect({ id, name, values, onChange, options, pla
   const chosen = options.filter((o) => values.includes(o.value));
   const shown = useMemo(() => { const q = query.trim().toLowerCase(); return q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options; }, [options, query]);
   const toggle = (v: string) => onChange(values.includes(v) ? values.filter((x) => x !== v) : [...values, v]);
+  const [active, setActive] = useState(0);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const pointer = useRef(false);
+  const quiet = useRef(false);
+  const openMenu = () => { setQuery(""); setActive(0); setOpen(true); };
+  const closeMenu = (refocus: boolean) => { setOpen(false); if (refocus) { quiet.current = true; trigger.current?.focus(); quiet.current = false; } };
+  // same as the single select: Tab onto the field opens the list; Up / Down + Enter pick, Esc closes, Tab leaves
+  const onSearchKey = (e: React.KeyboardEvent) => {
+    if (e.key === "ArrowDown") { e.preventDefault(); setActive((i) => Math.min(i + 1, shown.length - 1)); }
+    else if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
+    else if (e.key === "Enter") { e.preventDefault(); if (shown[active]) toggle(shown[active].value); }
+    else if (e.key === "Tab") setOpen(false);
+  };
 
   useEffect(() => {
     if (!open) return;
     search.current?.focus();
     const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
     // capture phase + stopPropagation: Esc only closes the list, not a dialog the list sits in
-    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); setOpen(false); } };
+    const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); closeMenu(true); } };
     document.addEventListener("mousedown", away);
     document.addEventListener("keydown", esc, true);
     return () => { document.removeEventListener("mousedown", away); document.removeEventListener("keydown", esc, true); };
@@ -378,7 +409,10 @@ export function SearchableMultiSelect({ id, name, values, onChange, options, pla
           </span>
         ))}
         {!disabled && (
-          <button id={id} name={name} type="button" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined} onClick={() => setOpen((v) => !v)} className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100" {...aria}>
+          <button id={id} name={name} type="button" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined} ref={trigger}
+            onMouseDown={() => { pointer.current = true; }}
+            onFocus={(e) => { if (pointer.current) { pointer.current = false; return; } if (quiet.current || box.current?.contains(e.relatedTarget as Node)) return; openMenu(); }}
+            onClick={() => { pointer.current = false; if (open) setOpen(false); else openMenu(); }} className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100" {...aria}>
             {chosen.length ? "Edit" : "Select"} <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden />
           </button>
         )}
@@ -387,14 +421,14 @@ export function SearchableMultiSelect({ id, name, values, onChange, options, pla
         <div className="menu-in absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10">
           <div className="relative border-b border-slate-100 p-2">
             <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
-            <input ref={search} value={query} onChange={(e) => setQuery(e.target.value)} placeholder={searchPlaceholder} aria-label={searchPlaceholder} autoComplete="off" className="h-9 w-full rounded-lg bg-slate-50 pl-8 pr-3 text-sm outline-none placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-brand/20" />
+            <input ref={search} value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} onKeyDown={onSearchKey} placeholder={searchPlaceholder} aria-label={searchPlaceholder} autoComplete="off" className="h-9 w-full rounded-lg bg-slate-50 pl-8 pr-3 text-sm outline-none placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-brand/20" />
           </div>
           <ul id={listId} role="listbox" aria-multiselectable className="max-h-56 overflow-y-auto p-1">
-            {shown.length === 0 ? <li className="px-3 py-6 text-center text-sm text-slate-500">No matches</li> : shown.map((o) => {
+            {shown.length === 0 ? <li className="px-3 py-6 text-center text-sm text-slate-500">No matches</li> : shown.map((o, i) => {
               const on = values.includes(o.value);
               return (
                 <li key={o.value} role="option" aria-selected={on}>
-                  <button type="button" onClick={() => toggle(o.value)} className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-slate-100", on && "font-semibold text-brand")}>
+                  <button type="button" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onMouseEnter={() => setActive(i)} onClick={() => toggle(o.value)} className={cn("flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm", i === active ? "bg-slate-100" : "hover:bg-slate-100", on && "font-semibold text-brand")}>
                     <span className={cn("grid size-4 shrink-0 place-items-center rounded border", on ? "border-brand bg-brand text-white" : "border-slate-300")}>{on && <Check className="size-3" />}</span>
                     <span className="truncate">{o.label}</span>
                   </button>
