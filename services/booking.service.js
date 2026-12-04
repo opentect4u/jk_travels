@@ -66,6 +66,27 @@ async function rateOptions(divisionId, date) {
   return { agreement, cities };
 }
 
+const RATE_KEYS = ["minHr", "minKm", "basicRate", "extraHrRate", "extraKmRate"];
+/** The five typed rates of the request: { minHr, ... } as numbers, or null (and an error on `price`) when missing / invalid. */
+function checkRates(raw, f) {
+  const out = {};
+  for (const k of RATE_KEYS) {
+    const v = raw?.[k];
+    const n = typeof v === "number" ? v : typeof v === "string" && v.trim() !== "" ? Number(v) : NaN;
+    if (!Number.isFinite(n) || n < 0 || n > C.rateInput.max || Math.round(n * 10 ** C.rateInput.decimals) / 10 ** C.rateInput.decimals !== n) { f.price = `Enter the ${k === "minHr" ? "Min Hr" : k === "minKm" ? "Min KM" : k === "basicRate" ? "Basic rate" : k === "extraHrRate" ? "Extra Hr" : "Extra KM"} as a number from 0 to ${C.rateInput.max} (at most ${C.rateInput.decimals} decimals).`; return null; }
+    out[k] = n;
+  }
+  return out;
+}
+
+/** The price a booking of one day is saved with: the agreement's rate (`fetched`, may be null) with the user's changes on top. `first` = the rate of the start date the user saw. */
+function finalPrice(fetched, first, typed) {
+  if (!fetched) return { ...typed, nextMoveKm: 0, nextMoveHr: 0, nextMove: 0, overTimePerHour: 0, outstationAllowance: 0, outstationOvernightAllowance: 0, sundayAllowance: 0, earlyStartAllowance: 0, earlyStartTime: C.noRateDefaults.earlyStartTime, nightAllowance: 0, nightAllowanceTime: C.noRateDefaults.nightAllowanceTime, extraDutyAllowance: 0, driverDailyAllowance: 0, fromMaster: false };
+  // a value the user did not change follows that day's own agreement rate (a range over a new agreement keeps working)
+  const pick = (k) => (first && typed[k] === Number(first[k]) ? fetched[k] : typed[k]);
+  return { ...fetched, basicRate: pick("basicRate"), extraHrRate: pick("extraHrRate"), extraKmRate: pick("extraKmRate"), fromMaster: true };
+}
+
 // ---- validation --------------------------------------------------------------------------------------------------------------------------
 /** A contact (booking person or guest) from the request. `saved` = the master row the id points to (its unchanged phone / email are not re-checked: old data is dirty). */
 function checkContact(raw, key, f, { nameMax, phoneRequired, saved }) {
@@ -173,10 +194,10 @@ async function create(req) {
   const remarks = text("remarks", C.maxLength.remarks, "Customer remarks");
   const operatorNotes = text("operatorNotes", C.maxLength.remarks, "JK Travels remarks");
 
-  // city / vehicle / duty: must have an applicable rate on every booking date
+  // city / vehicle / duty: any active master value (a rate is looked up for it below, it is not required)
   const cityId = posInt(b.cityId), vehicleTypeId = posInt(b.vehicleTypeId), dutyTypeId = posInt(b.dutyTypeId);
-  if (!cityId) f.cityId = "Select the city.";
-  if (!vehicleTypeId) f.vehicleTypeId = "Select the vehicle type.";
+  if (!has(L.cities, cityId)) f.cityId = "Select the city.";
+  if (!has(L.vehicleTypes, vehicleTypeId)) f.vehicleTypeId = "Select the vehicle type.";
   const duty = dutyTypeId ? await Booking.dutyType(dutyTypeId) : null;
   if (!duty) f.dutyTypeId = "Select the duty type.";
 
@@ -185,11 +206,15 @@ async function create(req) {
     days = C.onePerDayCategoryIds.includes(duty.categoryId) ? Array.from({ length: span }, (_, i) => addDays(startDate, i)).map((d) => ({ start: d, end: d })) : [{ start: startDate, end: endDate }];
   }
   const prices = [];
-  if (days.length && cityId && vehicleTypeId && duty) {
-    for (const d of days) {
-      const p = await priceFor(division.id, d.start, cityId, vehicleTypeId, dutyTypeId);
-      if (!p) { f.dutyTypeId = `No rate is set for this city, vehicle type and duty type on ${d.start.split("-").reverse().join("-")}. Check the division's rate agreement.`; break; }
-      prices.push(p);
+  if (days.length && !f.cityId && !f.vehicleTypeId) {
+    // `rates` absent (the clone action): every day must have an agreement rate, which is used as it is
+    const typed = b.rates === undefined ? null : checkRates(b.rates, f);
+    if (typed || b.rates === undefined) {
+      const fetched = [];
+      for (const d of days) fetched.push(await priceFor(division.id, d.start, cityId, vehicleTypeId, dutyTypeId));
+      const missing = typed ? -1 : fetched.findIndex((p) => !p);
+      if (missing >= 0) f.dutyTypeId = `No rate is set for this city, vehicle type and duty type on ${days[missing].start.split("-").reverse().join("-")}. Check the division's rate agreement.`;
+      else for (const p of fetched) prices.push(typed ? finalPrice(p, fetched[0], typed) : p);
     }
   }
 

@@ -14,6 +14,7 @@ router.get("/rate-options", ctrl.rateOptions);
 router.get("/price", ctrl.price);
 router.get("/people", ctrl.people);
 router.get("/guests", ctrl.guests);
+router.get("/guest-addresses", ctrl.guestAddresses);
 router.get("/phone-check", ctrl.phoneCheck);
 router.post("/", csrfProtection, ctrl.create);
 

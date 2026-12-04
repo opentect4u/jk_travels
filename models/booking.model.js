@@ -23,14 +23,16 @@ const findDivision = async (id, scope, tx) =>
 /** Times sorted by the clock (the legacy ids are not in clock order). */
 const lookups = async (tx) => {
   const one = (select, table, whr, order) => f_select(select, table, whr, order, [], tx).then((r) => r.rows);
-  const [reportingTimes, dropTimes, garageTimes, cities, labels] = await Promise.all([
+  const [reportingTimes, dropTimes, garageTimes, cities, vehicleTypes, dutyTypes, labels] = await Promise.all([
     one("reporting_time_id AS id, reporting_time AS label", "public.md_reporting_time", "", "ORDER BY reporting_time"),
     one("esimate_drop_time_id AS id, esimate_drop_time AS label", "public.md_esimate_drop_time", "", "ORDER BY esimate_drop_time"),
     one("garage_before_time_id AS id, btrim(garage_before_time) AS label", "public.md_garage_before_time", "", "ORDER BY minute::int"),
     one("city_id AS id, btrim(city) AS label", "public.md_city", "status = '1'", "ORDER BY lower(btrim(city))"),
+    one("vehicle_type_id AS id, btrim(vehicle_type) AS label", "public.md_vehicle_type", "status = '1'", "ORDER BY lower(btrim(vehicle_type))"),
+    one(`duty_type_details_id AS id, btrim(duty_type_details) AS label, duty_type_category_id AS "categoryId"`, "public.md_duty_type_details", "status = '1'", "ORDER BY duty_type_category_id, duty_type_details_id"),
     one("labels_details_id AS id, btrim(labels_details) AS label", "public.md_labels_details", "status = '1'", "ORDER BY lower(btrim(labels_details))"),
   ]);
-  return { reportingTimes, dropTimes, garageTimes, cities, labels };
+  return { reportingTimes, dropTimes, garageTimes, cities, vehicleTypes, dutyTypes, labels };
 };
 
 // ---- rates -----------------------------------------------------------------------------------------------------------------------
@@ -90,6 +92,20 @@ const phoneUsers = async (kind, division, phone, exceptId, tx) =>
     : (await f_select("booking_passengers_master_details_id AS id, btrim(name) AS name", "public.md_booking_passengers_master_details",
         "company_customer_details_id = $1 AND company_customer_division_details_id = $2 AND contact_no = $3 AND booking_passengers_master_details_id <> $4",
         "ORDER BY booking_passengers_master_details_id LIMIT 3", [division.customerId, division.id, phone, exceptId], tx)).rows;
+
+/**
+ * Addresses the given guests (master ids of a division) were booked with before, newest first, each address once. `column` = reporting_address | drop_address.
+ * Sources: the guest master row and every earlier booking of those guests in the division.
+ */
+const guestAddresses = async (division, guestIds, column, limit, tx) =>
+  (await f_select("a.address", `(
+      SELECT btrim(m.${column}) AS address, 0 AS ord FROM public.md_booking_passengers_master_details m
+        WHERE m.booking_passengers_master_details_id = ANY($1::int[]) AND m.company_customer_division_details_id = $2
+      UNION ALL
+      SELECT btrim(b.${column}), b.booking_details_id FROM public.td_booking_details b
+        JOIN public.td_booking_passengers_details p ON p.booking_details_id = b.booking_details_id
+        WHERE p.booking_passengers_master_details_id = ANY($1::int[]) AND b.company_customer_division_details_id = $2
+    ) a`, "a.address <> ''", "GROUP BY a.address ORDER BY max(a.ord) DESC, a.address LIMIT $3", [guestIds, division.id, limit], tx)).rows.map((r) => r.address);
 
 const personById = async (divisionId, id, tx) =>
   (await f_select("booking_person_details_id AS id, btrim(name) AS name, contact_no AS phone, email", "public.md_booking_person_details",
@@ -158,7 +174,7 @@ const findForDocuments = async (id, scope, employeeId, minutes, tx) =>
     "public.td_booking_details b", `b.booking_details_id = $${scope.params.length + 1} AND ${scope.sql}`, "", [...scope.params, id, employeeId ?? 0, minutes], tx)).rows[0] || null;
 
 module.exports = {
-  divisionOptions, findDivision, lookups, agreementOn, rateTreeRows, rateFor, dutyType,
+  divisionOptions, findDivision, guestAddresses, lookups, agreementOn, rateTreeRows, rateFor, dutyType,
   searchPeople, searchGuests, phoneUsers, personById, personByNamePhone, updatePersonContact, guestById, guestByNamePhone, updateGuestContact, insertGuest,
   lastSequence, insertBooking, insertPassenger, insertLabel, insertActivity, findForDocuments,
 };

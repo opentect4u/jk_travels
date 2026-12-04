@@ -39,6 +39,8 @@ async function formOptions(req, res) {
   ok(res, {
     divisions, showBranch: req.auth.scope.mode === config.scope.GLOBAL,
     reportingTimes: lookups.reportingTimes, dropTimes: lookups.dropTimes, garageTimes: lookups.garageTimes, cities: lookups.cities, labels: lookups.labels,
+    /** City, vehicle type and duty type: every active master value, whatever the customer / division (the rate, if any, is looked up with Get Price). */
+    vehicleTypes: lookups.vehicleTypes, dutyTypes: lookups.dutyTypes, rateInput: C.rateInput,
     defaultDropTimeId: lookups.dropTimes.find((t) => t.label === C.defaultDropTime)?.id ?? null,
     billTo: C.billTo, bookingTypes: C.bookingTypes,
     startDate: startDateWindow(), maxDays: C.maxDays, maxGuests: C.maxGuests, onePerDayCategoryIds: C.onePerDayCategoryIds,
@@ -55,15 +57,18 @@ async function rateOptions(req, res) {
   ok(res, await BookingService.rateOptions(division.id, date));
 }
 
-/** GET /bookings/price?divisionId&date&cityId&vehicleTypeId&dutyTypeId : the Get Price button. */
+/**
+ * GET /bookings/price?divisionId&date&cityId&vehicleTypeId&dutyTypeId : the Get Price button.
+ * Always 200: `found: false` (all values 0) when the division has no agreement / rate for the choice, so the screen lets the user type the rates.
+ */
 async function price(req, res) {
   const division = await visibleDivision(req);
   const date = textQuery(req.query.date, 10);
   if (!BookingService.isRealDate(date)) throw badRequest("VALIDATION_ERROR", "Choose the start date first.");
   const p = await BookingService.priceFor(division.id, date, positiveId(req.query.cityId, "city"), positiveId(req.query.vehicleTypeId, "vehicle type"), positiveId(req.query.dutyTypeId, "duty type"));
-  if (!p) throw new AppError(404, "NO_RATE", "No rate is set for this city, vehicle type and duty type on that date.");
+  if (!p) return ok(res, { found: false, agreement: null, minHr: 0, minKm: 0, basicRate: 0, extraHrRate: 0, extraKmRate: 0 });
   ok(res, {
-    agreement: p.agreement, minHr: Number(p.minHr), minKm: Number(p.minKm), basicRate: Number(p.basicRate), extraHrRate: Number(p.extraHrRate), extraKmRate: Number(p.extraKmRate),
+    found: true, agreement: p.agreement, minHr: Number(p.minHr), minKm: Number(p.minKm), basicRate: Number(p.basicRate), extraHrRate: Number(p.extraHrRate), extraKmRate: Number(p.extraKmRate),
   });
 }
 
@@ -77,6 +82,15 @@ async function people(req, res) {
 async function guests(req, res) {
   const division = await visibleDivision(req);
   ok(res, { rows: await Booking.searchGuests(division, textQuery(req.query.q), C.suggestLimit.guest) });
+}
+
+/** GET /bookings/guest-addresses?divisionId&guestIds=1,2 : the reporting / drop addresses these (saved) guests were booked with before. */
+async function guestAddresses(req, res) {
+  const division = await visibleDivision(req);
+  const ids = [...new Set(String(req.query.guestIds ?? "").split(",").map(Number).filter((n) => Number.isInteger(n) && n > 0))].slice(0, C.maxGuests);
+  if (!ids.length) return ok(res, { reporting: [], drop: [] });
+  const [reporting, drop] = await Promise.all(["reporting_address", "drop_address"].map((col) => Booking.guestAddresses(division, ids, col, C.suggestLimit.address)));
+  ok(res, { reporting, drop });
 }
 
 /** GET /bookings/phone-check?kind=person|guest&divisionId&phone&exceptId : does anybody already have this number? */
@@ -140,4 +154,4 @@ async function documentFile(req, res) {
   res.sendFile(store.fullPath(doc.fileName), (err) => { if (err && !res.headersSent) res.status(404).json({ success: false, error: { code: "FILE_MISSING", message: "The file is missing on the server." } }); });
 }
 
-module.exports = { formOptions, rateOptions, price, people, guests, phoneCheck, create, documents, addDocument, documentFile };
+module.exports = { formOptions, rateOptions, price, people, guests, guestAddresses, phoneCheck, create, documents, addDocument, documentFile };

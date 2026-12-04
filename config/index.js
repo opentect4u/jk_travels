@@ -269,8 +269,12 @@ module.exports = {
     /** Local-type duty categories (md_duty_type_category) are saved as ONE BOOKING PER DAY; the other categories as one booking from start to end date. */
     onePerDayCategoryIds: [1],
     /** How many name suggestions the typing boxes get. */
-    suggestLimit: { person: 200, guest: 30 },
+    suggestLimit: { person: 200, guest: 30, address: 15 }, // address = previous reporting / drop addresses offered per kind
     defaultDropTime: "23:59",
+    /** Rates typed on the booking (stored on that booking only, the masters are never touched): non-negative, at most this value, at most this many decimals. */
+    rateInput: { max: 1000000, decimals: 2 },
+    /** What a booking gets for the fields the rate card normally supplies, when the division has no rate for the choice (allowances 0; the times match the rate card defaults). */
+    noRateDefaults: { earlyStartTime: "06:00:00", nightAllowanceTime: "22:00:00" },
     newStatus: "2", // td_booking_details.status of a freshly created booking
     billTo: [{ value: "1", label: "Company / Customer" }, { value: "2", label: "Personal" }],
     bookingTypes: [{ value: "1", label: "Confirmed booking" }, { value: "2", label: "Unconfirmed booking" }],
