@@ -1,0 +1,350 @@
+"use client";
+
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Building2, CheckCircle2, ChevronDown, Loader2, Search, TriangleAlert, Truck } from "lucide-react";
+import { FormField, SearchableMultiSelect, SearchableSelect, inputClass } from "@/components/admin/form/controls";
+import { Modal } from "@/components/admin/ui/Modal";
+import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
+import { useAllotOptions, useAllotOwn, useClearAllotment, useSetSupplierParts, useSupplierParts, useAllotSupplier, useSupplierDetails, type AllotOptions, type AllotVehicle, type SupplierAllotBody, type SupplierDetails, type SupplierParts, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
+import { cn } from "@/lib/utils/cn";
+import { StatusPill, errorText, fieldErrors, showDate } from "./shared";
+
+interface Props { row: UpcomingRow; options: UpcomingOptions; onClose: () => void; /** Called after a successful allotment (instead of onClose), e.g. to offer sending the details. */ onDone?: () => void; /** Re-allotting an Allotted booking: the new allotment replaces the old one. */ re?: boolean }
+type Tab = "own" | "supplier";
+const NEW = "__new";
+
+const Footer = ({ children }: { children: React.ReactNode }) => <div className="flex flex-wrap items-center justify-end gap-2 border-t border-slate-100 bg-slate-50 px-5 py-3">{children}</div>;
+const Banner = ({ text }: { text: string | null }) => (text ? <p role="alert" className="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200">{text}</p> : null);
+
+/**
+ * Allot a Booked booking: to one of the branch's own vehicles (with a driver) or to a supplier (optionally with the supplier's vehicle and driver).
+ * Modelled on the old app's allot screen: "My Vehicles" and "My Suppliers" tabs, vehicles filtered by type, availability shown, supplier's vehicle / driver picked or added.
+ */
+export function AllotDialog({ row, options, onClose, onDone, re = false }: Props) {
+  const q = useAllotOptions(row.id, re);
+  const [tab, setTab] = useState<Tab>("own");
+  return (
+    <Modal open onClose={onClose} size="xl" title={`${re ? "Re-allot" : "Allot"} booking ${row.bookingNo}`}>
+      <Summary row={row} />
+      {re && <Current row={row} />}
+      <div role="tablist" aria-label="Allot to" className="mx-5 mt-4 grid grid-cols-2 gap-1 rounded-xl border border-slate-300 bg-slate-50 p-1">
+        {([["own", "My vehicles", Truck], ["supplier", "Supplier", Building2]] as const).map(([key, label, Icon]) => (
+          <button key={key} type="button" role="tab" aria-selected={tab === key} onClick={() => setTab(key)}
+            className={cn("inline-flex items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-bold transition-colors", tab === key ? "bg-white text-brand shadow-sm ring-1 ring-slate-200" : "text-slate-600 hover:text-slate-900")}>
+            <Icon className="size-4" aria-hidden />{label}
+          </button>
+        ))}
+      </div>
+      {q.isPending ? <p className="p-10 text-center text-sm text-slate-500">Loading vehicles and suppliers…</p>
+        : q.isError || !q.data ? <><p role="alert" className="p-10 text-center text-sm font-medium text-red-600">{errorText(q.error)}</p><Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button></Footer></>
+        : tab === "own" ? <OwnTab row={row} data={q.data} onClose={onClose} onDone={onDone ?? onClose} re={re} /> : <SupplierTab row={row} data={q.data} options={options} onClose={onClose} onDone={onDone ?? onClose} re={re} />}
+    </Modal>
+  );
+}
+
+/**
+ * The booking in short, as the old allot screen showed it, in an accordion: closed to begin with (only the title bar), a click shows every detail.
+ */
+function Summary({ row }: { row: UpcomingRow }) {
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  const garage = row.dispatchAt?.slice(11) ?? null;
+  const guests = row.guests.map((g) => [g.name, g.phone && `(${g.phone})`].filter(Boolean).join(" ")).join(", ");
+  const always: [string, React.ReactNode, string, React.ReactNode][] = [
+    ["Booking No", <b key="n" className="font-mono">{row.bookingNo}</b>, "Status", <StatusPill key="s" status={row.status} unconfirmed={row.bookingType === "2"} />],
+    ["Start Date", showDate(row.startDate), "End Date", showDate(row.endDate)],
+    ["Time", <>{row.reportingTime ?? "—"} (RT) / {garage ?? "—"} (GT)</>, "City", row.city],
+    ["Duty Type", row.duty, "Vehicle Group", row.vehicleType],
+  ];
+  const more: [string, React.ReactNode, string, React.ReactNode][] = [
+    ["Customer Name", row.customer, "Division", row.division],
+    ["Booked By", [row.personName, row.personPhone && `(${row.personPhone})`].filter(Boolean).join(" "), "Guest(s) Details", guests],
+  ];
+  const cell = "border border-slate-200 px-4 py-2.5 align-top";
+  const th = `${cell} w-[15%] bg-slate-50 font-bold text-slate-700`;
+  const tr = ([l1, v1, l2, v2]: [string, React.ReactNode, string, React.ReactNode], i: number) => (
+    <tr key={i}><th scope="row" className={th}>{l1}</th><td className={cn(cell, "w-[35%] break-words")}>{v1 || <span className="text-slate-300">—</span>}</td><th scope="row" className={th}>{l2}</th><td className={cn(cell, "w-[35%] break-words")}>{v2 || <span className="text-slate-300">—</span>}</td></tr>
+  );
+  const wide = (label: string, value: string) => <tr key={label}><th scope="row" className={th}>{label}</th><td colSpan={3} className={cn(cell, "break-words")}>{value || <span className="text-slate-300">—</span>}</td></tr>;
+  return (
+    <section className="m-5 mb-0 overflow-hidden rounded-xl ring-1 ring-slate-200">
+      <h3>
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-3 bg-indigo-100 px-5 py-3 text-left text-base font-semibold text-indigo-700 hover:bg-indigo-200/70">
+          <span>Allot Duty - {row.bookingNo}</span>
+          <span className="inline-flex items-center gap-2 text-xs font-semibold">{open ? "Hide details" : "Show booking details"}<ChevronDown className={cn("size-5 transition-transform", open && "rotate-180")} aria-hidden /></span>
+        </button>
+      </h3>
+      <div id={id} hidden={!open} className="p-4">
+        <table className="w-full table-fixed border-collapse text-sm text-slate-700">
+          <tbody>
+            {always.map(tr)}{more.map(tr)}{wide("Reporting Address", row.reportingAddress)}{wide("Drop Address", row.dropAddress)}{row.flightTrainNumber ? wide("Flight / Train", row.flightTrainNumber) : null}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}
+
+/** What the booking is allotted to now (re-allot only), so the person knows what will be replaced. */
+function Current({ row }: { row: UpcomingRow }) {
+  const car = [row.carNo, row.driverName && `${row.driverName}${row.driverPhone ? ` (${row.driverPhone})` : ""}`].filter(Boolean).join(" · ");
+  return (
+    <p className="mx-5 mt-3 flex items-start gap-2 rounded-xl bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>Now allotted to <b>{row.supplier ?? "your own vehicle"}</b>{car ? `: ${car}` : " (no vehicle or driver yet)"}. The new allotment replaces it.</span></p>
+  );
+}
+
+/** When `key` changes, brings the element carrying the returned ref into view and focuses it, so the user sees that this is the next thing to fill in. */
+function useReveal(key: unknown) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    el.focus({ preventScroll: true });
+  }, [key]);
+  return ref;
+}
+
+// ---- own vehicles --------------------------------------------------------------------------------------------------------------------
+function OwnTab({ row, data, onClose, onDone, re }: { row: UpcomingRow; data: AllotOptions; onClose: () => void; onDone: () => void; re: boolean }) {
+  const types = useMemo(() => {
+    const seen = new Map<number, string>();
+    for (const v of data.vehicles) if (!seen.has(v.typeId)) seen.set(v.typeId, v.type ?? `Type ${v.typeId}`);
+    return [...seen].map(([value, label]) => ({ value: String(value), label }));
+  }, [data.vehicles]);
+  const [typeIds, setTypeIds] = useState<string[]>(() => (types.some((t) => t.value === String(data.vehicleTypeId)) ? [String(data.vehicleTypeId)] : []));
+  const [search, setSearch] = useState("");
+  const [pickedId, setPickedId] = useState<number | null>(null);
+  const [driverId, setDriverId] = useState("");
+  const save = useAllotOwn();
+  const errors = fieldErrors(save.error);
+
+  const shown = data.vehicles.filter((v) => (!typeIds.length || typeIds.includes(String(v.typeId))) && (!search.trim() || `${v.carNo} ${v.driverName ?? ""}`.toLowerCase().includes(search.trim().toLowerCase())));
+  const picked = data.vehicles.find((v) => v.id === pickedId) ?? null;
+  const next = useReveal(pickedId);
+  const pick = (v: AllotVehicle) => { setPickedId(v.id); setDriverId(v.driverId ? String(v.driverId) : ""); };
+  const submit = () => picked && save.mutate({ id: row.id, vehicleId: picked.id, driverId: Number(driverId), reallot: re || undefined }, { onSuccess: onDone });
+
+  return (
+    <>
+      <div className="space-y-4 p-5">
+        <div className="grid items-end gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+          <FormField label="Vehicle type">{(a) => <SearchableMultiSelect {...a} name="typeIds" values={typeIds} onChange={setTypeIds} options={types} placeholder="All vehicle types" searchPlaceholder="Search types…" />}</FormField>
+          <FormField label="Search">
+            {(a) => <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden /><input {...a} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Vehicle number or driver" className={cn(inputClass(), "pl-9")} /></div>}
+          </FormField>
+        </div>
+
+        <div className="max-h-[19rem] overflow-y-auto rounded-xl ring-1 ring-slate-200">
+          {shown.length === 0 ? <p className="p-8 text-center text-sm text-slate-500">No vehicle matches. Clear the vehicle type filter to see every vehicle.</p> : (
+            <ul role="listbox" aria-label="Vehicles" className="divide-y divide-slate-100">
+              {shown.map((v) => (
+                <li key={v.id}>
+                  <button type="button" role="option" aria-selected={v.id === pickedId} onClick={() => pick(v)}
+                    className={cn("grid w-full grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-3 px-3.5 py-2.5 text-left text-sm transition-colors", v.id === pickedId ? "bg-brand/10" : "hover:bg-slate-50")}>
+                    <span className="font-mono text-[13px] font-bold text-slate-900">{v.carNo}</span>
+                    <span className="truncate text-slate-600">{v.type ?? "—"}</span>
+                    <span className="min-w-0">{v.driverName ? <><span className="block truncate font-medium text-slate-800">{v.driverName}</span><span className="block truncate text-xs text-slate-500">{v.driverPhone}</span></> : <span className="text-xs font-semibold text-red-600">Driver needed</span>}</span>
+                    {v.busyWith ? <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800" title={`Already allotted to ${v.busyWith} on overlapping dates`}>Busy · {v.busyWith.slice(-6)}</span> : <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700">Available</span>}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+
+        {picked && (
+          <div ref={next} tabIndex={-1} aria-label="Next step: choose the driver" className="space-y-3 rounded-xl bg-slate-50 p-4 outline-none ring-2 ring-brand/50">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-brand">Next step</p>
+            <p className="flex items-center gap-2 text-sm font-semibold text-slate-900"><CheckCircle2 className="size-4 text-brand" aria-hidden />Allot <span className="font-mono">{picked.carNo}</span> ({picked.type ?? "—"})</p>
+            <FormField label="Driver" required error={errors.driverId}>
+              {(a) => <SearchableSelect {...a} name="driverId" value={driverId} onChange={setDriverId} options={data.drivers.map((d) => ({ value: String(d.id), label: `${d.name} · ${d.phone}` }))} placeholder="Choose the driver" searchPlaceholder="Search drivers…" error={errors.driverId} />}
+            </FormField>
+            {!picked.driverId && <p className="text-xs text-slate-500">This vehicle has no regular driver yet; the driver you choose becomes its driver.</p>}
+            {picked.busyWith && <p className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span>This vehicle is already allotted to booking <b className="font-mono">{picked.busyWith}</b> on overlapping dates. You can still allot it.</span></p>}
+          </div>
+        )}
+        <Banner text={save.isError && !errors.driverId && !errors.vehicleId ? errorText(save.error) : null} />
+      </div>
+      <Footer>
+        <button type="button" className={btnOutline} onClick={onClose}>Close</button>
+        <button type="button" className={btnPrimary} disabled={!picked || !driverId || save.isPending} onClick={submit}>{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}{re ? "Re-allot vehicle" : "Allot vehicle"}</button>
+      </Footer>
+    </>
+  );
+}
+
+/** The state of the vehicle and driver pickers: an existing one of the supplier, "+ New", or empty (add later). */
+function usePartsState(vehicleTypeId: number, vehicle0 = "", driver0 = "") {
+  const [vehicle, setVehicle] = useState(vehicle0);
+  const [driver, setDriver] = useState(driver0);
+  const [nv, setNv] = useState({ typeId: String(vehicleTypeId || ""), vehicleNo: "" });
+  const [nd, setNd] = useState({ name: "", mobile: "", mobile2: "" });
+  const reset = () => { setVehicle(""); setDriver(""); };
+  /** The request parts (nothing for an empty picker). */
+  const body = (): Pick<SupplierAllotBody, "vehicle" | "driver"> => ({
+    vehicle: vehicle === NEW ? { typeId: Number(nv.typeId), vehicleNo: nv.vehicleNo } : vehicle ? { id: Number(vehicle) } : undefined,
+    driver: driver === NEW ? { ...nd } : driver ? { id: Number(driver) } : undefined,
+  });
+  return { vehicle, setVehicle, driver, setDriver, nv, setNv, nd, setNd, reset, body };
+}
+type PartsState = ReturnType<typeof usePartsState>;
+
+/** The supplier's vehicle and driver: pick one the supplier has, add a new one, or leave it for later. */
+function PartsFields({ data, options, errors, st }: { data: SupplierDetails; options: UpcomingOptions; errors: Record<string, string>; st: PartsState }) {
+  const field = (key: string, label: string, el: (a: Record<string, unknown>) => React.ReactNode, required = false) => <FormField label={label} required={required} error={errors[key]}>{el}</FormField>;
+  return (
+    <>
+    <fieldset className="space-y-3 rounded-xl p-4 ring-1 ring-slate-200">
+      <legend className="px-1 text-sm font-bold text-slate-800">Vehicle <span className="font-normal text-slate-400">(optional)</span></legend>
+      <FormField label="Supplier&rsquo;s vehicle" error={errors["vehicle.id"]}>
+        {(a) => <SearchableSelect {...a} name="vehicle" value={st.vehicle} onChange={st.setVehicle} placeholder="Add later" searchPlaceholder="Search vehicles…"
+          options={[{ value: "", label: "Add later" }, ...data.vehicles.map((v) => ({ value: String(v.id), label: `${v.vehicleNo} · ${v.type ?? ""}` })), { value: NEW, label: "+ New vehicle" }]} />}
+      </FormField>
+      {st.vehicle === NEW && (
+        <>
+          {field("vehicle.typeId", "Vehicle type", (a) => <SearchableSelect {...a} name="vtype" value={st.nv.typeId} onChange={(v) => st.setNv({ ...st.nv, typeId: v })} options={options.vehicleTypes.map((t) => ({ value: String(t.id), label: t.label }))} placeholder="Select type" error={errors["vehicle.typeId"]} />, true)}
+          {field("vehicle.vehicleNo", "Vehicle number", (a) => <input {...a} value={st.nv.vehicleNo} onChange={(e) => st.setNv({ ...st.nv, vehicleNo: e.target.value.toUpperCase() })} maxLength={14} placeholder="e.g. WB01AB1234" className={cn(inputClass(errors["vehicle.vehicleNo"]), "font-mono uppercase")} />, true)}
+        </>
+      )}
+    </fieldset>
+    <fieldset className="space-y-3 rounded-xl p-4 ring-1 ring-slate-200">
+      <legend className="px-1 text-sm font-bold text-slate-800">Driver <span className="font-normal text-slate-400">(optional)</span></legend>
+      <FormField label="Supplier&rsquo;s driver" error={errors["driver.id"]}>
+        {(a) => <SearchableSelect {...a} name="driver" value={st.driver} onChange={st.setDriver} placeholder="Add later" searchPlaceholder="Search drivers…"
+          options={[{ value: "", label: "Add later" }, ...data.drivers.map((d) => ({ value: String(d.id), label: `${d.name} · ${d.phone}` })), { value: NEW, label: "+ New driver" }]} />}
+      </FormField>
+      {st.driver === NEW && (
+        <>
+          {field("driver.name", "Driver name", (a) => <input {...a} value={st.nd.name} onChange={(e) => st.setNd({ ...st.nd, name: e.target.value })} maxLength={100} className={inputClass(errors["driver.name"])} />, true)}
+          {field("driver.mobile", "Contact number 1", (a) => <input {...a} type="tel" inputMode="numeric" value={st.nd.mobile} onChange={(e) => st.setNd({ ...st.nd, mobile: e.target.value.replace(/\D/g, "").slice(0, 10) })} className={inputClass(errors["driver.mobile"])} />, true)}
+          {field("driver.mobile2", "Contact number 2", (a) => <input {...a} type="tel" inputMode="numeric" value={st.nd.mobile2} onChange={(e) => st.setNd({ ...st.nd, mobile2: e.target.value.replace(/\D/g, "").slice(0, 10) })} className={inputClass(errors["driver.mobile2"])} />)}
+        </>
+      )}
+    </fieldset>
+    {(st.vehicle === NEW || st.driver === NEW) && <p className="text-xs text-slate-500 lg:col-span-2">A new vehicle or driver is also saved to the supplier&rsquo;s own lists, so it can be picked next time.</p>}
+    </>
+  );
+}
+
+// ---- supplier ------------------------------------------------------------------------------------------------------------------------
+function SupplierTab({ row, data, options, onClose, onDone, re }: { row: UpcomingRow; data: AllotOptions; options: UpcomingOptions; onClose: () => void; onDone: () => void; re: boolean }) {
+  const [supplierId, setSupplierId] = useState("");
+  // the booking's city is chosen to begin with; any number of cities can be picked, none = every supplier
+  const [cityIds, setCityIds] = useState<string[]>(() => (data.cityId ? [String(data.cityId)] : []));
+  const parts = usePartsState(data.vehicleTypeId);
+  const details = useSupplierDetails(row.id, supplierId ? Number(supplierId) : null, re);
+  const save = useAllotSupplier();
+  const errors = fieldErrors(save.error);
+  const [search, setSearch] = useState("");
+  const suppliers = useMemo(() => (cityIds.length ? data.suppliers.filter((s) => s.cityIds.some((c) => cityIds.includes(String(c)))) : data.suppliers), [data.suppliers, cityIds]);
+  const shown = suppliers.filter((s) => !search.trim() || `${s.name} ${s.owner} ${s.phone}`.toLowerCase().includes(search.trim().toLowerCase()));
+
+  const chooseSupplier = (v: string) => { setSupplierId(v); parts.reset(); };
+  // a chosen supplier that the new city choice hides is dropped
+  const chooseCities = (next: string[]) => {
+    setCityIds(next);
+    if (supplierId && next.length && !data.suppliers.find((s) => String(s.id) === supplierId)?.cityIds.some((c) => next.includes(String(c)))) chooseSupplier("");
+  };
+  const body = (): SupplierAllotBody => ({ supplierId: Number(supplierId), ...parts.body() });
+  const supplierOnly = !parts.vehicle && !parts.driver;
+  const next = useReveal(`${supplierId}:${details.isSuccess}`);
+  const submit = () => save.mutate({ id: row.id, ...body(), reallot: re || undefined }, { onSuccess: onDone });
+  return (
+    <>
+      <div className="min-h-[24rem] space-y-4 p-5">
+        <div className="grid items-end gap-3 sm:grid-cols-2">
+          <FormField label="City" aside={<span className="text-slate-400">{suppliers.length} supplier{suppliers.length === 1 ? "" : "s"}</span>}>
+            {(a) => <SearchableMultiSelect {...a} name="cityIds" values={cityIds} onChange={chooseCities} options={options.cities.map((c) => ({ value: String(c.id), label: c.label }))} placeholder="All cities" searchPlaceholder="Search cities…" />}
+          </FormField>
+          <FormField label="Search">
+            {(a) => <div className="relative"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden /><input {...a} value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Supplier name or contact number" className={cn(inputClass(), "pl-9")} /></div>}
+          </FormField>
+        </div>
+        <div className={cn("rounded-xl ring-1", errors.supplierId ? "ring-red-400" : "ring-slate-200")}>
+          <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.3fr)_2rem] gap-3 border-b border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span>Supplier</span><span>Contact number</span><span>City</span><span className="sr-only">Selected</span></div>
+          <div className="max-h-[15rem] overflow-y-auto">
+            {shown.length === 0 ? <p className="p-8 text-center text-sm text-slate-500">No supplier found for these cities. Change or clear the city filter.</p> : (
+              <ul role="listbox" aria-label="Suppliers" className="divide-y divide-slate-100">
+                {shown.map((s) => (
+                  <li key={s.id}>
+                    <button type="button" role="option" aria-selected={String(s.id) === supplierId} onClick={() => chooseSupplier(String(s.id))}
+                      className={cn("grid w-full grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.3fr)_2rem] items-center gap-3 px-3.5 py-2.5 text-left text-sm transition-colors", String(s.id) === supplierId ? "bg-brand/10" : "hover:bg-slate-50")}>
+                      <span className="min-w-0"><span className="block truncate font-semibold text-slate-900">{s.name}</span>{s.owner && <span className="block truncate text-xs text-slate-500">{s.owner}</span>}</span>
+                      <span className="truncate text-slate-700">{s.phone || <span className="text-slate-300">—</span>}</span>
+                      <span className="line-clamp-2 break-words text-slate-600" title={s.cities ?? ""}>{s.cities || <span className="text-slate-300">—</span>}</span>
+                      <span className="grid place-items-center">{String(s.id) === supplierId && <CheckCircle2 className="size-5 text-brand" aria-label="Selected" />}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        </div>
+        {errors.supplierId && <p role="alert" className="-mt-2 text-sm font-medium text-red-600">{errors.supplierId}</p>}
+
+        {supplierId && (details.isPending ? <p ref={next} tabIndex={-1} className="text-sm text-slate-500 outline-none">Loading the supplier&rsquo;s vehicles and drivers…</p> : details.isError || !details.data ? <Banner text={errorText(details.error)} /> : (
+          <div ref={next} tabIndex={-1} aria-label="Next step: vehicle and driver" className="grid gap-4 rounded-xl p-1 outline-none lg:grid-cols-2">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-brand lg:col-span-2">Next step · vehicle and driver for {data.suppliers.find((x) => String(x.id) === supplierId)?.name}</p>
+            <PartsFields data={details.data} options={options} errors={errors} st={parts} />
+            {supplierOnly && <p className="flex items-start gap-2 rounded-lg bg-sky-50 p-3 text-sm text-sky-900 ring-1 ring-sky-200 lg:col-span-2"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />With no vehicle or driver, only the supplier is allotted; the vehicle and driver details are still needed.</p>}
+          </div>
+        ))}
+        <Banner text={save.isError && !Object.keys(errors).length ? errorText(save.error) : null} />
+      </div>
+      <Footer>
+        <button type="button" className={btnOutline} onClick={onClose}>Close</button>
+        <button type="button" className={btnPrimary} disabled={!supplierId || save.isPending || details.isPending} onClick={submit}>{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}{supplierOnly ? `${re ? "Re-allot" : "Allot"} supplier only` : `${re ? "Re-allot" : "Allot"} supplier`}</button>
+      </Footer>
+    </>
+  );
+}
+
+/** Take the allotment away: the booking goes back to Booked and its vehicle / supplier and driver are removed from it. */
+export function ClearAllotmentDialog({ row, onClose }: { row: UpcomingRow; onClose: () => void }) {
+  const save = useClearAllotment();
+  return (
+    <Modal open onClose={onClose} size="md" title="Clear allotment">
+      <div className="space-y-4 p-5">
+        <p className="flex items-start gap-3 rounded-xl bg-amber-50 p-3.5 text-sm text-amber-900 ring-1 ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+          <span>The allotment of booking <b className="font-mono">{row.bookingNo}</b> ({row.supplier ?? "own vehicle"}{row.carNo ? `, ${row.carNo}` : ""}{row.driverName ? `, ${row.driverName}` : ""}) will be removed and the booking goes back to Booked.</span></p>
+        <Banner text={save.isError ? errorText(save.error) : null} />
+      </div>
+      <Footer>
+        <button type="button" className={btnOutline} onClick={onClose}>Keep allotment</button>
+        <button type="button" disabled={save.isPending} onClick={() => save.mutate({ id: row.id }, { onSuccess: onClose })} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50">{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}Clear allotment</button>
+      </Footer>
+    </Modal>
+  );
+}
+
+/** Add (or change) the vehicle and driver of a booking that is allotted to a supplier. */
+export function SupplierPartsDialog({ row, options, onClose, onDone }: { row: UpcomingRow; options: UpcomingOptions; onClose: () => void; onDone?: () => void }) {
+  const q = useSupplierParts(row.id);
+  return (
+    <Modal open onClose={onClose} size="lg" title="Edit vehicle & driver">
+      {q.isPending ? <p className="p-10 text-center text-sm text-slate-500">Loading the supplier&rsquo;s vehicles and drivers…</p>
+        : q.isError || !q.data ? <><p role="alert" className="p-10 text-center text-sm font-medium text-red-600">{errorText(q.error)}</p><Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button></Footer></>
+        : <PartsForm row={row} options={options} data={q.data} onClose={onClose} onDone={onDone ?? onClose} />}
+    </Modal>
+  );
+}
+function PartsForm({ row, options, data, onClose, onDone }: { row: UpcomingRow; options: UpcomingOptions; data: SupplierParts; onClose: () => void; onDone: () => void }) {
+  const st = usePartsState(data.vehicleTypeId, data.currentVehicleId ? String(data.currentVehicleId) : "", data.currentDriverId ? String(data.currentDriverId) : "");
+  const save = useSetSupplierParts();
+  const errors = fieldErrors(save.error);
+  return (
+    <>
+      <div className="min-h-[22rem] space-y-4 p-5">
+        <p className="text-sm text-slate-600">Booking <b className="font-mono">{row.bookingNo}</b> is allotted to <b className="text-slate-900">{data.supplier.name}</b>. Choose its vehicle and driver; a part you leave as it is stays on the booking.</p>
+        <div className="grid gap-4 lg:grid-cols-2"><PartsFields data={data} options={options} errors={errors} st={st} /></div>
+        <Banner text={save.isError && !Object.keys(errors).length ? errorText(save.error) : null} />
+      </div>
+      <Footer>
+        <button type="button" className={btnOutline} onClick={onClose}>Close</button>
+        <button type="button" className={btnPrimary} disabled={save.isPending || (!st.vehicle && !st.driver)} onClick={() => save.mutate({ id: row.id, ...st.body() }, { onSuccess: onDone })}>{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}Save vehicle &amp; driver</button>
+      </Footer>
+    </>
+  );
+}

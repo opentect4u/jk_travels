@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { AlertTriangle, CalendarClock, CircleAlert, FileUp, Loader2, MapPin, Plus, Save, Trash2, Users, Building2, Search } from "lucide-react";
 import { FormField, SearchableMultiSelect, SearchableSelect, matchHour, inputClass } from "@/components/admin/form/controls";
 import { Modal } from "@/components/admin/ui/Modal";
@@ -12,6 +12,8 @@ import { ContactFields, blankContact, type Contact } from "./ContactFields";
 import { DocumentPicker } from "./DocumentPicker";
 import { AddressSuggest } from "./AddressSuggest";
 import { BookingDone, type UploadRow } from "./BookingDone";
+import { ConfirmationDialog } from "./upcoming/Confirmation";
+import { useCan } from "@/lib/admin/permissions";
 
 type Errors = Record<string, string>;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -20,12 +22,12 @@ const DATE = /^\d{4}-\d{2}-\d{2}$/;
 interface FormState {
   customerId: string; divisionId: string;
   startDate: string; endDate: string; reportingTimeId: string; dropTimeId: string; garageBeforeId: string;
-  cityId: string; vehicleTypeId: string; dutyTypeId: string; dispatchCityId: string; billTo: string; bookingType: string;
+  cityId: string; vehicleTypeId: string; dutyTypeId: string; billTo: string; bookingType: string;
   reportingAddress: string; dropAddress: string; sameAddress: boolean; flightTrainNumber: string;
   labelIds: string[]; remarks: string; operatorNotes: string;
 }
 const BLANK: FormState = {
-  customerId: "", divisionId: "", startDate: "", endDate: "", reportingTimeId: "", dropTimeId: "", garageBeforeId: "", cityId: "", vehicleTypeId: "", dutyTypeId: "", dispatchCityId: "", billTo: "", bookingType: "",
+  customerId: "", divisionId: "", startDate: "", endDate: "", reportingTimeId: "", dropTimeId: "", garageBeforeId: "", cityId: "", vehicleTypeId: "", dutyTypeId: "", billTo: "", bookingType: "",
   reportingAddress: "", dropAddress: "", sameAddress: false, flightTrainNumber: "", labelIds: [], remarks: "", operatorNotes: "",
 };
 
@@ -63,6 +65,12 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
   const centreFocused = (e: React.FocusEvent) => {
     const el = e.target as HTMLElement;
     if (!byKeyboard.current || !(el instanceof HTMLElement) || (el instanceof HTMLInputElement && el.type === "hidden")) return;
+    if (el instanceof HTMLInputElement && el.type === "date") {
+      // a date field opens its calendar as soon as Tab reaches it; the page is moved first, without animation, so the calendar opens where the field ends up
+      el.scrollIntoView({ block: "center" });
+      try { el.showPicker(); } catch { /* the browser has no picker or refused: the field still works by typing */ }
+      return;
+    }
     el.scrollIntoView({ block: "center", behavior: "smooth" });
   };
 
@@ -77,6 +85,10 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
   const [priceBusy, setPriceBusy] = useState(false);
   const [priceError, setPriceError] = useState<string | null>(null);
   const [clash, setClash] = useState<Clash | null>(null);
+  const can = useCan();
+  // after saving: offer the booking confirmation for each new booking, then land on the Upcoming list (once the documents are uploaded)
+  const [queue, setQueue] = useState<{ id: number; bookingNo: string }[]>([]);
+  const [phase, setPhase] = useState<"stay" | "popup" | "land">("stay");
   const [done, setDone] = useState<{ result: CreatedBookings; uploads: UploadRow[]; busy: boolean } | null>(null);
 
   const clear = (...keys: string[]) => setErrors((e) => { const n = { ...e }; for (const k of keys) delete n[k]; return n; });
@@ -101,7 +113,7 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
   const cityId = opts.cities.some((c) => String(c.id) === f.cityId) ? f.cityId : "", vehicleTypeId = opts.vehicleTypes.some((v) => String(v.id) === f.vehicleTypeId) ? f.vehicleTypeId : "";
   const dutyTypeId = dutyNode ? f.dutyTypeId : "";
   const dropTimeId = f.dropTimeId || (opts.defaultDropTimeId ? String(opts.defaultDropTimeId) : "");
-  const dispatchCityId = f.dispatchCityId || cityId;
+  const dispatchCityId = cityId; // the dispatch centre is the booking city (there is no separate field any more)
   const dropAddress = f.sameAddress ? f.reportingAddress : f.dropAddress;
 
   const priceKey = [f.divisionId, f.startDate, cityId, vehicleTypeId, dutyTypeId].join("|");
@@ -140,6 +152,12 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
   }
 
   // ---- booking person / guests: phone numbers are checked against the database --------------------------------------------------------
+  /** Adds an empty guest and puts the cursor in its name box. */
+  function addGuest() {
+    const index = guests.length;
+    setGuests((g) => [...g, blankContact()]); clear("guests");
+    setTimeout(() => formRef.current?.querySelector<HTMLElement>(`[name="guests.${index}.name"]`)?.focus(), 0); // after the new row is on the screen
+  }
   const patchGuest = (key: number, patch: Partial<Contact>) => setGuests((g) => g.map((x) => (x.key === key ? { ...x, ...patch } : x)));
   const patchContact = (kind: "person" | "guest", key: number, patch: Partial<Contact>) => {
     if (kind === "person") setPerson((p) => ({ ...p, ...patch })); else patchGuest(key, patch);
@@ -198,7 +216,6 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
     if (!cityId) e.cityId = "Select the city.";
     if (!vehicleTypeId) e.vehicleTypeId = "Select the vehicle type.";
     if (!dutyTypeId) e.dutyTypeId = "Select the duty type.";
-    if (!dispatchCityId) e.dispatchCityId = "Select the dispatch city.";
     if (!f.billTo) e.billTo = "Select who to bill.";
     if (!f.bookingType) e.bookingType = "Select the booking type.";
     if (!e.cityId && !e.vehicleTypeId && !e.dutyTypeId && !e.startDate && !priceShown) e.price = "Click Get Price to fetch the rates for this choice.";
@@ -251,6 +268,12 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
         flightTrainNumber: f.flightTrainNumber.trim(), dispatchCityId, rates: Object.fromEntries(RATE_KEYS.map((k) => [k, Number(rateText[k])])), billTo: f.billTo, bookingType: f.bookingType, labelIds: f.labelIds, remarks: f.remarks.trim(), operatorNotes: f.operatorNotes.trim(),
       });
       window.scrollTo({ top: 0, behavior: "smooth" });
+      if (can("upcoming-bookings", "notify")) {
+        // a confirmed booking gets the confirmation popup first; an unconfirmed one has nothing to confirm yet
+        const send = f.bookingType === "1";
+        setQueue(send ? result.bookings.map((b) => ({ id: b.id, bookingNo: b.bookingNo })) : []);
+        setPhase(send ? "popup" : "land");
+      }
       await runUploads(result, files.map((x) => ({ name: x.name, size: x.size, status: "waiting" as const })));
     } catch (err) {
       if (err instanceof ApiError && Object.keys(err.fields).length) { setErrors(err.fields); focusFirst(err.fields); setFormError("Please correct the highlighted fields."); }
@@ -258,10 +281,21 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
     }
   }
 
+  const nextPerson = () => { setQueue(queue.slice(1)); if (queue.length <= 1) setPhase("land"); };
+  const skipAll = () => { setQueue([]); setPhase("land"); };
+  const uploadsFailed = Boolean(done?.uploads.some((u) => u.status === "failed"));
+  // the popup(s) are finished: go to the Upcoming list as soon as the documents are uploaded (a failed upload keeps this page so it can be retried)
+  useEffect(() => {
+    if (done && phase === "land" && !done.busy && !uploadsFailed) router.replace("/admin/booking/list/upcoming");
+  }, [done, phase, uploadsFailed, router]);
+
   if (done) {
     return (
+      <>
+      {phase === "popup" && queue[0] && <ConfirmationDialog key={queue[0].id} row={queue[0]} onClose={nextPerson} progress={done.result.bookings.length > 1 ? `${done.result.bookings.length - queue.length + 1} of ${done.result.bookings.length}` : undefined} onSkipAll={done.result.bookings.length > 1 ? skipAll : undefined} />}
       <BookingDone result={done.result} uploads={done.uploads} busy={done.busy} onAnother={onAnother} onHome={() => router.push("/admin/dashboard")}
         onRetry={() => runUploads(done.result, done.uploads.map((u) => (u.status === "failed" ? { ...u, status: "waiting" as const } : u)))} />
+      </>
     );
   }
 
@@ -279,7 +313,7 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
   );
 
   return (
-    <form ref={formRef} onSubmit={onSubmit} onKeyDownCapture={(e) => { if (e.key === "Tab") byKeyboard.current = true; }} onMouseDownCapture={() => { byKeyboard.current = false; }} onFocus={centreFocused} noValidate className="space-y-3 pb-[45vh]">
+    <form ref={formRef} onSubmit={onSubmit} onKeyDownCapture={(e) => { if (e.key === "Tab") byKeyboard.current = true; }} onMouseDownCapture={() => { byKeyboard.current = false; }} onFocus={centreFocused} noValidate className="space-y-3 pb-20">
       {formError && <div role="alert" className="flex items-start gap-3 rounded-xl bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200"><CircleAlert className="mt-0.5 size-5 shrink-0" /> {formError}</div>}
 
       {/* One column, top to bottom, in the order the data is entered: Tab always moves to the next field. */}
@@ -302,7 +336,7 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
             trailing={<button type="button" tabIndex={-1} onClick={() => { setGuests((x) => x.filter((y) => y.key !== g.key)); clear("guests"); }} disabled={guests.length === 1}
               className="inline-flex size-10 items-center justify-center rounded-lg text-slate-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-30" aria-label={`Delete guest ${i + 1}`} title="Delete this guest"><Trash2 className="size-4" /></button>} />
         ))}
-        <button type="button" onClick={() => { setGuests((g) => [...g, blankContact()]); clear("guests"); }} disabled={!peopleReady || guests.length >= opts.maxGuests}
+        <button type="button" onClick={addGuest} disabled={!peopleReady || guests.length >= opts.maxGuests}
           className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white px-3 text-xs font-semibold text-brand ring-1 ring-brand/30 hover:bg-brand/10 disabled:opacity-50"><Plus className="size-4" /> Add guest</button>
       </Card>
 
@@ -327,25 +361,23 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
         </div>
         <RateNote className="md:col-span-2 xl:col-span-12 -mt-1" divisionChosen={Boolean(f.divisionId)} startOk={startOk} loading={rates.isFetching} failed={rates.isError} agreement={tree?.agreement ?? null} loaded={Boolean(tree)} />
 
-        <FormField label="City" required error={errors.cityId} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("cityId")} value={cityId} onChange={(v) => set({ cityId: v }, "price")} options={asOptions(opts.cities)} placeholder="Select city" searchPlaceholder="Search city…" />}
-        </FormField>
-        <FormField label="Vehicle type" required error={errors.vehicleTypeId} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("vehicleTypeId")} value={vehicleTypeId} onChange={(v) => set({ vehicleTypeId: v }, "price")} options={asOptions(opts.vehicleTypes)} placeholder="Select vehicle type" searchPlaceholder="Search vehicle type…" />}
-        </FormField>
-        <FormField label="Duty type" required error={errors.dutyTypeId} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("dutyTypeId")} value={dutyTypeId} onChange={(v) => set({ dutyTypeId: v }, "price")} options={asOptions(opts.dutyTypes)} placeholder="Select duty type" searchPlaceholder="Search duty type…" />}
-        </FormField>
-
-        <FormField label="Dispatch city" required error={errors.dispatchCityId} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("dispatchCityId")} value={dispatchCityId} onChange={(v) => set({ dispatchCityId: v })} options={asOptions(opts.cities)} placeholder="Select dispatch city" searchPlaceholder="Search city…" />}
-        </FormField>
-        <FormField label="Bill to" required error={errors.billTo} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("billTo")} value={f.billTo} onChange={(v) => set({ billTo: v })} options={opts.billTo} placeholder="Select who to bill" searchPlaceholder="Search…" />}
-        </FormField>
-        <FormField label="Booking type" required error={errors.bookingType} className="xl:col-span-3">
-          {(a) => <SearchableSelect {...a} {...ctl("bookingType")} value={f.bookingType} onChange={(v) => set({ bookingType: v })} options={opts.bookingTypes} placeholder="Select booking type" searchPlaceholder="Search…" />}
-        </FormField>
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-3 md:col-span-2 md:grid-cols-2 xl:col-span-12 xl:grid-cols-5">
+          <FormField label="City" required error={errors.cityId}>
+            {(a) => <SearchableSelect {...a} {...ctl("cityId")} value={cityId} onChange={(v) => set({ cityId: v }, "price")} options={asOptions(opts.cities)} placeholder="Select city" searchPlaceholder="Search city…" />}
+          </FormField>
+          <FormField label="Vehicle type" required error={errors.vehicleTypeId}>
+            {(a) => <SearchableSelect {...a} {...ctl("vehicleTypeId")} value={vehicleTypeId} onChange={(v) => set({ vehicleTypeId: v }, "price")} options={asOptions(opts.vehicleTypes)} placeholder="Select vehicle type" searchPlaceholder="Search vehicle type…" />}
+          </FormField>
+          <FormField label="Duty type" required error={errors.dutyTypeId}>
+            {(a) => <SearchableSelect {...a} {...ctl("dutyTypeId")} value={dutyTypeId} onChange={(v) => set({ dutyTypeId: v }, "price")} options={asOptions(opts.dutyTypes)} placeholder="Select duty type" searchPlaceholder="Search duty type…" />}
+          </FormField>
+          <FormField label="Bill to" required error={errors.billTo}>
+            {(a) => <SearchableSelect {...a} {...ctl("billTo")} value={f.billTo} onChange={(v) => set({ billTo: v })} options={opts.billTo} placeholder="Select who to bill" searchPlaceholder="Search…" />}
+          </FormField>
+          <FormField label="Booking type" required error={errors.bookingType}>
+            {(a) => <SearchableSelect {...a} {...ctl("bookingType")} value={f.bookingType} onChange={(v) => set({ bookingType: v })} options={opts.bookingTypes} placeholder="Select booking type" searchPlaceholder="Search…" />}
+          </FormField>
+        </div>
 
         <div id="price-card" className="md:col-span-2 xl:col-span-12">
           <div className="flex flex-wrap items-stretch gap-3 rounded-xl bg-slate-50/70 p-3 ring-1 ring-slate-200">

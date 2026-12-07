@@ -48,6 +48,8 @@ interface Props<T> {
   refetchSeconds?: number;
   /** Extra classes for a row (e.g. a colour tint). */
   rowClassName?: (row: T) => string | undefined;
+  /** Tighter cell padding, for tables with many columns. */
+  dense?: boolean;
 }
 
 const hideClass = { sm: "hidden sm:table-cell", md: "hidden md:table-cell", lg: "hidden lg:table-cell", xl: "hidden xl:table-cell" } as const;
@@ -57,7 +59,7 @@ const alignClass = { left: "text-left", center: "text-center", right: "text-righ
  * THE data table of the admin portal. A page only describes its columns and names the endpoint; paging, sorting, search,
  * loading and error states, and the URL state all live here. Rows come from the backend one page at a time.
  */
-export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaultSort, defaultDir, searchPlaceholder = "Search…", toolbar, emptyTitle = "No records found", emptyHint, enabled = true, disabledMessage = "This list is not connected to the backend yet.", transformRows, extra, refetchSeconds, rowClassName }: Props<T>) {
+export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaultSort, defaultDir, searchPlaceholder = "Search…", toolbar, emptyTitle = "No records found", emptyHint, enabled = true, disabledMessage = "This list is not connected to the backend yet.", transformRows, extra, refetchSeconds, rowClassName, dense }: Props<T>) {
   const { params, update, query, data, isInitialLoading, isRefreshing } = useServerTable<T>({ queryKey, endpoint, defaultSort, defaultDir, enabled, transformRows, extra, refetchSeconds });
 
   // search box: typing is instant, the request is sent after a short pause
@@ -76,7 +78,7 @@ export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaul
     const key = c.sortKey ?? c.key;
     update(params.sort === key ? { dir: params.dir === "asc" ? "desc" : "asc" } : { sort: key, dir: "asc" });
   };
-  const th = (c: Column<T>) => cn("px-5 py-3 text-[11px] font-bold uppercase tracking-wider text-slate-500", alignClass[c.align ?? "left"], c.hideBelow && hideClass[c.hideBelow], c.width);
+  const th = (c: Column<T>) => cn(dense ? "px-3" : "px-5", "py-3 text-[11px] font-bold uppercase tracking-wider text-slate-500", alignClass[c.align ?? "left"], c.hideBelow && hideClass[c.hideBelow], c.width);
 
   const rows = data?.rows ?? [];
   const searching = params.search !== "";
@@ -145,7 +147,7 @@ export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaul
               Array.from({ length: params.pageSize > 10 ? 10 : params.pageSize }, (_, i) => (
                 <tr key={i}>
                   {columns.map((c) => (
-                    <td key={c.key} className={cn("px-5 py-4", c.hideBelow && hideClass[c.hideBelow])}><div className="h-4 animate-pulse rounded bg-slate-200/80" style={{ width: `${55 + ((i * 7 + c.key.length * 11) % 40)}%` }} /></td>
+                    <td key={c.key} className={cn(dense ? "px-3 py-4" : "px-5 py-4", c.hideBelow && hideClass[c.hideBelow])}><div className="h-4 animate-pulse rounded bg-slate-200/80" style={{ width: `${55 + ((i * 7 + c.key.length * 11) % 40)}%` }} /></td>
                   ))}
                 </tr>
               ))
@@ -169,7 +171,7 @@ export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaul
               rows.map((row) => (
                 <tr key={rowKey(row)} className={cn("transition-colors hover:bg-brand/[0.04]", rowClassName?.(row))}>
                   {columns.map((c) => (
-                    <td key={c.key} className={cn("overflow-hidden px-5 py-3.5 align-middle text-slate-700", alignClass[c.align ?? "left"], c.hideBelow && hideClass[c.hideBelow], c.className)}>
+                    <td key={c.key} className={cn("overflow-hidden", dense ? "px-3" : "px-5", "py-3.5 align-middle text-slate-700", alignClass[c.align ?? "left"], c.hideBelow && hideClass[c.hideBelow], c.className)}>
                       {c.cell ? c.cell(row) : (String((row as Record<string, unknown>)[c.key] ?? "") || <span className="text-slate-300">—</span>)}
                     </td>
                   ))}

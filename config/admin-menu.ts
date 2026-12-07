@@ -72,15 +72,14 @@ export const adminMenu: MenuGroup[] = [
         links: [
           { label: "New Booking", href: "/admin/booking/new", perm: "bookings", description: "Book a vehicle for a customer" },
           { label: "Upcoming", href: "/admin/booking/list/upcoming", perm: "upcoming-bookings", description: "Booked and allotted bookings of the next days" },
-          ...list("/admin/booking/list", [["booked", "Booked"], ["allotted", "Allotted"], ["dispatched", "Dispatched"], ["cancelled", "Cancelled"], ["all", "All Bookings"]]),
+          ...list("/admin/booking/list", [["booked", "Booked"], ["allotted", "Allotted"], ["dispatched", "Dispatched"], ["cancelled", "Cancelled"], ["all", "All Bookings"]]).map((l) => ({ ...l, perm: "upcoming-bookings" })),
         ],
       },
       {
         label: "Booking Group",
         icon: Layers,
         links: [
-          { label: "Create New Group", href: "/admin/booking/group/new", permission: "create_group" },
-          { label: "All Group List", href: "/admin/booking/group/list", permission: "group_list" },
+          { label: "Group Booking", href: "/admin/booking/group", perm: "group-bookings", description: "Create a group for an event and upload its bookings from Excel" },
         ],
       },
     ],

@@ -1,7 +1,8 @@
 "use client";
 
 import { Check, ChevronDown, ExternalLink, FileText, ImageOff, Loader2, Paperclip, Search, Trash2, Upload, X } from "lucide-react";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { useBlobUrl } from "@/lib/admin/useBlobUrl";
 import { cn } from "@/lib/utils/cn";
 
@@ -108,6 +109,35 @@ export const matchHour = (label: string, query: string) => {
   return q.length === 0 ? query.trim() === "" : q.length === 1 ? hour.startsWith(q) || hour === `0${q}` : hour === q;
 };
 
+/**
+ * The drop-down list of the searchable selects. It is drawn in <body> (position: fixed) under the field, so a dialog's or table's scroll area never clips it;
+ * when there is more room above the field than below it opens upwards, and its height shrinks to the room that is left (the list inside scrolls).
+ */
+function FloatingMenu({ anchor, menuRef, children }: { anchor: RefObject<HTMLElement | null>; menuRef: RefObject<HTMLDivElement | null>; children: ReactNode }) {
+  const [pos, setPos] = useState<{ top?: number; bottom?: number; left: number; width: number; maxHeight: number } | null>(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const a = anchor.current, m = menuRef.current;
+      if (!a || !m) return;
+      const r = a.getBoundingClientRect();
+      const gap = 6, edge = 12;
+      const below = window.innerHeight - r.bottom - gap - edge, above = r.top - gap - edge;
+      const down = below >= Math.min(m.scrollHeight, 340) || below >= above;
+      const maxHeight = Math.max(160, down ? below : above);
+      setPos(down ? { top: r.bottom + gap, left: r.left, width: r.width, maxHeight } : { bottom: window.innerHeight - r.top + gap, left: r.left, width: r.width, maxHeight });
+    };
+    place();
+    window.addEventListener("scroll", place, true);
+    window.addEventListener("resize", place);
+    return () => { window.removeEventListener("scroll", place, true); window.removeEventListener("resize", place); };
+  }, [anchor, menuRef]);
+  return createPortal(
+    <div ref={menuRef} style={{ position: "fixed", top: pos?.top, bottom: pos?.bottom, left: pos?.left ?? 0, width: pos?.width, maxHeight: pos?.maxHeight, visibility: pos ? "visible" : "hidden" }}
+      className="menu-in z-[70] flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10">
+      {children}
+    </div>, document.body);
+}
+
 export function SearchableSelect({ id, name, value, onChange, options, placeholder = "Select", searchPlaceholder = "Search…", emptyText = "No matches", disabled, error, matches, ...aria }: {
   id?: string; name?: string; value: string; onChange: (value: string) => void; options: SelectOption[]; placeholder?: string; searchPlaceholder?: string; emptyText?: string; disabled?: boolean; error?: string;
   /** Own rule for what a typed query keeps (default: the label contains the text). */
@@ -121,6 +151,7 @@ export function SearchableSelect({ id, name, value, onChange, options, placehold
   const trigger = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLUListElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const listId = useId();
   const pointer = useRef(false); // a mouse press is focusing the field: the click itself toggles the list
   const quiet = useRef(false);
@@ -144,7 +175,7 @@ export function SearchableSelect({ id, name, value, onChange, options, placehold
   // Reaching the field with Tab opens the list at once (type to filter, Enter to choose). A mouse press, or focus coming back from our own list, does not.
   const onTriggerFocus = (e: React.FocusEvent) => {
     if (pointer.current) { pointer.current = false; return; }
-    if (quiet.current || box.current?.contains(e.relatedTarget as Node)) return;
+    if (quiet.current || box.current?.contains(e.relatedTarget as Node) || menu.current?.contains(e.relatedTarget as Node)) return;
     openMenu();
   };
   const choose = (o: SelectOption) => {
@@ -155,7 +186,7 @@ export function SearchableSelect({ id, name, value, onChange, options, placehold
   useEffect(() => {
     if (!open) return;
     search.current?.focus();
-    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && !menu.current?.contains(e.target as Node) && setOpen(false);
     document.addEventListener("mousedown", away);
     return () => document.removeEventListener("mousedown", away);
   }, [open]);
@@ -196,8 +227,8 @@ export function SearchableSelect({ id, name, value, onChange, options, placehold
       </button>
 
       {open && (
-        <div className="menu-in absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10">
-          <div className="relative border-b border-slate-100 p-2">
+        <FloatingMenu anchor={box} menuRef={menu}>
+          <div className="relative shrink-0 border-b border-slate-100 p-2">
             <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
             <input
               ref={search}
@@ -212,7 +243,7 @@ export function SearchableSelect({ id, name, value, onChange, options, placehold
               className="h-9 w-full rounded-lg bg-slate-50 pl-8 pr-3 text-sm outline-none placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-brand/20"
             />
           </div>
-          <ul ref={list} id={listId} role="listbox" className="max-h-60 overflow-y-auto p-1">
+          <ul ref={list} id={listId} role="listbox" className="max-h-60 min-h-0 flex-1 overflow-y-auto p-1">
             {shown.length === 0 ? (
               <li className="px-3 py-6 text-center text-sm text-slate-500">{emptyText}</li>
             ) : (
@@ -233,7 +264,7 @@ export function SearchableSelect({ id, name, value, onChange, options, placehold
               ))
             )}
           </ul>
-        </div>
+        </FloatingMenu>
       )}
     </div>
   );
@@ -369,6 +400,7 @@ export function SearchableMultiSelect({ id, name, values, onChange, options, pla
   const [query, setQuery] = useState("");
   const box = useRef<HTMLDivElement>(null);
   const search = useRef<HTMLInputElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
   const listId = useId();
   const chosen = options.filter((o) => values.includes(o.value));
   const shown = useMemo(() => { const q = query.trim().toLowerCase(); return q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options; }, [options, query]);
@@ -390,7 +422,7 @@ export function SearchableMultiSelect({ id, name, values, onChange, options, pla
   useEffect(() => {
     if (!open) return;
     search.current?.focus();
-    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && !menu.current?.contains(e.target as Node) && setOpen(false);
     // capture phase + stopPropagation: Esc only closes the list, not a dialog the list sits in
     const esc = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); closeMenu(true); } };
     document.addEventListener("mousedown", away);
@@ -400,30 +432,31 @@ export function SearchableMultiSelect({ id, name, values, onChange, options, pla
 
   return (
     <div ref={box} className="relative">
-      <div className={cn(inputClass(error), "flex min-h-[2.75rem] flex-wrap items-center gap-1.5 py-1.5", disabled && "bg-slate-50")}>
+      {/* a click anywhere on the field opens the list (not only the Edit / Select button); removing a chip opens it too */}
+      <div onClick={() => { if (!disabled && !open) openMenu(); }} className={cn(inputClass(error), "flex min-h-[2.75rem] flex-wrap items-center gap-1.5 py-1.5", disabled ? "bg-slate-50" : "cursor-pointer")}>
         {chosen.length === 0 && <span className="text-slate-400">{placeholder}</span>}
         {chosen.map((o) => (
           <span key={o.value} className="inline-flex items-center gap-1 rounded-lg bg-brand/10 py-1 pl-2.5 pr-1.5 text-xs font-semibold text-brand">
             {o.label}
-            {!disabled && <button type="button" onClick={() => toggle(o.value)} aria-label={`Remove ${o.label}`} className="grid size-4 place-items-center rounded hover:bg-brand/20"><X className="size-3" /></button>}
+            {!disabled && <button type="button" onClick={(e) => { e.stopPropagation(); toggle(o.value); if (!open) openMenu(); }} aria-label={`Remove ${o.label}`} className="grid size-4 place-items-center rounded hover:bg-brand/20"><X className="size-3" /></button>}
           </span>
         ))}
         {!disabled && (
           <button id={id} name={name} type="button" role="combobox" aria-haspopup="listbox" aria-expanded={open} aria-controls={open ? listId : undefined} ref={trigger}
             onMouseDown={() => { pointer.current = true; }}
-            onFocus={(e) => { if (pointer.current) { pointer.current = false; return; } if (quiet.current || box.current?.contains(e.relatedTarget as Node)) return; openMenu(); }}
-            onClick={() => { pointer.current = false; if (open) setOpen(false); else openMenu(); }} className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100" {...aria}>
+            onFocus={(e) => { if (pointer.current) { pointer.current = false; return; } if (quiet.current || box.current?.contains(e.relatedTarget as Node) || menu.current?.contains(e.relatedTarget as Node)) return; openMenu(); }}
+            onClick={(e) => { e.stopPropagation(); pointer.current = false; if (open) setOpen(false); else openMenu(); }} className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-slate-600 hover:bg-slate-100" {...aria}>
             {chosen.length ? "Edit" : "Select"} <ChevronDown className={cn("size-3.5 transition-transform", open && "rotate-180")} aria-hidden />
           </button>
         )}
       </div>
       {open && (
-        <div className="menu-in absolute left-0 right-0 z-30 mt-1.5 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10">
-          <div className="relative border-b border-slate-100 p-2">
+        <FloatingMenu anchor={box} menuRef={menu}>
+          <div className="relative shrink-0 border-b border-slate-100 p-2">
             <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden />
             <input ref={search} value={query} onChange={(e) => { setQuery(e.target.value); setActive(0); }} onKeyDown={onSearchKey} placeholder={searchPlaceholder} aria-label={searchPlaceholder} autoComplete="off" className="h-9 w-full rounded-lg bg-slate-50 pl-8 pr-3 text-sm outline-none placeholder:text-slate-400 focus:bg-white focus:ring-2 focus:ring-brand/20" />
           </div>
-          <ul id={listId} role="listbox" aria-multiselectable className="max-h-56 overflow-y-auto p-1">
+          <ul id={listId} role="listbox" aria-multiselectable className="max-h-56 min-h-0 flex-1 overflow-y-auto p-1">
             {shown.length === 0 ? <li className="px-3 py-6 text-center text-sm text-slate-500">No matches</li> : shown.map((o, i) => {
               const on = values.includes(o.value);
               return (
@@ -436,7 +469,7 @@ export function SearchableMultiSelect({ id, name, values, onChange, options, pla
               );
             })}
           </ul>
-        </div>
+        </FloatingMenu>
       )}
     </div>
   );

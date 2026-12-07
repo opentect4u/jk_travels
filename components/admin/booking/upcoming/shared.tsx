@@ -11,10 +11,14 @@ export const STATUS: Record<string, { label: string; tone: string }> = {
   "2": { label: "Booked", tone: "bg-sky-100 text-sky-700" },
   "3": { label: "Allotted", tone: "bg-emerald-100 text-emerald-700" },
   "4": { label: "Dispatched", tone: "bg-violet-100 text-violet-700" },
+  "5": { label: "Duty slip received", tone: "bg-amber-100 text-amber-700" },
+  "6": { label: "Completed", tone: "bg-teal-100 text-teal-700" },
+  "7": { label: "Billed", tone: "bg-indigo-100 text-indigo-700" },
   "8": { label: "Cancelled", tone: "bg-slate-200 text-slate-600" },
 };
-export const StatusPill = ({ status }: { status: string }) => {
-  const s = STATUS[status] ?? { label: status, tone: "bg-slate-100 text-slate-600" };
+/** `unconfirmed`: a booking that was unconfirmed shows "Unconfirmed" in place of Booked / Allotted. */
+export const StatusPill = ({ status, unconfirmed }: { status: string; unconfirmed?: boolean }) => {
+  const s = unconfirmed && (status === "2" || status === "3") ? { label: "Unconfirmed", tone: "bg-amber-100 text-amber-800" } : STATUS[status] ?? { label: status, tone: "bg-slate-100 text-slate-600" };
   return <span className={cn("inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold", s.tone)}>{s.label}</span>;
 };
 

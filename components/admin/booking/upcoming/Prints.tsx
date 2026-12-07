@@ -22,43 +22,103 @@ const Loading = ({ onClose, title, error }: { onClose: () => void; title: string
   <Modal open onClose={onClose} size="md" title={title}>{error ? <p role="alert" className="p-10 text-center text-sm font-medium text-red-600">{error}</p> : <p className="p-10 text-center text-sm text-slate-500">Loading the booking…</p>}</Modal>
 );
 
-const Cell = ({ label, children, span = 1 }: { label: string; children?: React.ReactNode; span?: 1 | 2 | 3 | 4 }) => (
-  <div className={`border border-slate-400 px-2 py-1.5 ${span === 2 ? "col-span-2" : span === 3 ? "col-span-3" : span === 4 ? "col-span-4" : ""}`}>
-    <p className="text-[9px] font-bold uppercase tracking-wide text-slate-500">{label}</p>
-    <p className="min-h-5 whitespace-pre-line break-words text-[13px] font-semibold text-slate-900">{children}</p>
-  </div>
-);
-
-/** The duty slip of a booking: the booking's facts filled in, and empty boxes for the driver to write the trip in. */
+/** The duty slip of a booking, as the client's paper form: the booking's facts filled in, empty boxes for the driver and the guest to write the trip in. */
 export function DutySlipDialog({ row, onClose }: Props) {
   const d = useBookingDetail(row.id);
   if (!d.data) return <Loading onClose={onClose} title="Duty slip" error={d.isError ? errorText(d.error) : undefined} />;
   return <DutySlip b={d.data} onClose={onClose} />;
 }
+const INK = "text-[#14308f]";
+const LINE = "border-[#14308f]";
+const Fact = ({ label, children, className = "" }: { label: string; children?: React.ReactNode; className?: string }) => (
+  <p className={`break-words text-[13px] leading-snug ${className}`}><b className="font-bold">{label}:</b> {children}</p>
+);
+const Blank = ({ className = "" }: { className?: string }) => <td className={`h-9 border ${LINE} ${className}`} />;
 function DutySlip({ b, onClose }: { b: BookingDetail; onClose: () => void }) {
   const p = usePrint(b.id, "duty-slip");
-  const leaves = b.dispatchAt ? `${showDate(b.dispatchAt.slice(0, 10))} ${b.dispatchAt.slice(11)}` : "";
+  const guest = b.guests[0];
+  const vehicleNo = b.carNo ? `${b.carNo}${b.vehicleType ? ` (${b.vehicleType})` : ""}` : "";
+  const outTime = b.dispatchAt ? b.dispatchAt.slice(11) : "";
+  const th = `border ${LINE} px-2 py-2.5 text-center text-sm font-bold`;
+  const rowHead = `border ${LINE} px-2 py-2 text-center text-sm font-bold`;
   return (
-    <Modal open onClose={onClose} size="lg" title={`Duty slip · ${b.bookingNo}`} actions={<PrintButton busy={p.busy} onClick={p.print} />}>
-      {p.error && <p role="alert" className="px-5 pt-3 text-sm font-medium text-red-600">{p.error}</p>}
-      <div className="p-5 print:p-0">
-        <div className="mb-2 flex items-end justify-between border-b-2 border-slate-900 pb-2"><h3 className="text-lg font-extrabold tracking-wide text-slate-900">JK TRAVELS · DUTY SLIP</h3><p className="font-mono text-sm font-bold">{b.bookingNo}</p></div>
-        <div className="grid grid-cols-4">
-          <Cell label="Customer" span={2}>{b.customer} · {b.division}</Cell><Cell label="Date">{showDate(b.startDate)}{b.endDate !== b.startDate && ` to ${showDate(b.endDate)}`}</Cell><Cell label="Reporting time">{b.reportingTime}</Cell>
-          <Cell label="Guest" span={2}>{b.guests.map((g) => [g.name, g.phone].filter(Boolean).join(" ")).join("\n")}</Cell><Cell label="Booked by" span={2}>{b.personName} {b.personPhone}</Cell>
-          <Cell label="Reporting address" span={4}>{b.reportingAddress}</Cell>
-          <Cell label="Drop address" span={4}>{b.dropAddress}</Cell>
-          <Cell label="Vehicle type">{b.vehicleType}</Cell><Cell label="Car number">{b.carNo}</Cell><Cell label="Driver" span={2}>{[b.driverName, b.driverPhone].filter(Boolean).join(" ")}</Cell>
-          <Cell label="Duty type" span={2}>{b.duty}</Cell><Cell label="City">{b.city}</Cell><Cell label="Garage out">{leaves}</Cell>
-          <Cell label="Flight / train">{b.flightTrainNumber}</Cell><Cell label="Min hr / km">{b.minHr} Hr / {b.minKm} KM</Cell><Cell label="Extra hr / km" span={2}>₹ {b.extraHrRate} / ₹ {b.extraKmRate}</Cell>
-          <Cell label="Customer remarks" span={4}>{b.remarks}</Cell>
+    <Modal open onClose={onClose} size="xl" title={`Duty slip · ${b.bookingNo}`} actions={<PrintButton busy={p.busy} onClick={p.print} />}>
+      <style>{`@media print {
+        @page { size: A4 portrait; margin: 6mm 8mm; }
+        .duty-slip { height: 140mm; overflow: hidden; font-size: 10px; line-height: 1.25; }
+        .duty-slip > * + * { margin-top: 1.6mm !important; }
+        .duty-slip img { height: 11mm !important; }
+        .duty-slip h3 { font-size: 17px !important; }
+        .duty-slip p, .duty-slip span, .duty-slip th, .duty-slip td, .duty-slip b { font-size: 10px !important; line-height: 1.25 !important; }
+        .duty-slip .gap-y-3 { row-gap: 1.2mm !important; }
+        .duty-slip .space-y-1\\.5 > * + *, .duty-slip .space-y-2\\.5 > * + * { margin-top: 1mm !important; }
+        .duty-slip table th, .duty-slip table td { padding: 1px 3px !important; height: 6.5mm !important; }
+        .duty-slip [class*="p-2.5"] { padding: 1.5mm 2mm !important; }
+        .duty-slip [class*="pt-10"] { padding-top: 5mm !important; }
+        .duty-slip .size-6 { width: 4mm !important; height: 4mm !important; }
+      }`}</style>
+      {p.error && <p role="alert" className="px-5 pt-3 text-sm font-medium text-red-600 print:hidden">{p.error}</p>}
+      <div className={`duty-slip space-y-3 bg-white p-5 print:p-0 ${INK}`}>
+        <div className="grid grid-cols-[auto_1fr_auto] items-center gap-4">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/images/logo.png" alt="JK Travels" className="h-14 w-auto" />
+          <h3 className="text-center text-3xl font-extrabold tracking-wide">CAR DUTY SLIP</h3>
+          <p className="text-sm font-bold">Ph: 9230623062 / 9831445511 / 9831445577</p>
         </div>
-        <p className="mb-1 mt-4 text-[11px] font-bold uppercase tracking-wide text-slate-500">To be filled in by the driver</p>
-        <div className="grid grid-cols-4">
-          {["Garage out (date / time)", "Garage out KM", "Reporting (date / time)", "Reporting KM", "Releasing (date / time)", "Releasing KM", "Toll tax", "Parking", "Releasing place", "Next requirement", "Total KM", "Total hours"].map((l) => <Cell key={l} label={l} span={l.includes("place") || l.includes("requirement") ? 2 : 1} />)}
-          <Cell label="Remarks" span={4}><br /><br /></Cell>
+        <p className="text-[13px]">Dear Customer, Our company prides itself on its honesty in order to ensure fair billing. The user is requested to fill in a all the columns.</p>
+
+        <div className={`grid grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)] border-2 ${LINE}`}>
+          <div className="grid grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] content-start gap-x-4 gap-y-3 p-2.5">
+            <Fact label="Company Name">{b.customer}</Fact><Fact label="Division">{b.division}</Fact>
+            <Fact label="Guest Name">{guest?.name}</Fact><Fact label="Ph.">{guest?.phone}</Fact>
+            <Fact label="Reporting Address" className="col-span-2">{b.reportingAddress}</Fact>
+            <Fact label="Booked By">{b.personName}</Fact><Fact label="Apr. ID">{b.personExternalId}</Fact>
+          </div>
+          <div className={`space-y-1.5 border-l-2 ${LINE} p-2.5`}>
+            <Fact label="Booking ID">{b.bookingNo}</Fact>
+            <Fact label="Start Date">{showDate(b.startDate)}</Fact>
+            <Fact label="Vehicle Type">{b.vehicleType}</Fact>
+            <Fact label="Vehicle No">{vehicleNo}</Fact>
+            <Fact label="Driver">{b.driverName}</Fact>
+            <Fact label="Phone No.">{b.driverPhone}</Fact>
+          </div>
         </div>
-        <div className="mt-8 grid grid-cols-2 gap-10 text-xs font-semibold text-slate-600"><p className="border-t border-slate-500 pt-1">Driver signature</p><p className="border-t border-slate-500 pt-1 text-right">Guest signature</p></div>
+
+        <table className="w-full table-fixed border-collapse">
+          <thead>
+            <tr><th rowSpan={2} className={th + " w-[10%]"}>#</th><th rowSpan={2} className={th + " w-[23%]"}>Garage Out</th><th colSpan={2} className={th}>For User Only</th><th rowSpan={2} className={th + " w-[20%]"}>Garage In</th><th rowSpan={2} className={th + " w-[12%]"}>Total</th></tr>
+            <tr><th className={th + " w-[20%]"}>Reporting</th><th className={th + " w-[20%]"}>Releasing</th></tr>
+          </thead>
+          <tbody>
+            <tr><th className={rowHead}>Date</th><td className={`border ${LINE} px-2 py-2 text-center text-sm`}>{showDate(b.startDate)}</td><Blank /><Blank /><Blank /><Blank /></tr>
+            <tr><th className={rowHead}>Time</th><td className={`border ${LINE} px-2 py-2 text-center text-sm`}>{outTime}</td><Blank /><Blank /><Blank /><Blank /></tr>
+            <tr><th className={rowHead}>KM.</th><Blank /><Blank /><Blank /><Blank /><Blank /></tr>
+          </tbody>
+        </table>
+
+        <div className={`grid grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)] border-2 ${LINE}`}>
+          <div className="space-y-2.5 p-2.5 text-[13px]">
+            <p className="text-center text-lg font-medium">TO BE FILLED BY USER</p>
+            <p className="font-bold">Releasing Place:</p>
+            <p className="font-bold">Next Requirement:</p>
+            <p className="font-bold">Suggestion:</p>
+            <div className="flex items-center gap-10 font-bold">
+              <span>How was the service?</span>
+              {["Excellent", "Good", "Poor"].map((l) => <span key={l} className="flex items-center gap-2"><span className={`inline-block size-6 border-2 ${LINE}`} />{l}</span>)}
+            </div>
+            <div className={`border-t-2 ${LINE} pt-2 text-xs font-bold`}>
+              <p>Goods left in the car at owner&rsquo;s risk.</p>
+              <p>The customer is required to place fill up the closing time, K.M. &amp; parking at the drop location.</p>
+            </div>
+          </div>
+          <div className={`flex flex-col border-l-2 ${LINE} p-2.5 text-[13px]`}>
+            <p className="font-bold">Toll Tax (₹):</p>
+            <p className="mt-1.5 font-bold">Parking (₹):</p>
+            <p className="mt-1.5 font-bold">Checkpost Tax (₹):</p>
+            <p className="mt-1.5 font-bold">Other Charges (₹):</p>
+            <div className="mt-auto pt-10 text-center"><p className="text-xl font-medium">Signature of User</p><p className="text-sm">(For Parking Fees &amp; Release of Car)</p></div>
+          </div>
+        </div>
       </div>
     </Modal>
   );

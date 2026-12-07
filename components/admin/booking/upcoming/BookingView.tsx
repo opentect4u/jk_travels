@@ -46,7 +46,7 @@ function Body({ b }: { b: BookingDetail }) {
       <Block title="Customer">
         <Item label="Customer">{b.customer}</Item><Item label="Division">{b.division}</Item><Item label="Branch">{b.branch}</Item>
         <Item label="Booked by">{b.personName}</Item><Item label="Phone">{b.personPhone}</Item><Item label="Email">{b.personEmail}</Item>
-        <Item label="Booking person ID">{b.personExternalId}</Item><Item label="Group">{b.groupName}</Item><Item label="Bill to">{b.billTo === "1" ? "Company / Customer" : "Personal"}</Item>
+        <Item label="Booking person ID">{b.personExternalId}</Item><Item label="Group">{b.groupName}</Item><Item label="Event">{b.eventName}</Item><Item label="Bill to">{b.billTo === "1" ? "Company / Customer" : "Personal"}</Item>
       </Block>
       <section className="print-avoid-break border-t border-slate-100 px-5 py-4">
         <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-brand">Guests ({b.guests.length})</h3>

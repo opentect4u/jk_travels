@@ -5,8 +5,9 @@ import { Loader2, Plus, Trash2, TriangleAlert, UserRound } from "lucide-react";
 import { FormField, SearchableMultiSelect, inputClass } from "@/components/admin/form/controls";
 import { Modal } from "@/components/admin/ui/Modal";
 import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
-import { useAddGuest, useBookingDetail, useCancelBooking, useCloneBooking, useRemoveGuest, useSetLabels, useSetRemarks, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
+import { useAddGuest, useBookingDetail, useCancelBooking, useCloneBooking, useDispatchBooking, useUndispatchBooking, useRemoveGuest, useSetConfirmed, useSetLabels, useSetRemarks, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
 import { cn } from "@/lib/utils/cn";
+import { useCan } from "@/lib/admin/permissions";
 import { dateSpan, errorText, fieldErrors, showDate } from "./shared";
 
 interface Props { row: UpcomingRow; options: UpcomingOptions; onClose: () => void }
@@ -79,6 +80,62 @@ export function CancelDialog({ row, options, onClose }: Props) {
         <Banner text={save.isError && !errors.reason ? errorText(save.error) : null} />
       </div>
       <Footer><button type="button" className={btnOutline} onClick={onClose}>Keep booking</button><button type="button" disabled={save.isPending || !reason.trim()} onClick={submit} className="inline-flex h-10 items-center justify-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"><Saving busy={save.isPending} label="Cancel booking" /></button></Footer>
+    </Modal>
+  );
+}
+
+/** Dispatch an Allotted booking: the car is on its way. Shows what goes out, so a wrong vehicle or driver is caught before. */
+export function DispatchDialog({ row, onClose, onNext }: { row: UpcomingRow; onClose: () => void; onNext: (steps: { details: boolean; vehicle: boolean; print: boolean }) => void }) {
+  const save = useDispatchBooking();
+  const can = useCan();
+  const canPrint = can("upcoming-bookings", "dutyslip"), canSend = can("upcoming-bookings", "notify");
+  const [print, setPrint] = useState(true);
+  const [details, setDetails] = useState(true);
+  const [vehicle, setVehicle] = useState(true);
+  const steps = { print: canPrint && print, details: canSend && details, vehicle: canSend && vehicle };
+  const line = (label: string, value: string | null) => <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3 py-1"><dt className="text-xs font-semibold text-slate-500">{label}</dt><dd className="font-medium text-slate-900">{value || "—"}</dd></div>;
+  return (
+    <Modal open onClose={onClose} size="md" title="Dispatch booking">
+      <div className="space-y-4 p-5">
+        <p className="text-sm text-slate-600">Booking <b className="font-mono">{row.bookingNo}</b> ({dateSpan(row.startDate, row.endDate)}, {row.customer}) will be marked <b>Dispatched</b>.</p>
+        <dl className="rounded-xl bg-slate-50 px-4 py-2 ring-1 ring-slate-200">
+          {line("Supplier", row.supplier ?? "Own vehicle")}{line("Vehicle", row.carNo)}{line("Driver", [row.driverName, row.driverPhone].filter(Boolean).join(" · "))}
+        </dl>
+        {canSend && <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800"><input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} className="size-4 accent-brand" />Send the guest details to the supplier &amp; driver after dispatching</label>}
+        {canSend && <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800"><input type="checkbox" checked={vehicle} onChange={(e) => setVehicle(e.target.checked)} className="size-4 accent-brand" />Send the vehicle &amp; driver details to the customer &amp; guest after dispatching</label>}
+        {canPrint && <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800"><input type="checkbox" checked={print} onChange={(e) => setPrint(e.target.checked)} className="size-4 accent-brand" />Print the duty slip after dispatching</label>}
+        <Banner text={save.isError ? errorText(save.error) : null} />
+      </div>
+      <Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button><button type="button" disabled={save.isPending} onClick={() => save.mutate({ id: row.id }, { onSuccess: steps.details || steps.vehicle || steps.print ? () => onNext(steps) : onClose })} className={btnPrimary}><Saving busy={save.isPending} label={steps.details || steps.vehicle || steps.print ? "Dispatch & continue" : "Dispatch"} /></button></Footer>
+    </Modal>
+  );
+}
+
+/** Cancel a dispatch: the booking goes back to Allotted (its vehicle and driver stay). */
+export function UndispatchDialog({ row, onClose }: { row: UpcomingRow; onClose: () => void }) {
+  const save = useUndispatchBooking();
+  return (
+    <Modal open onClose={onClose} size="md" title="Cancel dispatch">
+      <div className="space-y-4 p-5">
+        <p className="flex items-start gap-3 rounded-xl bg-amber-50 p-3.5 text-sm text-amber-900 ring-1 ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span>The dispatch of booking <b className="font-mono">{row.bookingNo}</b> ({dateSpan(row.startDate, row.endDate)}, {row.customer}) will be cancelled and the booking goes back to <b>Allotted</b>. Its vehicle and driver stay on it.</span></p>
+        <Banner text={save.isError ? errorText(save.error) : null} />
+      </div>
+      <Footer><button type="button" className={btnOutline} onClick={onClose}>Keep dispatched</button><button type="button" disabled={save.isPending} onClick={() => save.mutate({ id: row.id }, { onSuccess: onClose })} className={btnPrimary}><Saving busy={save.isPending} label="Cancel dispatch" /></button></Footer>
+    </Modal>
+  );
+}
+
+/** Unconfirm a booking (not yet allotted) or confirm it again. */
+export function ConfirmDialog({ row, confirm, onClose }: { row: UpcomingRow; confirm: boolean; onClose: () => void }) {
+  const save = useSetConfirmed();
+  const word = confirm ? "Confirm" : "Unconfirm";
+  return (
+    <Modal open onClose={onClose} size="md" title={`${word} booking`}>
+      <div className="space-y-4 p-5">
+        <p className="flex items-start gap-3 rounded-xl bg-amber-50 p-3.5 text-sm text-amber-900 ring-1 ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span>Booking <b className="font-mono">{row.bookingNo}</b> ({dateSpan(row.startDate, row.endDate)}, {row.customer}) will be {confirm ? "confirmed again" : "marked Unconfirmed. You can confirm it again from this menu"}.</span></p>
+        <Banner text={save.isError ? errorText(save.error) : null} />
+      </div>
+      <Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button><button type="button" disabled={save.isPending} onClick={() => save.mutate({ id: row.id, confirmed: confirm }, { onSuccess: onClose })} className={btnPrimary}><Saving busy={save.isPending} label={`${word} booking`} /></button></Footer>
     </Modal>
   );
 }

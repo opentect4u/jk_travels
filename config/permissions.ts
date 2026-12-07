@@ -3,7 +3,7 @@
  * A screen's address decides the operation: ".../new" = add, ".../edit" = edit, anything else = view.
  * Screens that are not listed (and not open to everybody) are only for the Superadmin.
  */
-export type Operation = "view" | "add" | "edit" | "delete" | "lock" | "reset" | "labels" | "remarks" | "dutyslip" | "placard" | "clone" | "details" | "cancel";
+export type Operation = "view" | "add" | "edit" | "delete" | "lock" | "reset" | "labels" | "remarks" | "dutyslip" | "placard" | "clone" | "details" | "cancel" | "confirm" | "allot" | "dispatch" | "notify" | "export";
 
 /** Opened by everybody who is signed in. */
 const OPEN_PATHS = ["/admin/dashboard", "/admin/settings", "/admin/notifications", "/admin/select-scope"];
@@ -21,7 +21,8 @@ const PAGE_OF_PATH: [RegExp, string][] = [
   [/^\/admin\/master\/customers(\/|$)/, "customers"],
   [/^\/admin\/master\/booking-persons(\/|$)/, "booking-persons"],
   [/^\/admin\/booking\/new(\/|$)/, "bookings"],
-  [/^\/admin\/booking\/list\/upcoming(\/|$)/, "upcoming-bookings"],
+  [/^\/admin\/booking\/group(\/|$)/, "group-bookings"],
+  [/^\/admin\/booking\/list\/(upcoming|booked|allotted|dispatched|cancelled|all)(\/|$)/, "upcoming-bookings"],
   [/^\/admin\/master\/companies(\/|$)/, "companies"],
   [/^\/admin\/master\/employees(\/|$)/, "employees"],
   [/^\/admin\/master\/drivers(\/|$)/, "drivers"],
