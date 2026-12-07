@@ -19,6 +19,7 @@ router.use("/masters", require("./master.routes"));
 router.use("/audit", require("./audit.routes"));
 router.use("/bookings", require("./booking.routes"));
 router.use("/booking-list", require("./bookingList.routes"));
+router.use("/group-bookings", require("./groupBooking.routes"));
 // next modules plug in here
 
 module.exports = router;

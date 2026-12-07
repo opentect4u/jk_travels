@@ -228,15 +228,49 @@ module.exports = {
     },
   },
 
+  /** Group booking: a group (event) of a customer division, its bookings uploaded from an Excel sheet. */
+  groupBooking: {
+    maxLength: { groupName: 100, eventName: 150 },
+    guestSlots: 3, // guest columns in the sheet (Guest 1 ... Guest 3)
+    maxRows: 200, // booking rows in one upload
+    upload: { maxBytes: 2 * 1024 * 1024, extensions: [".xlsx"] },
+    listLimit: 50,
+    activity: { created: "Group created", uploaded: "Bookings uploaded from Excel:" },
+  },
+
   /** Upcoming bookings screen (Booking > Bookings > Upcoming): the booked / allotted bookings inside a date frame, with row actions. */
   upcomingBookings: {
     /** The default date frame is today + (days - 1): 2 = today and tomorrow. */
     defaultDays: 2,
     /** Longest date frame the list accepts (days), so one request cannot pull years of bookings. */
-    maxRangeDays: 92,
+    maxRangeDays: 366, // a whole financial year (the date picker's This FY / Previous FY); the list is paged, so a long frame still returns one page at a time
+    /** Each filter (customer, division, supplier, group, city, vehicle type, guest name, guest number) takes several values; this many at most per filter. */
+    maxFilterValues: 50,
+    maxGuestFilterLength: 100,
     /** td_booking_details.status values: what the list shows, what a cancelled booking gets. */
     statuses: [{ value: "2", label: "Booked" }, { value: "3", label: "Allotted" }],
+    /** The tabs of the screen: each shows these td_booking_details.status values (null = every status, cancelled ones too). The first is the default. */
+    tabs: [
+      { value: "upcoming", label: "Upcoming", statuses: ["2", "3"] },
+      { value: "booked", label: "Booked", statuses: ["2"] },
+      { value: "allotted", label: "Allotted", statuses: ["3"] },
+      { value: "dispatched", label: "Dispatched", statuses: ["4"] },
+      { value: "cancelled", label: "Cancelled", statuses: ["8"] },
+      { value: "all", label: "All", statuses: null },
+    ],
+    /** Excel / PDF download of the filtered list: at most this many bookings, and the status names of the file. */
+    download: { maxRows: 5000, statusLabels: { 2: "Booked", 3: "Allotted", 4: "Dispatched", 5: "Dispatched", 6: "Dispatched", 7: "Dispatched", 8: "Cancelled" } },
     cancelledStatus: "8",
+    /** td_booking_details.status of a dispatched booking. */
+    dispatchedStatus: "4",
+    /** At most this many extra people can be added to one confirmation. */
+    maxOtherRecipients: 10,
+    /** The closing lines of the vehicle and driver details message (customer / guests). */
+    vehicleFooter: ["Regards JK TRAVELS.", "9230623062 / 9831445511 / 9831445577"],
+    /** The closing lines of the guest details message (supplier / driver). */
+    detailsFooter: ["Regards", "JK TRAVELS.", "9230623062 / 9831445511 / 9831445577"],
+    /** The closing lines of the booking confirmation message. */
+    confirmationFooter: ["Vehicle and driver details will be sent to you before the pickup time.", "", "Regards JK TRAVELS.", "9230623062 / 9831445511 / 9831445577"],
     /** Colour code: the car must leave the garage at (reporting time - "start from garage before"). Within this many minutes before that = yellow, past it = red. */
     soonMinutes: 120,
     /** The clock the dispatch times are compared with (the bookings are made for India). */
@@ -246,7 +280,7 @@ module.exports = {
     maxLength: { cancelReason: 500, placard: 60 },
     activity: {
       cancelled: "Booking cancelled", labels: "Labels changed", remarks: "Remarks changed", guestAdded: "Guest added", guestRemoved: "Guest removed",
-      clonedFrom: "Created as a copy of booking", clonedTo: "Booking copied to", dutySlip: "Duty slip printed", placard: "Placard printed",
+      allotOwn: "Own vehicle allotted:", reallotOwn: "Own vehicle re-allotted:", reallotSupplier: "Supplier re-allotted:", allotCleared: "Allotment cleared", dispatched: "Booking dispatched", confirmationSent: "Booking confirmation sent to", detailsSent: "Guest details sent to", vehicleSent: "Vehicle and driver details sent to", dispatchCancelled: "Dispatch cancelled", supplierParts: "Vehicle and driver set for supplier", allotSupplier: "Supplier allotted:", detailsNeeded: "Vehicle and driver details are still needed", unconfirmed: "Booking unconfirmed", confirmed: "Booking confirmed", clonedFrom: "Created as a copy of booking", clonedTo: "Booking copied to", dutySlip: "Duty slip printed", placard: "Placard printed",
     },
   },
 
@@ -481,7 +515,7 @@ module.exports = {
     /** Words used in the narration for the first part of an API path. */
     moduleLabels: {
       employees: "employee", suppliers: "supplier", "supplier-rates": "supplier rate", "supplier-rate-view": "supplier rate view", customers: "customer", divisions: "division",
-      "division-rates": "division rate", "booking-persons": "booking person", bookings: "booking", "booking-list": "booking", drivers: "driver", vehicles: "vehicle", branches: "branch", masters: "master", roles: "role", auth: "account", audit: "audit trail",
+      "division-rates": "division rate", "booking-persons": "booking person", bookings: "booking", "booking-list": "booking", "group-bookings": "group booking", drivers: "driver", vehicles: "vehicle", branches: "branch", masters: "master", roles: "role", auth: "account", audit: "audit trail",
     },
     maxLabelLength: 120,
     maxPathLength: 300,

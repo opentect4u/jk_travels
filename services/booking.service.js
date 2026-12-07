@@ -4,7 +4,7 @@
  *
  *  - Booking person / guests: a name picked from the suggestions arrives with its id; its phone / email are saved back to the master when changed.
  *    A name that was typed (no id) is a NEW entry: an existing master row with the same name + phone is reused, otherwise one is created.
- *  - A Local-type duty with a date range becomes one booking per day; other duties one booking from start to end date (config.booking.onePerDayCategoryIds).
+ *  - A Local-type duty with a date range becomes one booking per day (same data, own booking number; only the FIRST day keeps the reporting / drop address, the others are left blank to be filled in later); other duties one booking from start to end date (config.booking.onePerDayCategoryIds).
  *  - Rates are taken from the division's agreement running on each booking date and stored on the booking.
  */
 const config = require("../config");
@@ -37,8 +37,8 @@ function financialYear(s) {
   const start = m >= 4 ? y : y - 1;
   return `${String(start).slice(-2)}${String(start + 1).slice(-2)}`;
 }
-/** JK + ddmmyyyy of the booking's start date + 6-digit running number. */
-const bookingNumber = (date, n) => `JK${date.slice(8, 10)}${date.slice(5, 7)}${date.slice(0, 4)}${String(n).padStart(6, "0")}`;
+/** JK + branch code + month (2 digits) + financial year (4 digits, e.g. 2627) + 6-digit running number of the branch and year (000001, 000002, ...). Month and year are those of the day the booking is made. */
+const bookingNumber = (branchCode, day, n) => `JK${branchCode.replace(/[^A-Za-z0-9]/g, "")}${day.slice(5, 7)}${financialYear(day)}${String(n).padStart(6, "0")}`;
 
 // ---- price lookup (also used by the Get Price button) ----------------------------------------------------------------------------------
 const money = (n) => String(Number(n)); // "12.50" -> "12.5", 450 -> "450"
@@ -103,6 +103,21 @@ function checkContact(raw, key, f, { nameMax, phoneRequired, saved }) {
 
 const sameName = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
+/** The booking person master row: a picked one (same name as its saved row) is updated when its phone / email changed; a typed one is found (same name + phone) or added. */
+async function personMasterId(division, person, saved, tx) {
+  let personId = saved && sameName(saved.name, person.name) ? saved.id : 0;
+  if (personId) {
+    if (saved.phone !== person.phone || saved.email !== person.email) await Booking.updatePersonContact(personId, person.phone, person.email, tx);
+    return personId;
+  }
+  const existing = await Booking.personByNamePhone(division.id, person.name, person.phone, tx);
+  if (existing) {
+    if (existing.email !== person.email && person.email) await Booking.updatePersonContact(existing.id, person.phone, person.email, tx);
+    return existing.id;
+  }
+  return Person.insert({ id: division.id, customerId: division.customerId, branchId: division.branchId }, { name: person.name, mobile: person.phone, email: person.email, active: true }, tx);
+}
+
 /**
  * The guest master row for a guest of a booking: a picked one (same name as its saved row) is updated when its phone / email changed; a typed one reuses the
  * row with the same name + phone, or becomes a new row. Returns the master id. Call inside a transaction.
@@ -125,9 +140,10 @@ async function guestMasterId(division, g, saved, reportingAddress, dropAddress, 
  * POST body: { divisionId, customerId?, person:{id?,name,phone,email,externalId}, guests:[{id?,name,phone,email,externalId}], startDate, endDate, reportingTimeId, dropTimeId,
  *   garageBeforeId, cityId, vehicleTypeId, dutyTypeId, reportingAddress, dropAddress, shortReportingAddress, flightTrainNumber, dispatchCityId, billTo, bookingType,
  *   labelIds:[], remarks, operatorNotes }
+ * `opts.groupId` tags the bookings with a booking group (the caller has checked it); `opts.dryRun` validates everything and returns what WOULD be created, writing nothing.
  * Errors are keyed by the same names ("person.phone", "guests.1.name", "startDate", ...).
  */
-async function create(req) {
+async function create(req, { groupId = 0, dryRun = false, allowMissingRate = false } = {}) {
   const b = req.body || {};
   const f = {};
   const scope = scopeFilter(req, "d.company_details_id");
@@ -205,7 +221,7 @@ async function create(req) {
   if (division && duty && !f.startDate && !f.endDate) {
     days = C.onePerDayCategoryIds.includes(duty.categoryId) ? Array.from({ length: span }, (_, i) => addDays(startDate, i)).map((d) => ({ start: d, end: d })) : [{ start: startDate, end: endDate }];
   }
-  const prices = [];
+  const prices = [], warnings = [];
   if (days.length && !f.cityId && !f.vehicleTypeId) {
     // `rates` absent (the clone action): every day must have an agreement rate, which is used as it is
     const typed = b.rates === undefined ? null : checkRates(b.rates, f);
@@ -213,28 +229,26 @@ async function create(req) {
       const fetched = [];
       for (const d of days) fetched.push(await priceFor(division.id, d.start, cityId, vehicleTypeId, dutyTypeId));
       const missing = typed ? -1 : fetched.findIndex((p) => !p);
-      if (missing >= 0) f.dutyTypeId = `No rate is set for this city, vehicle type and duty type on ${days[missing].start.split("-").reverse().join("-")}. Check the division's rate agreement.`;
+      const noRate = (i) => `No rate is set for this city, vehicle type and duty type on ${days[i].start.split("-").reverse().join("-")}. The booking is saved with zero rates; edit them on the Edit Booking page.`;
+      if (missing >= 0 && allowMissingRate) {
+        // group upload: a missing rate is only a warning, the booking is saved with zero rates for the user to fill in later
+        const zero = Object.fromEntries(RATE_KEYS.map((k) => [k, 0]));
+        fetched.forEach((p, i) => { if (!p) warnings.push(noRate(i)); prices.push(p ?? finalPrice(null, null, zero)); });
+      } else if (missing >= 0) f.dutyTypeId = `No rate is set for this city, vehicle type and duty type on ${days[missing].start.split("-").reverse().join("-")}. Check the division's rate agreement.`;
       else for (const p of fetched) prices.push(typed ? finalPrice(p, fetched[0], typed) : p);
     }
   }
 
   if (Object.keys(f).length) throw fieldsError(f);
+  if (dryRun) {
+    const p0 = prices[0];
+    return { dryRun: true, warnings, bookings: days.map((d) => ({ startDate: d.start, endDate: d.end })), price: { minHr: Number(p0.minHr), minKm: Number(p0.minKm), basicRate: Number(p0.basicRate), extraHrRate: Number(p0.extraHrRate), extraKmRate: Number(p0.extraKmRate) } };
+  }
 
   const employeeId = req.auth.user.employeeId ?? 0;
   const created = await withTransaction(async (tx) => {
     // --- the booking person: a picked one is updated, a typed one is found (same name + phone) or added
-    let personId = savedPerson && sameName(savedPerson.name, person.name) ? savedPerson.id : 0;
-    if (personId) {
-      if (savedPerson.phone !== person.phone || savedPerson.email !== person.email) await Booking.updatePersonContact(personId, person.phone, person.email, tx);
-    } else {
-      const existing = await Booking.personByNamePhone(division.id, person.name, person.phone, tx);
-      if (existing) {
-        personId = existing.id;
-        if (existing.email !== person.email && person.email) await Booking.updatePersonContact(personId, person.phone, person.email, tx);
-      } else {
-        personId = await Person.insert({ id: division.id, customerId: division.customerId, branchId: division.branchId }, { name: person.name, mobile: person.phone, email: person.email, active: true }, tx);
-      }
-    }
+    const personId = await personMasterId(division, person, savedPerson, tx);
 
     // --- the guests, the same way
     const guestIds = [];
@@ -242,18 +256,20 @@ async function create(req) {
 
     // --- one booking per day (or one for the whole range)
     const fy = financialYear(today());
-    let seq = await Booking.lastSequence(division.branchId, fy, tx);
+    const madeOn = today();
+    let seq = await Booking.lastSequence(division.branchId, division.branchCode, fy, tx);
     const bookings = [];
     for (const [i, d] of days.entries()) {
       const p = prices[i];
       seq += 1;
-      const bookingNo = bookingNumber(d.start, seq);
+      const bookingNo = bookingNumber(division.branchCode, madeOn, seq);
       const id = await Booking.insertBooking({
         company_details_id: division.branchId, company_customer_details_id: division.customerId, company_customer_division_details_id: division.id,
         booking_person_details_id: personId, name: person.name, contact_no: person.phone, email: person.email, booking_id: person.externalId,
         city_id: cityId, vehicle_type_id: vehicleTypeId, allot_vehicle_type_id: 0, vendor_details_id: 0, duty_type_details_id: dutyTypeId,
         start_date: d.start, end_date: d.end, reporting_time_id: reportingTimeId, esimate_drop_time_id: dropTimeId, garage_before_time_id: garageBeforeId,
-        reporting_address: reportingAddress, drop_address: dropAddress, short_reporting_address: shortReportingAddress, flight_train_number: flightTrainNumber,
+        // the days after the first keep no addresses: the user fills them in later
+        reporting_address: i === 0 ? reportingAddress : "", drop_address: i === 0 ? dropAddress : "", short_reporting_address: i === 0 ? shortReportingAddress : "",  flight_train_number: flightTrainNumber,
         dispatch_center_id: dispatchCityId, bill_to: billTo,
         min_hour: money(p.minHr), min_km: money(p.minKm), basic_price: money(p.basicRate), per_extra_km_rate: money(p.extraKmRate), per_extra_hr_rate: money(p.extraHrRate),
         next_move_km: money(p.nextMoveKm), next_move_hr: money(p.nextMoveHr), next_move: p.nextMove,
@@ -262,7 +278,7 @@ async function create(req) {
         over_time_per_hour: p.overTimePerHour, outstation_allowance: p.outstationAllowance, outstation_overnight_allowance: p.outstationOvernightAllowance, sunday_allowance: p.sundayAllowance,
         early_start_allowance: p.earlyStartAllowance, early_start_time: p.earlyStartTime, night_allowance: p.nightAllowance, night_allowance_time: p.nightAllowanceTime,
         extra_duty_allowance: p.extraDutyAllowance, driver_daily_allowance: p.driverDailyAllowance,
-        total_pv: 0, booking_group_details_id: 0, total_sales_value: 0,
+        total_pv: 0, booking_group_details_id: groupId, total_sales_value: 0,
       }, tx);
       for (const [gi, g] of guests.entries()) await Booking.insertPassenger(id, guestIds[gi], g, tx);
       for (const labelId of labelIds) await Booking.insertLabel(id, labelId, tx);
@@ -276,4 +292,4 @@ async function create(req) {
   return { bookings: created, price: { minHr: Number(p.minHr), minKm: Number(p.minKm), basicRate: Number(p.basicRate), extraHrRate: Number(p.extraHrRate), extraKmRate: Number(p.extraKmRate) } };
 }
 
-module.exports = { create, priceFor, rateOptions, isRealDate, checkContact, guestMasterId, fieldsError, sameName, posInt, str, addDays, daysBetween, today };
+module.exports = { create, personMasterId, priceFor, rateOptions, isRealDate, checkContact, guestMasterId, fieldsError, sameName, posInt, str, addDays, daysBetween, today };

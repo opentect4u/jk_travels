@@ -1,0 +1,32 @@
+-- Legacy tables that no screen of the rebuild uses are moved out of `public` into the `archive` schema (nothing is deleted: rows, indexes and sequences move with them).
+-- Back with db/rollback/030_archive_unused_tables_down.sql (e.g. when the invoicing / payment / settlement modules are built).
+CREATE SCHEMA IF NOT EXISTS archive;
+ALTER TABLE IF EXISTS public.md_dispatch_center SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.md_gst SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.md_hour SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.md_minute SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.md_payment_mode SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.md_payment_type SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.md_rate_type SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.md_vendor_city_details SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.md_vendor_rate_details SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.md_division_car_fuel_rate_details SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_expense_details SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_duty_slip SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_billing_guest_details SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_purchase SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_purchase_billing_item SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_purchase_invoice SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_purchase_invoice_activity SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_purchase_payment SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_purchase_payment_activity SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_purchase_settlement SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_purchase_settlement_activity SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_sales SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_sales_billing_item SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_sales_invoice SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_sales_invoice_activity SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_sales_payment SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_sales_settlement SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_sales_settlement_activity SET SCHEMA archive;
+ALTER TABLE IF EXISTS public.td_booking_sales_payment_activity SET SCHEMA archive;

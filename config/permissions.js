@@ -17,9 +17,14 @@ const OPERATIONS = {
   remarks: "Edit remarks",
   dutyslip: "Print duty slip",
   placard: "Create placard",
+  notify: "Send booking confirmation",
+  export: "Download the list as Excel or PDF",
   clone: "Clone duty details",
   details: "Add / remove guest details",
   cancel: "Cancel booking",
+  confirm: "Confirm / unconfirm booking",
+  allot: "Allot booking (own vehicle or supplier)",
+  dispatch: "Dispatch booking",
 };
 
 const VAE = ["view", "add", "edit"];
@@ -41,7 +46,8 @@ const CATALOG = [
   },
   { group: "Booking", sections: [{ section: "Bookings", pages: [
     page("bookings", "Bookings (new booking)", ["view", "add"]),
-    page("upcoming-bookings", "Upcoming bookings (list, view booking and row actions)", ["view", "labels", "remarks", "dutyslip", "placard", "clone", "details", "cancel"]),
+    page("group-bookings", "Group booking (create a group, upload its bookings from Excel)", ["view", "add"]),
+    page("upcoming-bookings", "Upcoming bookings (list, view booking and row actions)", ["view", "labels", "remarks", "dutyslip", "placard", "clone", "details", "cancel", "confirm", "allot", "dispatch", "notify", "edit", "export"]),
   ] }] },
   { group: "Report", sections: [{ section: "Supplier rates", pages: [page("supplier-rate-view", "Suppliers / Vendor Rate Details (report and rate list)", ["view"])] }] },
   { group: "User Management", sections: [{ section: "Users and system", pages: [page("users", "User Management", ["view", "lock", "reset"]), page("audit", "Audit Trail", ["view", "delete"])] }] },

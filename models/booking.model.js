@@ -16,7 +16,7 @@ const divisionOptions = async (scope, tx) =>
 /** One division the user may book for (null when unknown / out of scope). */
 const findDivision = async (id, scope, tx) =>
   (await f_select(
-    `d.company_customer_division_details_id AS id, d.company_customer_details_id AS "customerId", d.company_details_id AS "branchId", (d.status = '1' AND c.status = '1') AS active`,
+    `d.company_customer_division_details_id AS id, d.company_customer_details_id AS "customerId", d.company_details_id AS "branchId", (SELECT btrim(b.company_code) FROM public.md_company_details b WHERE b.company_details_id = d.company_details_id) AS "branchCode", (d.status = '1' AND c.status = '1') AS active`,
     `public.md_company_customer_division_details d JOIN public.md_company_customer_details c ON c.company_customer_details_id = d.company_customer_details_id`,
     `d.company_customer_division_details_id = $${scope.params.length + 1} AND ${scope.sql}`, "", [...scope.params, id], tx)).rows[0] || null;
 
@@ -140,11 +140,11 @@ const insertGuest = async (division, g, reportingAddress, dropAddress, tx) =>
 
 // ---- the booking itself -------------------------------------------------------------------------------------------------------------
 
-/** Next running number of a branch + financial year. Locks that sequence until the transaction ends, so two people saving at once never get the same number. */
-async function lastSequence(branchId, financialYear, tx) {
+/** Last running number of a branch + financial year (booking numbers JK + branch code + month + year code + 6 digits; the old JK + date numbers are not counted). Locks that sequence until the transaction ends, so two people saving at once never get the same number. */
+async function lastSequence(branchId, branchCode, financialYear, tx) {
   await f_select("pg_advisory_xact_lock(7001, $1)", null, "", "", [branchId], tx);
   return (await f_select("COALESCE(MAX(right(booking_no, 6)::int), 0) AS n", "public.td_booking_details",
-    "company_details_id = $1 AND financial_year = $2 AND booking_no ~ '^JK[0-9]{14}$'", "", [branchId, financialYear], tx)).rows[0].n;
+    "company_details_id = $1 AND financial_year = $2 AND booking_no ~ $3", "", [branchId, financialYear, `^JK${branchCode.replace(/[^A-Za-z0-9]/g, "")}[0-9]{2}${financialYear}[0-9]{6}$`], tx)).rows[0].n;
 }
 
 /** `row` = { column: value } of td_booking_details (columns with a database default are left out). */
