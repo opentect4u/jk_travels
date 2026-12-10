@@ -14,6 +14,8 @@ const BookingService = require("./booking.service");
 const { withTransaction } = require("../models/MasterModule");
 const { AppError, badRequest } = require("../utils/errors");
 const { scopeFilter } = require("../utils/scope");
+const { parseListQuery, listResult } = require("../utils/listQuery");
+const List = require("../models/bookingList.model");
 
 const G = config.groupBooking;
 const C = config.booking;
@@ -24,7 +26,7 @@ const employeeOf = (req) => req.auth.user.employeeId ?? 0;
 const SHEET = { bookings: "Bookings", instructions: "Instructions", example: "Example", lists: "Lists" };
 
 // ---- groups --------------------------------------------------------------------------------------------------------------------------
-/** POST body: { divisionId, customerId?, groupName, eventName, person: { id?, name, phone, email, externalId } } */
+/** POST body: { divisionId, customerId?, groupName, remarks?, person: { id?, name, phone, email, externalId } } */
 async function create(req) {
   const b = req.body || {};
   const f = {};
@@ -38,19 +40,18 @@ async function create(req) {
     else if (!division.branchId) f.divisionId = "This division has no branch, so it cannot take bookings.";
     else if (b.customerId && posInt(b.customerId) !== division.customerId) f.customerId = "This division does not belong to the selected customer.";
   }
-  const groupName = str(b.groupName), eventName = str(b.eventName);
+  const groupName = str(b.groupName), remarks = str(b.remarks);
   if (!groupName) f.groupName = "Enter the group name.";
   else if (groupName.length > G.maxLength.groupName) f.groupName = `The group name must be at most ${G.maxLength.groupName} characters.`;
-  else if (division && (await Group.nameTaken(division.id, groupName))) f.groupName = "This division already has a group with this name.";
-  if (!eventName) f.eventName = "Enter the event name.";
-  else if (eventName.length > G.maxLength.eventName) f.eventName = `The event name must be at most ${G.maxLength.eventName} characters.`;
+  else if (division && (await Group.nameTaken(division.id, groupName, 0))) f.groupName = "This division already has a group with this name.";
+  if (remarks.length > G.maxLength.remarks) f.remarks = `The remarks must be at most ${G.maxLength.remarks} characters.`;
   const saved = division && posInt(b.person?.id) ? await Booking.personById(division.id, posInt(b.person.id)) : null;
   const person = checkContact(b.person, "person", f, { nameMax: C.maxLength.personName, phoneRequired: true, saved });
   if (Object.keys(f).length) throw fieldsError(f);
 
   const id = await withTransaction(async (tx) => {
     const personId = await BookingService.personMasterId(division, person, saved, tx);
-    const groupId = await Group.insert({ branchId: division.branchId, customerId: division.customerId, divisionId: division.id, groupName, eventName, personId, person, today: today(), employeeId: employeeOf(req) }, tx);
+    const groupId = await Group.insert({ branchId: division.branchId, customerId: division.customerId, divisionId: division.id, groupName, remarks, personId, person, today: today(), employeeId: employeeOf(req) }, tx);
     await Group.insertActivity(groupId, G.activity.created, employeeOf(req), tx);
     return groupId;
   });
@@ -62,8 +63,128 @@ async function visible(req, id) {
   if (!g) throw new AppError(404, "NOT_FOUND", "Group not found.");
   return g;
 }
-const list = async (req) => ({ groups: await Group.list(groupScope(req), str(req.query.q).slice(0, 100), G.listLimit) });
 const get = (req, id) => visible(req, id);
+
+/** The date frame of the table: groups created from..to (default: the last `defaultDays` days). */
+function frameOf(query) {
+  const to = str(query.to) || today();
+  const from = str(query.from) || BookingService.addDays(to, -(G.defaultDays - 1));
+  const f = {};
+  if (!BookingService.isRealDate(from)) f.from = "Choose a valid from date.";
+  if (!BookingService.isRealDate(to)) f.to = "Choose a valid to date.";
+  if (!f.from && !f.to) {
+    if (to < from) f.to = "The to date cannot be before the from date.";
+    else if (BookingService.daysBetween(from, to) + 1 > G.maxRangeDays) f.to = `Choose at most ${G.maxRangeDays} days.`;
+  }
+  if (Object.keys(f).length) throw fieldsError(f);
+  return { from, to };
+}
+
+/** GET /group-bookings?from&to&page&pageSize&sort&dir&search : one page of the groups created in the frame. */
+async function list(req) {
+  const f = frameOf(req.query);
+  const q = parseListQuery(req.query, { sortable: Group.SORTABLE, defaultSort: "createdOn", defaultDir: "desc", searchable: Group.SEARCHABLE });
+  const { rows, total } = await Group.listPage(groupScope(req), f, q);
+  return { ...listResult(rows, total, q), from: f.from, to: f.to };
+}
+
+/** The date-picker settings of the table (so the screen needs no second request for them). */
+const options = () => { const to = today(); return { today: to, from: BookingService.addDays(to, -(G.defaultDays - 1)), to, maxRangeDays: G.maxRangeDays, maxLength: G.maxLength }; };
+
+/** PUT /:id { groupName, remarks, person }: edit group info (the customer and division of a group never change). */
+async function update(req, id) {
+  const g = await visible(req, id);
+  const b = req.body || {};
+  const f = {};
+  const groupName = str(b.groupName), remarks = str(b.remarks);
+  if (!groupName) f.groupName = "Enter the group name.";
+  else if (groupName.length > G.maxLength.groupName) f.groupName = `The group name must be at most ${G.maxLength.groupName} characters.`;
+  else if (await Group.nameTaken(g.divisionId, groupName, g.id)) f.groupName = "This division already has a group with this name.";
+  if (remarks.length > G.maxLength.remarks) f.remarks = `The remarks must be at most ${G.maxLength.remarks} characters.`;
+  const division = await Booking.findDivision(g.divisionId, divisionScope(req));
+  if (!division) throw new AppError(404, "NOT_FOUND", "Group not found.");
+  const saved = posInt(b.person?.id) ? await Booking.personById(division.id, posInt(b.person.id)) : null;
+  const person = checkContact(b.person, "person", f, { nameMax: C.maxLength.personName, phoneRequired: true, saved });
+  if (Object.keys(f).length) throw fieldsError(f);
+  await withTransaction(async (tx) => {
+    const personId = await BookingService.personMasterId(division, person, saved, tx);
+    await Group.update(g.id, { groupName, remarks, personId, person }, tx);
+    await Group.insertActivity(g.id, G.activity.edited, employeeOf(req), tx);
+  });
+  return { id: g.id };
+}
+
+/** POST /:id/cancel { reason }: cancels every Booked / Allotted booking of the group. A Dispatched booking is left as it is and counted. */
+async function cancelBookings(req, id) {
+  const g = await visible(req, id);
+  const reason = str(req.body?.reason);
+  if (!reason) throw fieldsError({ reason: "Enter the reason for cancelling." });
+  if (reason.length > G.maxLength.cancelReason) throw fieldsError({ reason: `The reason must be at most ${G.maxLength.cancelReason} characters.` });
+  const U = config.upcomingBookings;
+  const live = await Group.liveBookings(g.id);
+  const open = live.filter((b) => U.statuses.some((s) => s.value === b.status));
+  if (!open.length) throw new AppError(409, "NOTHING_TO_CANCEL", live.length ? "The bookings of this group are already dispatched, so they cannot be cancelled here." : "This group has no booking to cancel.");
+  await withTransaction(async (tx) => {
+    for (const b of open) {
+      await List.cancel(b.id, reason, employeeOf(req), U.cancelledStatus, tx);
+      await Booking.insertActivity(b.id, `${U.activity.cancelled}: ${reason}`.slice(0, 250), employeeOf(req), tx);
+    }
+    await Group.insertActivity(g.id, `${G.activity.cancelled} (${open.length}): ${reason}`.slice(0, 250), employeeOf(req), tx);
+  });
+  return { cancelled: open.length, skipped: live.length - open.length };
+}
+
+/** POST /bookings with `groupId`: a normal New Booking (the user's own person and rates), saved into the group. The division must be the group's. */
+async function createInGroup(req) {
+  const g = await visible(req, posInt(req.body?.groupId));
+  if (posInt(req.body?.divisionId) !== g.divisionId) throw fieldsError({ divisionId: "This booking must be for the division of the group." });
+  const out = await BookingService.create(req, { groupId: g.id });
+  await withTransaction(async (tx) => {
+    await Group.refreshDates(g.id, tx);
+    await Group.insertActivity(g.id, `${G.activity.added} ${out.bookings.length} (new booking)`, employeeOf(req), tx);
+  });
+  return out;
+}
+
+/** GET /:id/bookings : the bookings of the group, and (with ?q=) the free bookings of its division that could be added. */
+async function bookings(req, id) {
+  const g = await visible(req, id);
+  const q = str(req.query.q).slice(0, 100);
+  const [inGroup, free] = await Promise.all([Group.bookingsOf(g.id), req.query.q === undefined ? [] : Group.candidates(g.divisionId, q, G.candidateLimit)]);
+  return { bookings: inGroup, candidates: free };
+}
+
+const idsOf = (body) => [...new Set((Array.isArray(body?.ids) ? body.ids : []).map(posInt).filter(Boolean))].slice(0, 500);
+
+/** POST /:id/remove-bookings { ids }: the bookings stay, but belong to no group any more. */
+async function removeBookings(req, id) {
+  const g = await visible(req, id);
+  const ids = idsOf(req.body);
+  if (!ids.length) throw fieldsError({ ids: "Select at least one booking." });
+  const mine = await Group.idsInGroup(g.id, ids);
+  if (!mine.length) throw new AppError(409, "NOT_IN_GROUP", "These bookings are not in this group.");
+  await withTransaction(async (tx) => {
+    await Group.setGroupOf(mine, 0, tx);
+    await Group.refreshDates(g.id, tx);
+    await Group.insertActivity(g.id, `${G.activity.removed} ${mine.length}`, employeeOf(req), tx);
+  });
+  return { removed: mine.length };
+}
+
+/** POST /:id/add-bookings { ids }: existing bookings of the same division that belong to no group join this one. */
+async function addBookings(req, id) {
+  const g = await visible(req, id);
+  const ids = idsOf(req.body);
+  if (!ids.length) throw fieldsError({ ids: "Select at least one booking." });
+  const free = await Group.idsFree(g.divisionId, ids);
+  if (!free.length) throw new AppError(409, "NOT_FREE", "These bookings cannot be added: they belong to another group, are cancelled, or are of another division.");
+  await withTransaction(async (tx) => {
+    await Group.setGroupOf(free, g.id, tx);
+    await Group.refreshDates(g.id, tx);
+    await Group.insertActivity(g.id, `${G.activity.added} ${free.length}`, employeeOf(req), tx);
+  });
+  return { added: free.length, skipped: ids.length - free.length };
+}
 
 // ---- the sheet's columns -------------------------------------------------------------------------------------------------------------
 /** key = the field of the New Booking request it fills; `kind` says how a cell is read. */
@@ -166,7 +287,7 @@ async function template(req, id) {
   // Instructions
   info.getColumn(1).width = 30; info.getColumn(2).width = 14; info.getColumn(3).width = 90;
   info.getCell("A1").value = "Group booking sheet"; info.getCell("A1").font = { bold: true, size: 14, color: { argb: BLUE } };
-  const facts = [["Group", g.groupName], ["Event", g.eventName], ["Customer", g.customer], ["Division", g.division], ["Booking person", [g.personName, g.personPhone].filter(Boolean).join(" · ")]];
+  const facts = [["Group", g.groupName], ["Remarks", g.remarks], ["Customer", g.customer], ["Division", g.division], ["Booking person", [g.personName, g.personPhone].filter(Boolean).join(" · ")]];
   facts.forEach(([k, v], i) => { info.getCell(i + 3, 1).value = k; info.getCell(i + 3, 1).font = { bold: true }; info.getCell(i + 3, 2).value = v; });
   let row = facts.length + 4;
   info.getCell(row, 1).value = "How to fill the sheet"; info.getCell(row, 1).font = { bold: true, size: 12, color: { argb: BLUE } }; row++;
@@ -369,4 +490,4 @@ async function upload(req, id) {
   return { created, failed };
 }
 
-module.exports = { create, list, get, template, preview, upload, readDate, readTime, columns };
+module.exports = { create, createInGroup, list, get, options, update, cancelBookings, bookings, removeBookings, addBookings, template, preview, upload, readDate, readTime, columns };

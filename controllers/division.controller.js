@@ -32,7 +32,7 @@ async function list(req, res) {
 
 /** GET /divisions/form-options : the customers a division can be added to */
 async function formOptions(req, res) {
-  ok(res, { customers: await Division.customerOptions(customerScopeOf(req)), billingPatterns: await Division.billingPatternOptions(), showBranch: req.auth.scope.mode === config.scope.GLOBAL });
+  ok(res, { customers: await Division.customerOptions(customerScopeOf(req)), showBranch: req.auth.scope.mode === config.scope.GLOBAL });
 }
 
 const get = async (req, res) => ok(res, await loadVisible(req));

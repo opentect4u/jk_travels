@@ -1,0 +1,189 @@
+/**
+ * Close sales duty: the trip as it really ran (dates, times, km, parking / toll / other billing items, the scanned duty slip) and the sales value worked out from it.
+ * A booking whose duty slip is received (status 5, sales_bill_type 1) is closed once: it gets a td_booking_sales row and becomes "unbilled" (sales_bill_type 2).
+ *   GET  /sales-duties/:id/close          the booking and the lists of the form
+ *   POST /sales-duties/:id/close/price    the bill for what was typed ("Get Price"), nothing is saved
+ *   POST /sales-duties/:id/close          the same bill is worked out again on the server and saved (multipart: the files + the fields)
+ * The calculation itself is utils/dutyCalc.js.
+ */
+const config = require("../config");
+const Booking = require("../models/booking.model");
+const Edit = require("../models/bookingEdit.model");
+const Close = require("../models/salesDutyClose.model");
+const BookingService = require("./booking.service");
+const { stores } = require("../middleware/uploadSalesDutyFiles");
+const { withTransaction } = require("../models/MasterModule");
+const { AppError } = require("../utils/errors");
+const { scopeFilter } = require("../utils/scope");
+const { calculate, usageDays, usageHours, hoursAndMinutes } = require("../utils/dutyCalc");
+
+const D = config.salesDuties;
+const { str, posInt, fieldsError, isRealDate, priceFor } = BookingService;
+const bookingScope = (req) => scopeFilter(req, "bd.company_details_id");
+const employeeOf = (req) => req.auth.user.employeeId ?? 0;
+const num = (v) => Number(v ?? 0) || 0;
+const label = (list, id) => hhmm(list.find((t) => t.id === id)?.label ?? "") || "—";
+const hhmm = (label) => String(label ?? "").slice(0, 5);
+
+/** The booking to close: 404 (unknown / out of scope) or 409 (not at the stage where its duty can be closed). */
+async function closable(req, id) {
+  const b = await Edit.find(id, bookingScope(req));
+  if (!b) throw new AppError(404, "NOT_FOUND", "Booking not found.");
+  const x = await Close.extras(id);
+  if (b.cancel !== "0" || b.status !== config.upcomingBookings.slipReceivedStatus || x.salesBillType !== D.receivedBillType) throw new AppError(409, "NOT_CLOSABLE", "Only a booking whose duty slip is received can have its duty closed.");
+  if (x.alreadyClosed) throw new AppError(409, "ALREADY_CLOSED", "The duty of this booking is already closed.");
+  return { b, x };
+}
+
+/** GET: the booking and the lists of the form. */
+async function form(req, id) {
+  const { b, x } = await closable(req, id);
+  const L = await Booking.lookups();
+  return {
+    booking: {
+      id: b.id, bookingNo: b.bookingNo, customer: b.customer, division: b.division, startDate: b.startDate, endDate: b.endDate, reportingTimeId: b.reportingTimeId, dropTimeId: b.dropTimeId,
+      reportingAddress: b.reportingAddress, dropAddress: b.dropAddress, vehicleTypeId: b.vehicleTypeId, dutyTypeId: b.dutyTypeId, vehicleType: x.vehicleType, dutyType: x.dutyType, vehicleNo: x.vehicleNo,
+      guests: b.guests ?? [], purchaseValue: x.purchaseValue,
+      detail: {
+        city: x.cityName ?? "", bookedBy: [b.personName, b.personPhone && `(${b.personPhone})`].filter(Boolean).join(" "), guestList: x.guestList ?? [],
+        startTime: `${label(L.reportingTimes, b.reportingTimeId)} (RT) / ${label(L.garageTimes, b.garageBeforeId)} (GT)`, endTime: label(L.dropTimes, b.dropTimeId),
+        rates: { minHr: num(b.minHr), minKm: num(b.minKm), basicRate: num(b.basicRate), extraKmRate: num(b.extraKmRate), extraHrRate: num(b.extraHrRate), nextMoveKm: num(x.nextMoveKm), nextMoveHr: num(x.nextMoveHr), nextMove: x.nextMove ? String(x.nextMove) : "" },
+        allowances: {
+          overTimePerHour: num(b.overTimePerHour), outstation: num(b.outstationAllowance), overnight: num(b.outstationOvernightAllowance), sunday: num(b.sundayAllowance),
+          earlyStart: num(b.earlyStartAllowance), earlyStartTime: b.earlyStartTime ?? "", night: num(b.nightAllowance), nightTime: b.nightAllowanceTime ?? "", extraDuty: num(b.extraDutyAllowance), driverDaily: num(b.driverDailyAllowance),
+        },
+      },
+    },
+    options: { reportingTimes: L.reportingTimes, dropTimes: L.dropTimes, vehicleTypes: L.vehicleTypes, dutyTypes: L.dutyTypes, billingItems: await Close.billingItems() },
+    limits: { maxKm: D.maxKm, maxAmount: D.maxAmount, maxItems: D.maxBillingItems, maxLength: D.maxLength, maxFileBytes: D.closeUpload.kinds.slip.maxBytes },
+  };
+}
+
+const money = (raw, key, f, { required = true, max = D.maxAmount } = {}) => {
+  const text = str(raw);
+  if (text === "") { if (required) f[key] = "Enter the amount (0 if none)."; return 0; }
+  const n = Number(text);
+  if (!Number.isFinite(n) || n < 0 || n > max || Math.round(n * 100) / 100 !== n) { f[key] = `Enter a number from 0 to ${max} (at most 2 decimals).`; return 0; }
+  return n;
+};
+
+/** The typed values -> a checked input of the calculation (`f` collects the field errors). */
+async function readInput(b, x, body, f) {
+  const L = await Booking.lookups();
+  const startDate = str(body.startDate), endDate = str(body.endDate);
+  if (!isRealDate(startDate)) f.startDate = "Choose a valid start date.";
+  if (!isRealDate(endDate)) f.endDate = "Choose a valid end date.";
+  else if (!f.startDate && endDate < startDate) f.endDate = "The end date cannot be before the start date.";
+  const startTime = L.reportingTimes.find((t) => t.id === posInt(body.startTimeId));
+  const endTime = L.dropTimes.find((t) => t.id === posInt(body.endTimeId));
+  if (!startTime) f.startTimeId = "Select the start time.";
+  if (!endTime) f.endTimeId = "Select the end time.";
+  const out = money(body.garageOutKm, "garageOutKm", f, { max: D.maxKm }), inn = money(body.garageInKm, "garageInKm", f, { max: D.maxKm });
+  if (!f.garageOutKm && !f.garageInKm && !(inn > out)) f.garageInKm = "Garage in km must be more than garage out km.";
+  const parking = money(body.parkingAmount, "parkingAmount", f), toll = money(body.tollAmount, "tollAmount", f);
+  const vehicleTypeId = posInt(body.vehicleTypeId) || b.vehicleTypeId, dutyTypeId = posInt(body.dutyTypeId) || b.dutyTypeId;
+  const vehicle = L.vehicleTypes.find((v) => v.id === vehicleTypeId);
+  const duty = L.dutyTypes.find((d) => d.id === dutyTypeId);
+  if (!vehicle) f.vehicleTypeId = "Select the vehicle type.";
+  if (!duty) f.dutyTypeId = "Select the duty type.";
+  else if (![1, 2].includes(duty.categoryId)) f.dutyTypeId = "This duty type cannot be billed here (it is neither Local nor Outstation).";
+  const lastDayWave = str(body.lastDayWave) === "1" ? 1 : 0;
+
+  // extra billing items
+  let items = [];
+  try { items = body.items ? JSON.parse(body.items) : []; } catch { f.items = "The billing items could not be read."; }
+  if (!Array.isArray(items) || items.length > D.maxBillingItems) { f.items = `At most ${D.maxBillingItems} billing items.`; items = []; }
+  const known = new Map((await Close.billingItems()).map((i) => [i.id, i.label]));
+  items = items.map((it, n) => {
+    const billingItemId = posInt(it?.billingItemId);
+    const e = {};
+    if (!billingItemId || !known.has(billingItemId)) f[`items.${n}`] = "Select the billing item.";
+    const amount = money(it?.amount, `items.${n}`, e, { required: true });
+    if (e[`items.${n}`]) f[`items.${n}`] = e[`items.${n}`];
+    else if (amount <= 0) f[`items.${n}`] = "Enter an amount above 0.";
+    return { billingItemId, label: known.get(billingItemId) ?? "", amount, n };
+  });
+  if (Object.keys(f).length) return null;
+
+  // the rates: the booking's own while the vehicle and duty type are the booked ones, the agreement's for another choice
+  const same = vehicleTypeId === b.vehicleTypeId && dutyTypeId === b.dutyTypeId;
+  let rates;
+  if (same) rates = { basicRate: b.basicRate, minHr: b.minHr, minKm: b.minKm, extraHrRate: b.extraHrRate, extraKmRate: b.extraKmRate, outstationAllowance: b.outstationAllowance, outstationOvernightAllowance: b.outstationOvernightAllowance, sundayAllowance: b.sundayAllowance, earlyStartAllowance: b.earlyStartAllowance, earlyStartTime: b.earlyStartTime, nightAllowance: b.nightAllowance, nightAllowanceTime: b.nightAllowanceTime, driverDailyAllowance: b.driverDailyAllowance, overTimePerHour: b.overTimePerHour, extraDutyAllowance: b.extraDutyAllowance };
+  else {
+    const p = await priceFor(b.divisionId, b.startDate, b.cityId, vehicleTypeId, dutyTypeId);
+    if (!p) { f.dutyTypeId = "There is no rate for this vehicle and duty type in the customer's agreement."; return null; }
+    rates = p;
+  }
+  const agreement = await Booking.agreementOn(b.divisionId, b.startDate);
+  const pattern = (agreement ? await Close.billingPattern(agreement.id, b.cityId, vehicleTypeId) : null) ?? config.billingPattern.defaultId;
+
+  const sT = hhmm(startTime.label), eT = hhmm(endTime.label);
+  const hours = usageHours(startDate, sT, endDate, eT);
+  if (!(hours > 0)) { f.endTimeId = "The end must be after the start."; return null; }
+  const days = usageDays(startDate, endDate);
+  const km = Math.round((inn - out) * 100) / 100;
+  const others = items.reduce((s, it) => s + it.amount, 0);
+  return {
+    startDate, endDate, startTime: sT, endTime: eT, startTimeId: startTime.id, endTimeId: endTime.id, garageOutKm: out, garageInKm: inn, usageKm: km, usageHours: hours, usageDay: days,
+    parking, toll, items, others, vehicleTypeId, dutyTypeId, vehicle, duty, lastDayWave, rates, pattern, same,
+    calc: calculate({ pattern, category: duty.categoryId, startDate, endDate, startTime: sT, endTime: eT, bookingEndDate: b.endDate, lastDayWave, usageDay: days, usageHours: hours, usageKm: km, rates, parking, toll, others, purchaseValue: x.purchaseValue }),
+  };
+}
+
+/** POST /close/price: the bill of what was typed, nothing saved. */
+async function price(req, id) {
+  const { b, x } = await closable(req, id);
+  const f = {};
+  const i = await readInput(b, x, req.body || {}, f);
+  if (!i) throw fieldsError(f);
+  return { usageDay: i.usageDay, usageHours: i.usageHours, usageHoursText: hoursAndMinutes(i.usageHours), usageKm: i.usageKm, billingPattern: i.pattern, calc: i.calc };
+}
+
+/** POST /close (multipart): saved with the bill worked out again here. */
+async function close(req, id) {
+  const files = req.files || {};
+  const stored = Object.values(files).flat().map((x) => x.filename);
+  try {
+    const { b, x } = await closable(req, id);
+    const f = {};
+    const body = req.body || {};
+    const releasingPlace = str(body.releasingPlace), remarks = str(body.remarks);
+    if (!releasingPlace) f.releasingPlace = "Enter the releasing place.";
+    else if (releasingPlace.length > D.maxLength.releasingPlace) f.releasingPlace = `At most ${D.maxLength.releasingPlace} characters.`;
+    if (remarks.length > D.maxLength.remarks) f.remarks = `At most ${D.maxLength.remarks} characters.`;
+    const i = await readInput(b, x, body, f);
+    if (!i || Object.keys(f).length) throw fieldsError(f);
+    for (const [kind, file] of Object.entries(files)) if (!(await stores[kind].hasValidSignature(file[0].filename))) throw fieldsError({ [kind]: "This file is not a valid PDF / image." });
+    const name = (kind) => files[kind]?.[0]?.filename ?? "";
+    const c = i.calc, r = i.rates, w = Math.round;
+    const t = hoursAndMinutes(i.usageHours);
+
+    await withTransaction(async (tx) => {
+      const salesId = await Close.insertSales({
+        company_details_id: x.branchId, booking_details_id: b.id, start_date: i.startDate, end_date: i.endDate, usage_day: i.usageDay, start_time: i.startTimeId, end_time: i.endTimeId,
+        usage_time: String(Math.round(i.usageHours * 100) / 100), usage_hr: t.hr, usage_min: t.min, garage_out_km: i.garageOutKm, garage_in_km: i.garageInKm, usage_km: i.usageKm,
+        parking_amount: i.parking, parking_attachment: name("parking"), toll_tax: i.toll, toll_tax_attachment: name("toll"), releasing_place: releasingPlace, remarks, scanned_duty_slip: name("slip"),
+        vehicle_type_id: i.vehicleTypeId, duty_type_details_id: i.dutyTypeId,
+        over_time_per_hour: w(r.overTimePerHour ?? 0), outstation_allowance: w(r.outstationAllowance ?? 0), outstation_overnight_allowance: w(r.outstationOvernightAllowance ?? 0), sunday_allowance: w(r.sundayAllowance ?? 0),
+        early_start_allowance: w(r.earlyStartAllowance ?? 0), early_start_time: r.earlyStartTime || "00:00:00", night_allowance: w(r.nightAllowance ?? 0), night_allowance_time: r.nightAllowanceTime || "00:00:00",
+        extra_duty_allowance: w(r.extraDutyAllowance ?? 0), driver_daily_allowance: w(r.driverDailyAllowance ?? 0),
+        booking_vehicle_type_id: b.vehicleTypeId, booking_vehicle_type: x.vehicleType ?? "", booking_vehicle_no: x.vehicleNo ?? "", booking_duty_type_details_id: b.dutyTypeId, duty_type: i.duty.label,
+        min_hour: w(r.minHr ?? 0), min_km: w(r.minKm ?? 0), basic_rate: w(r.basicRate ?? 0), extra_km: Number(r.extraKmRate ?? 0), extra_hour: w(r.extraHrRate ?? 0),
+        s_usage_day: c.usageDay, s_basic_rate: w(c.basicRate), s_extra_km: w(c.extraKm), s_per_extra_km_rate: c.extraKmRate, s_extra_time: c.extraHrHours, s_per_extra_hr_rate: w(c.extraHrRate),
+        s_over_time_rate: w(r.overTimePerHour ?? 0), s_outstation_days: c.outstationDays, s_outstation_allowance: w(c.outstationRate), s_outstation_overnight_allowance: w(c.overnightRate),
+        s_sunday: c.sundays, s_sunday_allowance: w(c.sundayRate), s_early_start_count: c.earlyCount, s_early_start_allowance: w(c.earlyRate), s_night_allowance: w(c.nightRate), s_night_allowance_count: c.nightCount,
+        s_driver_daily_allowance: w(c.driverDailyRate), sales_value: c.total, total_sales_value: c.total, total_pv: x.purchaseValue, bill_type_for_edit: c.billTypeForEdit, last_day_wave: String(i.lastDayWave),
+      }, tx);
+      for (const it of i.items) await Close.insertBillingItem(salesId, b.id, x.branchId, { ...it, attachment: files[`item${it.n}`]?.[0]?.filename }, tx);
+      await Close.markClosed(b.id, D.unbilledBillType, c.total, tx);
+      await Booking.insertActivity(b.id, D.activity.closed, employeeOf(req), tx);
+    });
+    return { id: b.id, total: c.total };
+  } catch (err) {
+    await Promise.all(Object.entries(files).map(([kind, file]) => stores[kind].removeFiles(file[0].filename)));
+    void stored;
+    throw err;
+  }
+}
+
+module.exports = { form, price, close };

@@ -32,7 +32,6 @@ async function allottable(req, id) {
   if (b.status === "3") { b.re = true; return b; }
   if (b.status !== "2") throw new AppError(409, "BOOKING_CLOSED", "Only a Booked booking can be allotted.");
   if (b.bookingType !== "1") throw new AppError(409, "UNCONFIRMED", "Confirm the booking before allotting it.");
-  if (!b.hasRate) throw new AppError(409, "NO_RATE", "This booking has no rate yet. Add the rate on the Edit Booking page before allotting it.");
   return b;
 }
 

@@ -52,9 +52,12 @@ async function download(req) {
   return require("./bookingExport.service").build(req, filtersOf(req.query));
 }
 
-async function list(req) {
-  const f = filtersOf(req.query);
-  const q = parseListQuery(req.query, { sortable: List.SORTABLE, defaultSort: "date", defaultDir: "desc", searchable: List.SEARCHABLE });
+const list = (req) => listWith(req, req.query);
+
+/** The list for another screen that shows a different set of bookings: `fixed` overrides the tab (statuses ...), `sort` is its default order. */
+async function listWith(req, query, fixed = {}, sort = { sort: "garage", dir: "asc" }) {
+  const f = { ...filtersOf(query), ...fixed };
+  const q = parseListQuery(query, { sortable: List.SORTABLE, defaultSort: sort.sort, defaultDir: sort.dir, searchable: List.SEARCHABLE });
   const { rows, total } = await List.list(bookingScope(req), f, q, clock);
   return { ...listResult(rows, total, q), from: f.from, to: f.to };
 }
@@ -139,6 +142,8 @@ async function dispatch(req, id) {
   if (b.status === U.dispatchedStatus) throw new AppError(409, "ALREADY_DISPATCHED", "This booking is already dispatched.");
   if (b.status !== "3") throw new AppError(409, "NOT_ALLOTTED", "Allot the booking before dispatching it.");
   if (!(await List.allotmentComplete(b.id))) throw new AppError(409, "ALLOTMENT_INCOMPLETE", "Add the vehicle and the driver before dispatching.");
+  const gate = await List.dispatchGate(b.id);
+  if (!gate.open) throw new AppError(409, "TOO_EARLY", `Not allowed yet: a booking can be dispatched only ${U.dispatchBeforeMinutes} minutes before its garage-out time. This one can be dispatched from ${gate.opensAt}.`);
   await withTransaction(async (tx) => {
     await List.setStatus(b.id, U.dispatchedStatus, tx);
     await Booking.insertActivity(b.id, U.activity.dispatched, employeeOf(req), tx);
@@ -153,6 +158,17 @@ async function undispatch(req, id) {
   await withTransaction(async (tx) => {
     await List.setStatus(b.id, "3", tx);
     await Booking.insertActivity(b.id, U.activity.dispatchCancelled, employeeOf(req), tx);
+  });
+  return { id: b.id };
+}
+
+/** The signed duty slip of a Dispatched booking is back: the booking leaves this list and appears in Sales - Duties > Duty Slip Received. */
+async function slipReceived(req, id) {
+  const b = await writable(req, id);
+  if (b.cancel !== "0" || b.status !== U.dispatchedStatus) throw new AppError(409, "NOT_DISPATCHED", "Only a Dispatched booking can be marked as duty slip received.");
+  await withTransaction(async (tx) => {
+    await List.markSlipReceived(b.id, U.slipReceivedStatus, tx);
+    await Booking.insertActivity(b.id, U.activity.slipReceived, employeeOf(req), tx);
   });
   return { id: b.id };
 }
@@ -274,9 +290,28 @@ async function vehicleReady(req, id) {
   return b;
 }
 
-/** The extra people of a request (name + mobile and / or email, each checked); problems are added to `errors` keyed `others.<i>.<field>`. */
+/** What the user ticked for one person: { sms, whatsapp, email } booleans, or undefined when the request says nothing (the customer's settings then decide). */
+function wantOf(body, ref) {
+  const v = body.via && typeof body.via === "object" ? body.via[ref] : null;
+  return v && typeof v === "object" ? { sms: v.sms === true, whatsapp: v.whatsapp === true, email: v.email === true } : undefined;
+}
+
+/**
+ * The extra ("custom") people of a request; problems are added to `errors` keyed `others.<i>.<field>`.
+ * New shape { name?, sms, whatsapp, email }: each channel goes to exactly what was typed for it (a custom person needs at least one).
+ * Old shape { name, phone, email }: the customer's settings decide the channels.
+ */
 function parseOthers(body, errors) {
   return (Array.isArray(body.others) ? body.others : []).slice(0, U.maxOtherRecipients).map((o, i) => {
+    if (o && ("sms" in o || "whatsapp" in o)) {
+      const name = str(o.name) || "Custom", sms = str(o.sms).replace(/\D/g, ""), whatsapp = str(o.whatsapp).replace(/\D/g, ""), email = str(o.email);
+      if (name.length > B.maxLength.guestName) errors[`others.${i}.name`] = "The name is too long.";
+      if (!sms && !whatsapp && !email) errors[`others.${i}.sms`] = "Enter a mobile number or an email address.";
+      if (sms && !PHONE.test(sms)) errors[`others.${i}.sms`] = `Enter ${B.phoneDigits.min}-${B.phoneDigits.max} digits (numbers only).`;
+      if (whatsapp && !PHONE.test(whatsapp)) errors[`others.${i}.whatsapp`] = `Enter ${B.phoneDigits.min}-${B.phoneDigits.max} digits (numbers only).`;
+      if (email && (email.length > B.maxLength.email || !EMAIL.test(email))) errors[`others.${i}.email`] = "Enter a valid email address.";
+      return { kind: "other", name, phone: sms, whatsapp, email, want: { sms: Boolean(sms), whatsapp: Boolean(whatsapp), email: Boolean(email) } };
+    }
     const name = str(o?.name), phone = str(o?.phone).replace(/\D/g, ""), email = str(o?.email);
     if (!name) errors[`others.${i}.name`] = "Enter the name.";
     else if (name.length > B.maxLength.guestName) errors[`others.${i}.name`] = "The name is too long.";
@@ -286,21 +321,24 @@ function parseOthers(body, errors) {
     return { kind: "other", name, phone, email };
   });
 }
-/** Sends `message` to each person by the channels `allowedFor(person)` allows and the person has a number / address for. Nothing deliverable = 409. */
+/**
+ * Sends `message` to each person: by the channels the user ticked (`r.want`) when the request has them, otherwise by the channels `allowedFor(person)` allows;
+ * either way only where the person has a number / address. Nothing deliverable = 409.
+ */
 async function deliverTo(people, message, allowedFor) {
   const results = [];
   for (const r of people) {
-    const allowed = allowedFor(r);
-    const via = { sms: allowed.sms && r.phone, whatsapp: allowed.whatsapp && r.phone, email: allowed.email && r.email };
+    const allowed = r.want ?? allowedFor(r);
+    const via = { sms: allowed.sms && r.phone, whatsapp: allowed.whatsapp && (r.whatsapp || r.phone), email: allowed.email && r.email };
     const sent = [];
     for (const channel of Notify.CHANNELS) {
       if (!via[channel]) continue;
-      const out = await Notify.deliver(channel, channel === "email" ? r.email : r.phone, message);
+      const out = await Notify.deliver(channel, via[channel], message);
       if (out.ok) sent.push(channel);
     }
     results.push({ kind: r.kind, name: r.name, sent, skipped: sent.length === 0 });
   }
-  if (!results.some((r) => !r.skipped)) throw new AppError(409, "NO_CHANNEL", "None of the chosen people can be sent the message: the customer's notification settings or their missing mobile number / email leave no channel to use.");
+  if (!results.some((r) => !r.skipped)) throw new AppError(409, "NO_CHANNEL", "None of the chosen people can be sent the message: no channel is ticked for them, or the mobile number / email address is missing.");
   return results;
 }
 const sentLine = (prefix, results) => `${prefix} ${results.filter((r) => !r.skipped).map((r) => `${r.name} (${r.sent.join(", ")})`).join("; ")}`.slice(0, 250);
@@ -315,9 +353,9 @@ async function sendConfirmation(req, id, kind = "confirmation") {
   const body = req.body || {};
   const errors = {};
   const chosen = [];
-  if (body.bookedBy) chosen.push({ kind: "bookedBy", name: b.personName, phone: b.personPhone || "", email: b.personEmail || "" });
+  if (body.bookedBy) chosen.push({ kind: "bookedBy", name: b.personName, phone: b.personPhone || "", email: b.personEmail || "", want: wantOf(body, "bookedBy") });
   const guestIds = new Set((Array.isArray(body.guestIds) ? body.guestIds : []).map(posInt).filter(Boolean));
-  for (const g of b.guests) if (guestIds.has(g.id)) chosen.push({ kind: "guest", name: g.name, phone: g.phone || "", email: g.email || "" });
+  for (const g of b.guests) if (guestIds.has(g.id)) chosen.push({ kind: "guest", name: g.name, phone: g.phone || "", email: g.email || "", want: wantOf(body, `guest:${g.id}`) });
   chosen.push(...parseOthers(body, errors));
   if (Object.keys(errors).length) throw fieldsError(errors);
   if (!chosen.length) throw fieldsError({ recipients: `Choose at least one person to send the ${vehicle ? "details" : "confirmation"} to.` });
@@ -370,8 +408,8 @@ async function sendDetails(req, id) {
   const body = req.body || {};
   const errors = {};
   const chosen = [];
-  if (body.supplier && who.supplier) chosen.push({ kind: "supplier", name: who.supplier.name, phone: who.supplier.phone || "", email: who.supplier.email || "" });
-  if (body.driver && who.driver) chosen.push({ kind: "driver", name: who.driver.name, phone: who.driver.phone || "", email: who.driver.email || "" });
+  if (body.supplier && who.supplier) chosen.push({ kind: "supplier", name: who.supplier.name, phone: who.supplier.phone || "", email: who.supplier.email || "", want: wantOf(body, "supplier") });
+  if (body.driver && who.driver) chosen.push({ kind: "driver", name: who.driver.name, phone: who.driver.phone || "", email: who.driver.email || "", want: wantOf(body, "driver") });
   chosen.push(...parseOthers(body, errors));
   if (Object.keys(errors).length) throw fieldsError(errors);
   if (!chosen.length) throw fieldsError({ recipients: "Choose at least one person to send the guest details to." });
@@ -392,4 +430,4 @@ async function printed(req, id, kind) {
   return { id: b.id };
 }
 
-module.exports = { download, list, formOptions, view, setLabels, setRemarks, cancel, dispatch, undispatch, setConfirmed, addGuest, removeGuest, clone, printed, confirmationOptions, sendConfirmation, detailsOptions, sendDetails };
+module.exports = { scopeOf: bookingScope, listWith, download, list, formOptions, view, setLabels, setRemarks, cancel, dispatch, undispatch, slipReceived, setConfirmed, addGuest, removeGuest, clone, printed, confirmationOptions, sendConfirmation, detailsOptions, sendDetails };

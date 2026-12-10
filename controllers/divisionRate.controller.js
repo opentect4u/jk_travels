@@ -120,7 +120,8 @@ async function getCard(req, res) {
   const agreement = await loadAgreement(req);
   const cityId = Number.parseInt(req.query.cityId, 10), vehicleTypeId = Number.parseInt(req.query.vehicleTypeId, 10);
   if (!Number.isInteger(cityId) || cityId < 0 || !Number.isInteger(vehicleTypeId) || vehicleTypeId <= 0) throw badRequest("VALIDATION_ERROR", "Choose the vehicle group and city.");
-  ok(res, { set: await Rate.findCard(agreement.id, cityId, vehicleTypeId), dutyTypes: await Rate.dutyTypeList() });
+  const patterns = await Rate.setOptions();
+  ok(res, { set: await Rate.findCard(agreement.id, cityId, vehicleTypeId), dutyTypes: await Rate.dutyTypeList(), billingPatterns: patterns.billingPatterns, defaultBillingPatternId: patterns.defaultBillingPatternId });
 }
 
 /** PUT /division-rates/:id/card */
@@ -128,7 +129,7 @@ async function saveCard(req, res) {
   const agreement = await loadAgreement(req);
   const division = await Rate.divisionCard(agreement.divisionId, divisionScopeOf(req));
   if (!division) throw new AppError(404, "NOT_FOUND", "Division not found.");
-  ok(res, await RateService.saveCard(req.body, agreement, division));
+  ok(res, await RateService.saveCard(req.body, agreement));
 }
 
 // ---- contract documents + the printable rate chart ----------------------------------------------------------------------------
@@ -182,13 +183,12 @@ async function copyRates(req, res) {
   const agreement = await loadAgreement(req);
   const division = await Rate.divisionCard(agreement.divisionId, divisionScopeOf(req));
   if (!division) throw new AppError(404, "NOT_FOUND", "Division not found.");
-  if (!division.billingPatternId) throw badRequest("VALIDATION_ERROR", "This division has no billing pattern yet. Set it on the division's edit page first.");
   const sourceId = Number(req.body?.sourceAgreementId);
   if (!Number.isInteger(sourceId) || sourceId <= 0 || sourceId === agreement.id) throw badRequest("VALIDATION_ERROR", "Choose the customer / division to copy from.");
   const source = await Copy.findSource(sourceId, divisionScopeOf(req));
   if (!source) throw new AppError(404, "NOT_FOUND", "The contract to copy from was not found.");
   const result = await withTransaction(async (tx) => {
-    const done = await Copy.copyInto(agreement, division.billingPatternId, source.id, tx);
+    const done = await Copy.copyInto(agreement, source.id, tx);
     if (!done.sets) throw badRequest("NOTHING_TO_COPY", "The selected contract has no rates to copy.");
     return done;
   });

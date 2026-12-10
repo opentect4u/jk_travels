@@ -29,7 +29,7 @@ const lookups = async (tx) => {
     one("garage_before_time_id AS id, btrim(garage_before_time) AS label", "public.md_garage_before_time", "", "ORDER BY minute::int"),
     one("city_id AS id, btrim(city) AS label", "public.md_city", "status = '1'", "ORDER BY lower(btrim(city))"),
     one("vehicle_type_id AS id, btrim(vehicle_type) AS label", "public.md_vehicle_type", "status = '1'", "ORDER BY lower(btrim(vehicle_type))"),
-    one(`duty_type_details_id AS id, btrim(duty_type_details) AS label, duty_type_category_id AS "categoryId"`, "public.md_duty_type_details", "status = '1'", "ORDER BY duty_type_category_id, duty_type_details_id"),
+    one(`duty_type_details_id AS id, btrim(duty_type_details) AS label, duty_type_category_id AS "categoryId", COALESCE(min_hr, 0) AS "minHr", COALESCE(min_km, 0) AS "minKm"`, "public.md_duty_type_details", "status = '1'", "ORDER BY duty_type_category_id, duty_type_details_id"),
     one("labels_details_id AS id, btrim(labels_details) AS label", "public.md_labels_details", "status = '1'", "ORDER BY lower(btrim(labels_details))"),
   ]);
   return { reportingTimes, dropTimes, garageTimes, cities, vehicleTypes, dutyTypes, labels };
@@ -69,7 +69,18 @@ const rateFor = async (agreementId, cityId, vehicleTypeId, dutyTypeId, tx) =>
     "ORDER BY rd.city_id DESC, ch.division_car_rate_chart_details_id DESC LIMIT 1", [agreementId, cityId, vehicleTypeId, dutyTypeId], tx)).rows[0] || null;
 
 const dutyType = async (id, tx) =>
-  (await f_select(`duty_type_details_id AS id, duty_type_category_id AS "categoryId"`, "public.md_duty_type_details", "duty_type_details_id = $1 AND status = '1'", "", [id], tx)).rows[0] || null;
+  (await f_select(`duty_type_details_id AS id, duty_type_category_id AS "categoryId", COALESCE(min_hr, 0) AS "minHr", COALESCE(min_km, 0) AS "minKm"`, "public.md_duty_type_details", "duty_type_details_id = $1 AND status = '1'", "", [id], tx)).rows[0] || null;
+
+/** Bookings of the division on the same city and dates (one per [start, end] pair of `days`, not cancelled) that carry one of the guests (same name + phone). */
+const duplicateBookings = async (divisionId, cityId, days, guests, tx) =>
+  (await f_select(
+    `bd.booking_details_id AS id, bd.booking_no AS "bookingNo", to_char(bd.start_date, 'YYYY-MM-DD') AS "startDate", to_char(bd.end_date, 'YYYY-MM-DD') AS "endDate", btrim(p.name) AS "guestName", p.contact_no AS "guestPhone"`,
+    `public.td_booking_details bd JOIN public.td_booking_passengers_details p ON p.booking_details_id = bd.booking_details_id`,
+    `bd.company_customer_division_details_id = $1 AND bd.city_id = $2 AND COALESCE(bd.cancel, '0') = '0' AND bd.status <> '8'
+     AND (bd.start_date, bd.end_date) IN (SELECT s::date, e::date FROM unnest($3::text[], $4::text[]) AS t(s, e))
+     AND EXISTS (SELECT 1 FROM unnest($5::text[], $6::text[]) AS g(n, ph) WHERE lower(btrim(p.name)) = g.n AND btrim(p.contact_no) = g.ph)`,
+    "ORDER BY bd.booking_details_id DESC LIMIT 5",
+    [divisionId, cityId, days.map((d) => d.start), days.map((d) => d.end), guests.map((g) => g.name.trim().toLowerCase()), guests.map((g) => g.phone.trim())], tx)).rows;
 
 // ---- people (booking persons) and guests ----------------------------------------------------------------------------------------
 
@@ -174,7 +185,7 @@ const findForDocuments = async (id, scope, employeeId, minutes, tx) =>
     "public.td_booking_details b", `b.booking_details_id = $${scope.params.length + 1} AND ${scope.sql}`, "", [...scope.params, id, employeeId ?? 0, minutes], tx)).rows[0] || null;
 
 module.exports = {
-  divisionOptions, findDivision, guestAddresses, lookups, agreementOn, rateTreeRows, rateFor, dutyType,
+  divisionOptions, findDivision, guestAddresses, lookups, agreementOn, rateTreeRows, rateFor, dutyType, duplicateBookings,
   searchPeople, searchGuests, phoneUsers, personById, personByNamePhone, updatePersonContact, guestById, guestByNamePhone, updateGuestContact, insertGuest,
   lastSequence, insertBooking, insertPassenger, insertLabel, insertActivity, findForDocuments,
 };

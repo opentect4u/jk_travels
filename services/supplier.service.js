@@ -64,8 +64,6 @@ async function validate(req, { existing }) {
     }
   }
 
-  const billingPatternId = Number.parseInt(b.billingPatternId, 10);
-  if (!Number.isInteger(billingPatternId) || !(await Supplier.billingPatternOptions()).some((p) => p.id === billingPatternId)) f.billingPatternId = "Select the billing pattern.";
 
   // bank details: all optional, but what is entered must be well formed
   const bankName = str(b.bankName), bankBranch = str(b.bankBranch), holderName = str(b.holderName), bankAddress = str(b.bankAddress);
@@ -85,7 +83,7 @@ async function validate(req, { existing }) {
   }
 
   if (Object.keys(f).length) throw fieldsError(f);
-  return { name, owner, mobile, mobile2, email, active, branchId, isCustomer, customerId, billingPatternId, bankName, bankBranch, branchCode, accountTypeId, holderName, accountNo, ifscCode, bankAddress };
+  return { name, owner, mobile, mobile2, email, active, branchId, isCustomer, customerId, bankName, bankBranch, branchCode, accountTypeId, holderName, accountNo, ifscCode, bankAddress };
 }
 
 /** Keep the customer flags in step with the supplier inside the same transaction. */

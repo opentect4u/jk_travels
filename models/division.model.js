@@ -47,13 +47,11 @@ async function listPage(q, scope, customerId) {
 const findFull = async (id, scope, tx) =>
   (await f_select(
     `d.company_customer_division_details_id AS id, btrim(d.division_name) AS name, d.company_customer_details_id AS "customerId", btrim(c.company_name) AS "customerName",
-     d.contact_person_name AS "contactPerson", d.contact_person_contact_no AS mobile, d.contact_person_email AS email, ${notifySelect}, (d.status = '1') AS active, d.billing_patern_id AS "billingPatternId",
+     d.contact_person_name AS "contactPerson", d.contact_person_contact_no AS mobile, d.contact_person_email AS email, ${notifySelect}, (d.status = '1') AS active,
      d.company_details_id AS "branchId", cb.company_name AS "branchName", ${ADDRESSES}::int AS addresses`,
     TABLE, `d.company_customer_division_details_id = $${scope.params.length + 1} AND ${scope.sql}`, "", [...scope.params, id], tx)).rows[0] || null;
 
 /** Customers a division can be added to (inside the user's scope). Inactive ones are only listed when `keepId` is that customer. */
-const billingPatternOptions = async () =>
-  (await f_select("billing_patern_id AS id, billing_patern AS name", "public.md_billing_patern", "", "ORDER BY sequence", [])).rows;
 
 const customerOptions = async (scope, keepId = 0, tx) =>
   (await f_select("c.company_customer_details_id AS id, btrim(c.company_name) AS name, c.company_details_id AS \"branchId\", cb.company_name AS \"branchName\", (c.status = '1') AS active",
@@ -75,8 +73,8 @@ const flags = (d) => Object.keys(NOTIFY).map((k) => (d[k] ? "1" : "0"));
 
 /** Returns the new id. The division takes the customer's branch. */
 async function insert(d, tx) {
-  const cols = ["company_details_id", "company_customer_details_id", "division_name", "contact_person_name", "contact_person_contact_no", "contact_person_email", "status", "billing_patern_id", ...NOTIFY_COLUMNS];
-  const params = [d.branchId, d.customerId, d.name, d.contactPerson, d.mobile, d.email, d.active ? "1" : "0", d.billingPatternId, ...flags(d)];
+  const cols = ["company_details_id", "company_customer_details_id", "division_name", "contact_person_name", "contact_person_contact_no", "contact_person_email", "status", ...NOTIFY_COLUMNS];
+  const params = [d.branchId, d.customerId, d.name, d.contactPerson, d.mobile, d.email, d.active ? "1" : "0", ...flags(d)];
   const r = await f_insert(null, null, null, "", 0, params, tx,
     `INSERT INTO public.md_company_customer_division_details (${cols.join(", ")}) VALUES (${params.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING company_customer_division_details_id`);
   return r.rows[0].company_customer_division_details_id;
@@ -84,10 +82,10 @@ async function insert(d, tx) {
 
 /** The customer (and so the branch) never changes after creation: its addresses, guests and rates hang off it. */
 async function update(id, d, tx) {
-  const cols = ["division_name", "contact_person_name", "contact_person_contact_no", "contact_person_email", "status", "billing_patern_id", ...NOTIFY_COLUMNS];
-  const params = [d.name, d.contactPerson, d.mobile, d.email, d.active ? "1" : "0", d.billingPatternId, ...flags(d), id];
+  const cols = ["division_name", "contact_person_name", "contact_person_contact_no", "contact_person_email", "status", ...NOTIFY_COLUMNS];
+  const params = [d.name, d.contactPerson, d.mobile, d.email, d.active ? "1" : "0", ...flags(d), id];
   return (await f_insert("public.md_company_customer_division_details", cols.map((c, i) => `${c} = $${i + 1}`).join(", "), "",
     `company_customer_division_details_id = $${params.length}`, 1, params, tx)).rowCount > 0;
 }
 
-module.exports = { SORTABLE, SEARCHABLE, NOTIFY, listPage, findFull, customerOptions, billingPatternOptions, findCustomer, nameTaken, insert, update };
+module.exports = { SORTABLE, SEARCHABLE, NOTIFY, listPage, findFull, customerOptions, findCustomer, nameTaken, insert, update };

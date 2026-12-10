@@ -35,7 +35,7 @@ const findFull = async (id, scope, tx) =>
      CASE WHEN v.vendor_type = '1' AND v.company_customer_details_id > 0 THEN v.company_customer_details_id END AS "customerId", (v.status = '1') AS active,
      v.company_details_id AS "branchId", cb.company_name AS "branchName",
      v.bank_name AS "bankName", v.branch_name AS "bankBranch", v.branch_code AS "branchCode", CASE WHEN v.bank_account_type_id > 0 THEN v.bank_account_type_id END AS "accountTypeId",
-     v.account_holder_name AS "holderName", v.account_no AS "accountNo", v.ifsc_code AS "ifscCode", v.bank_address AS "bankAddress", v.billing_patern_id AS "billingPatternId",
+     v.account_holder_name AS "holderName", v.account_no AS "accountNo", v.ifsc_code AS "ifscCode", v.bank_address AS "bankAddress",
      ${ADDRESSES}::int AS addresses, ${VEHICLES}::int AS vehicles, ${DRIVERS}::int AS drivers, ${AGREEMENTS}::int AS agreements`,
     TABLE, `v.vendor_details_id = $${scope.params.length + 1} AND ${scope.sql}`, "", [...scope.params, id], tx)).rows[0] || null;
 
@@ -59,9 +59,9 @@ const linkCustomer = (customerId, supplierId, tx) =>
 const accountTypes = async (tx) => (await f_select("bank_account_type_id AS id, bank_account_type AS name", "public.md_bank_account_type", "", "ORDER BY sequence", [], tx)).rows;
 
 const COLUMNS = ["vendor_name", "owner_name", "contact_no1", "contact_no2", "email", "vendor_type", "company_customer_details_id", "status",
-  "bank_name", "branch_name", "branch_code", "bank_account_type_id", "account_holder_name", "account_no", "ifsc_code", "bank_address", "billing_patern_id"];
+  "bank_name", "branch_name", "branch_code", "bank_account_type_id", "account_holder_name", "account_no", "ifsc_code", "bank_address"];
 const values = (d) => [d.name, d.owner, d.mobile, d.mobile2, d.email, d.isCustomer ? "1" : "2", d.isCustomer ? d.customerId : 0, d.active ? "1" : "0",
-  d.bankName, d.bankBranch, d.branchCode, d.accountTypeId || 0, d.holderName, d.accountNo, d.ifscCode, d.bankAddress, d.billingPatternId];
+  d.bankName, d.bankBranch, d.branchCode, d.accountTypeId || 0, d.holderName, d.accountNo, d.ifscCode, d.bankAddress];
 
 async function insert(d, tx) {
   const cols = ["company_details_id", ...COLUMNS];
@@ -77,7 +77,4 @@ async function update(id, d, tx) {
   return (await f_insert("public.md_vendor_details", COLUMNS.map((c, i) => `${c} = $${i + 1}`).join(", "), "", `vendor_details_id = $${params.length}`, 1, params, tx)).rowCount > 0;
 }
 
-const billingPatternOptions = async () =>
-  (await f_select("billing_patern_id AS id, billing_patern AS name", "public.md_billing_patern", "", "ORDER BY sequence", [])).rows;
-
-module.exports = { billingPatternOptions, SORTABLE, SEARCHABLE, listPage, findFull, nameTaken, customerOptions, findCustomer, linkCustomer, accountTypes, insert, update };
+module.exports = { SORTABLE, SEARCHABLE, listPage, findFull, nameTaken, customerOptions, findCustomer, linkCustomer, accountTypes, insert, update };

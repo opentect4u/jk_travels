@@ -31,7 +31,6 @@ const COLUMNS = [
   { header: "Guests", width: 26, get: (r) => joined(r.guests, "name") },
   { header: "Guest Phones", width: 18, get: (r) => joined(r.guests, "phone") },
   { header: "Group", width: 18, get: (r) => r.groupName },
-  { header: "Event", width: 18, get: (r) => r.eventName },
   { header: "Start Date", width: 12, get: (r) => dmy(r.startDate) },
   { header: "End Date", width: 12, get: (r) => dmy(r.endDate) },
   { header: "Reporting Time", width: 10, get: (r) => r.reportingTime },
@@ -67,7 +66,7 @@ const COLUMNS = [
 ];
 
 async function rows(req, f) {
-  const q = parseListQuery(req.query, { sortable: List.SORTABLE, defaultSort: "date", defaultDir: "desc", searchable: List.SEARCHABLE });
+  const q = parseListQuery(req.query, { sortable: List.SORTABLE, defaultSort: "garage", defaultDir: "asc", searchable: List.SEARCHABLE });
   const { rows: found, total } = await List.list(scopeFilter(req, "bd.company_details_id"), f, q, { soon: U.soonMinutes, tz: U.timezone }, null, { download: D.maxRows });
   if (total > D.maxRows) throw new AppError(413, "TOO_MANY_ROWS", `${total} bookings match; a download holds at most ${D.maxRows}. Narrow the dates or the filters.`);
   return found;

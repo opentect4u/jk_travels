@@ -1,3 +1,4 @@
+const config = require("../config");
 const { f_select, f_insert, f_delete } = require("./MasterModule");
 
 // ---------------------------------------------------------------------------------------------------------------------
@@ -127,7 +128,7 @@ async function setOptions(tx) {
     f_select("duty_type_details_id AS id, duty_type_details AS name, min_hr AS \"minHr\", min_km AS \"minKm\"", "public.md_duty_type_details", "duty_type_details_id <> 0", "ORDER BY duty_type_details", [], tx),
     f_select("billing_patern_id AS id, billing_patern AS name", "public.md_billing_patern", "", "ORDER BY sequence", [], tx),
   ]);
-  return { cities: cities.rows, vehicleTypes: vehicleTypes.rows, dutyTypes: dutyTypes.rows, billingPatterns: billingPatterns.rows };
+  return { cities: cities.rows, vehicleTypes: vehicleTypes.rows, dutyTypes: dutyTypes.rows, billingPatterns: billingPatterns.rows, defaultBillingPatternId: config.billingPattern.defaultId };
 }
 
 /** Ids that exist, for validating a submitted form. */
@@ -176,9 +177,9 @@ async function updateSet(agreement, setId, b, tx) {
 }
 
 // ---- rate card (one screen: contract + vehicle group + city -> duty chart, allowances, early start & night) -----------------
-/** The division with what the rate card needs (the billing pattern comes from the division). */
+/** The division with what the rate card needs. */
 const divisionCard = async (id, scope, tx) =>
-  (await f_select(`d.company_customer_division_details_id AS id, btrim(d.division_name) AS name, btrim(c.company_name) AS "customerName", d.billing_patern_id AS "billingPatternId", (d.status = '1') AS active`,
+  (await f_select(`d.company_customer_division_details_id AS id, btrim(d.division_name) AS name, btrim(c.company_name) AS "customerName", (d.status = '1') AS active`,
     "public.md_company_customer_division_details d JOIN public.md_company_customer_details c ON c.company_customer_details_id = d.company_customer_details_id",
     `d.company_customer_division_details_id = $${scope.params.length + 1} AND ${scope.sql}`, "", [...scope.params, id], tx)).rows[0] || null;
 

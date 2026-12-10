@@ -7,13 +7,25 @@ const requireScope = require("../middleware/requireScope");
 const uploadExcel = require("../middleware/uploadExcel");
 
 // A valid session, a chosen scope and the permission of the screen (GET = view, POST = add).
-router.use(authenticate, requireScope, permit("group-bookings"));
+// A valid session and a chosen scope; each route names its own permission (view / add / edit / cancel).
+router.use(authenticate, requireScope);
 
-router.get("/", ctrl.list);
-router.post("/", csrfProtection, ctrl.create);
-router.get("/:id", ctrl.get);
-router.get("/:id/template", ctrl.template);
-router.post("/:id/preview", csrfProtection, uploadExcel, ctrl.preview);
-router.post("/:id/upload", csrfProtection, ctrl.upload);
+const view = permit("group-bookings", "view");
+const add = permit("group-bookings", "add");
+const edit = permit("group-bookings", "edit");
+const cancel = permit("group-bookings", "cancel");
+
+router.get("/", view, ctrl.list);
+router.get("/options", view, ctrl.options);
+router.post("/", add, csrfProtection, ctrl.create);
+router.get("/:id", view, ctrl.get);
+router.put("/:id", edit, csrfProtection, ctrl.update);
+router.get("/:id/template", view, ctrl.template);
+router.post("/:id/preview", add, csrfProtection, uploadExcel, ctrl.preview);
+router.post("/:id/upload", add, csrfProtection, ctrl.upload);
+router.get("/:id/bookings", view, ctrl.bookings);
+router.post("/:id/cancel", cancel, csrfProtection, ctrl.cancelBookings);
+router.post("/:id/add-bookings", edit, csrfProtection, ctrl.addBookings);
+router.post("/:id/remove-bookings", edit, csrfProtection, ctrl.removeBookings);
 
 module.exports = router;

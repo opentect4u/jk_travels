@@ -48,7 +48,10 @@ async function priceFor(divisionId, date, cityId, vehicleTypeId, dutyTypeId, tx)
   const agreement = await Booking.agreementOn(divisionId, date, tx);
   if (!agreement) return null;
   const r = await Booking.rateFor(agreement.id, cityId, vehicleTypeId, dutyTypeId, tx);
-  return r ? { agreement, ...r } : null;
+  if (!r) return null;
+  // Min Hr / Min KM always come from the duty type master, never from the rate card
+  const duty = await Booking.dutyType(dutyTypeId, tx);
+  return { agreement, ...r, ...(duty ? { minHr: duty.minHr, minKm: duty.minKm } : {}) };
 }
 
 /** City > vehicle type > duty type options of the agreement running on a date. */
@@ -184,7 +187,7 @@ async function create(req, { groupId = 0, dryRun = false, allowMissingRate = fal
   else if (isRealDate(startDate)) {
     span = daysBetween(startDate, endDate) + 1;
     if (span < 1) f.endDate = "The end date cannot be before the start date.";
-    else if (span > C.maxDays) f.endDate = `A booking can cover at most ${C.maxDays} days.`;
+    else if (span > C.maxDays) f.endDate = `The end date can be at most ${C.maxDays - 1} days after the start date.`;
   }
 
   // lookups
@@ -239,6 +242,9 @@ async function create(req, { groupId = 0, dryRun = false, allowMissingRate = fal
     }
   }
 
+  // Min Hr / Min KM are not typed or taken from the rate card: they are the duty type master's values
+  for (const p of prices) { p.minHr = duty.minHr; p.minKm = duty.minKm; }
+
   if (Object.keys(f).length) throw fieldsError(f);
   if (dryRun) {
     const p0 = prices[0];
@@ -292,4 +298,21 @@ async function create(req, { groupId = 0, dryRun = false, allowMissingRate = fal
   return { bookings: created, price: { minHr: Number(p.minHr), minKm: Number(p.minKm), basicRate: Number(p.basicRate), extraHrRate: Number(p.extraHrRate), extraKmRate: Number(p.extraKmRate) } };
 }
 
-module.exports = { create, personMasterId, priceFor, rateOptions, isRealDate, checkContact, guestMasterId, fieldsError, sameName, posInt, str, addDays, daysBetween, today };
+/**
+ * POST /bookings/duplicate-check { divisionId, startDate, endDate, cityId, dutyTypeId, guests:[{name, phone}] }
+ * Is there already a (not cancelled) booking of the same customer + division, city, dates and a guest with the same name + phone? The screen then asks the user whether to go on.
+ * A Local-type duty over several days is saved one booking per day, so each of those days is compared with its own booking.
+ */
+async function duplicates(req) {
+  const b = req.body || {};
+  const division = await Booking.findDivision(posInt(b.divisionId), scopeFilter(req, "d.company_details_id"));
+  const startDate = str(b.startDate), endDate = str(b.endDate), cityId = posInt(b.cityId);
+  const guests = (Array.isArray(b.guests) ? b.guests : []).slice(0, C.maxGuests).map((g) => ({ name: str(g?.name), phone: str(g?.phone) })).filter((g) => g.name && g.phone);
+  if (!division || !cityId || !guests.length || !isRealDate(startDate) || !isRealDate(endDate) || endDate < startDate || daysBetween(startDate, endDate) + 1 > C.maxDays) return { duplicates: [] };
+  const duty = posInt(b.dutyTypeId) ? await Booking.dutyType(posInt(b.dutyTypeId)) : null;
+  const span = daysBetween(startDate, endDate) + 1;
+  const days = duty && C.onePerDayCategoryIds.includes(duty.categoryId) ? Array.from({ length: span }, (_, i) => addDays(startDate, i)).map((d) => ({ start: d, end: d })) : [{ start: startDate, end: endDate }];
+  return { duplicates: await Booking.duplicateBookings(division.id, cityId, days, guests) };
+}
+
+module.exports = { create, duplicates, personMasterId, priceFor, rateOptions, isRealDate, checkContact, guestMasterId, fieldsError, sameName, posInt, str, addDays, daysBetween, today };

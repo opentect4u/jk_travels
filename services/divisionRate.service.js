@@ -124,7 +124,7 @@ async function validateSet(body, { agreement, existing }) {
     else if (!TIME.test(out[key])) f[key] = `${label} must be a time (HH:MM).`;
   }
 
-  const billingPatternId = Number.parseInt(b.billingPatternId, 10);
+  const billingPatternId = Number.parseInt(str(b.billingPatternId) === "" ? config.billingPattern.defaultId : b.billingPatternId, 10); // not sent = the default (Pan India Type)
   if (!Number.isInteger(billingPatternId) || billingPatternId <= 0) f.billingPatternId = "Select the billing pattern.";
   else if (!(await Rate.idsThatExist("public.md_billing_patern", "billing_patern_id", [billingPatternId])).has(billingPatternId)) f.billingPatternId = "Unknown billing pattern.";
 
@@ -182,9 +182,9 @@ const optionalWhole = (v) => (str(v) === "" ? null : whole(v) ?? undefined);
  * PUT /division-rates/:id/card : saves the rates of ONE vehicle type + city (0 = all cities) inside a contract. Every duty type
  * comes with the request (figures may be blank). Allowances / early start / night are NOT mandatory: a blank amount is saved as 0 and a blank
  * time as the usual 06:00 / 22:00, so a first save works and the values can be filled in later.
- * `division` = Rate.divisionCard(): the billing pattern is the division's.
+ * The billing pattern is chosen on the card (it belongs to this vehicle group + city set).
  */
-async function validateCard(body, { division }) {
+async function validateCard(body) {
   const b = body || {};
   const f = {};
   const out = {};
@@ -204,7 +204,9 @@ async function validateCard(body, { division }) {
     if (!TIME.test(out[key])) f[key] = `${label} must be a time (HH:MM).`;
   }
 
-  if (!division.billingPatternId) f.billingPatternId = "This division has no billing pattern yet. Set it on the division's edit page first.";
+  const billingPatternId = Number.parseInt(str(b.billingPatternId) === "" ? config.billingPattern.defaultId : b.billingPatternId, 10); // not sent = the default (Pan India Type)
+  if (!Number.isInteger(billingPatternId) || billingPatternId <= 0) f.billingPatternId = "Select the billing pattern.";
+  else if (!(await Rate.idsThatExist("public.md_billing_patern", "billing_patern_id", [billingPatternId])).has(billingPatternId)) f.billingPatternId = "Unknown billing pattern.";
 
   const rows = Array.isArray(b.duties) ? b.duties : [];
   const master = await Rate.dutyTypeList(); // Min. hours / Min. KM always come from the duty type master
@@ -232,11 +234,11 @@ async function validateCard(body, { division }) {
   if (!duties.length) f.duties = "No duty types were sent.";
 
   if (Object.keys(f).length) throw fieldsError(f);
-  return { cityId, vehicleTypeId, billingPatternId: division.billingPatternId, ...out, duties };
+  return { cityId, vehicleTypeId, billingPatternId, ...out, duties };
 }
 
-async function saveCard(body, agreement, division) {
-  const data = await validateCard(body, { division });
+async function saveCard(body, agreement) {
+  const data = await validateCard(body);
   return { id: await withTransaction((tx) => Rate.saveCard(agreement, data, tx)) };
 }
 

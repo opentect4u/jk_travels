@@ -65,8 +65,13 @@ async function price(req, res) {
   const division = await visibleDivision(req);
   const date = textQuery(req.query.date, 10);
   if (!BookingService.isRealDate(date)) throw badRequest("VALIDATION_ERROR", "Choose the start date first.");
-  const p = await BookingService.priceFor(division.id, date, positiveId(req.query.cityId, "city"), positiveId(req.query.vehicleTypeId, "vehicle type"), positiveId(req.query.dutyTypeId, "duty type"));
-  if (!p) return ok(res, { found: false, agreement: null, minHr: 0, minKm: 0, basicRate: 0, extraHrRate: 0, extraKmRate: 0 });
+  const dutyTypeId = positiveId(req.query.dutyTypeId, "duty type");
+  const p = await BookingService.priceFor(division.id, date, positiveId(req.query.cityId, "city"), positiveId(req.query.vehicleTypeId, "vehicle type"), dutyTypeId);
+  if (!p) {
+    // no rate: the rates are 0 to be typed, but Min Hr / Min KM still come from the duty type master
+    const duty = await Booking.dutyType(dutyTypeId);
+    return ok(res, { found: false, agreement: null, minHr: Number(duty?.minHr ?? 0), minKm: Number(duty?.minKm ?? 0), basicRate: 0, extraHrRate: 0, extraKmRate: 0 });
+  }
   ok(res, {
     found: true, agreement: p.agreement, minHr: Number(p.minHr), minKm: Number(p.minKm), basicRate: Number(p.basicRate), extraHrRate: Number(p.extraHrRate), extraKmRate: Number(p.extraKmRate),
   });
@@ -105,8 +110,11 @@ async function phoneCheck(req, res) {
   ok(res, { exists: matches.length > 0, matches });
 }
 
+/** POST /bookings/duplicate-check : an earlier booking with the same customer, division, guest (name + phone), dates and city? */
+const duplicateCheck = async (req, res) => ok(res, await BookingService.duplicates(req));
+
 /** POST /bookings */
-const create = async (req, res) => ok(res, await BookingService.create(req), 201);
+const create = async (req, res) => ok(res, req.body?.groupId ? await require("../services/groupBooking.service").createInGroup(req) : await BookingService.create(req), 201);
 
 // ---- documents -------------------------------------------------------------------------------------------------------------------------
 async function loadBooking(req, rawId = req.params.id) {
@@ -154,4 +162,4 @@ async function documentFile(req, res) {
   res.sendFile(store.fullPath(doc.fileName), (err) => { if (err && !res.headersSent) res.status(404).json({ success: false, error: { code: "FILE_MISSING", message: "The file is missing on the server." } }); });
 }
 
-module.exports = { formOptions, rateOptions, price, people, guests, guestAddresses, phoneCheck, create, documents, addDocument, documentFile };
+module.exports = { formOptions, rateOptions, price, people, guests, guestAddresses, phoneCheck, duplicateCheck, create, documents, addDocument, documentFile };

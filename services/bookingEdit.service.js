@@ -50,7 +50,10 @@ async function price(req, id) {
   const date = str(q.date);
   if (!isRealDate(date)) throw fieldsError({ startDate: "Choose a valid start date." });
   const p = await priceFor(b.divisionId, date, posInt(q.cityId), posInt(q.vehicleTypeId), posInt(q.dutyTypeId));
-  if (!p) return { found: false, minHr: 0, minKm: 0, basicRate: 0, extraHrRate: 0, extraKmRate: 0 };
+  if (!p) {
+    const duty = await Booking.dutyType(posInt(q.dutyTypeId));
+    return { found: false, minHr: Number(duty?.minHr ?? 0), minKm: Number(duty?.minKm ?? 0), basicRate: 0, extraHrRate: 0, extraKmRate: 0 };
+  }
   return { found: true, minHr: Number(p.minHr), minKm: Number(p.minKm), basicRate: Number(p.basicRate), extraHrRate: Number(p.extraHrRate), extraKmRate: Number(p.extraKmRate) };
 }
 
@@ -75,7 +78,7 @@ async function update(req, id) {
   else if (isRealDate(startDate)) {
     const span = daysBetween(startDate, endDate) + 1;
     if (span < 1) f.endDate = "The end date cannot be before the start date.";
-    else if (span > B.maxDays) f.endDate = `A booking can cover at most ${B.maxDays} days.`;
+    else if (span > B.maxDays) f.endDate = `The end date can be at most ${B.maxDays - 1} days after the start date.`;
   }
   const reportingTimeId = posInt(b.reportingTimeId), dropTimeId = posInt(b.dropTimeId), garageBeforeId = posInt(b.garageBeforeId);
   if (!has(L.reportingTimes, reportingTimeId)) f.reportingTimeId = "Select the reporting time.";
@@ -97,7 +100,10 @@ async function update(req, id) {
   const operatorNotes = text("operatorNotes", B.maxLength.remarks, "JK Travels remarks");
 
   const v = { startDate, endDate, reportingTimeId, dropTimeId, garageBeforeId, cityId, vehicleTypeId, dutyTypeId, billTo, reportingAddress, dropAddress, flightTrainNumber, remarks, operatorNotes };
+  // Min Hr / Min KM are the duty type master's values (read-only on the screen); a duty type made inactive since keeps what the booking already has
+  const dutyMaster = await Booking.dutyType(dutyTypeId);
   for (const [k, label] of RATES) {
+    if (k === "minHr" || k === "minKm") { v[k] = dutyMaster ? money(dutyMaster[k]) : money(old[k]); continue; }
     const n = amount(b.rates?.[k], B.rateInput.decimals);
     if (n === null) f[`rates.${k}`] = `Enter ${label} as a number from 0 to ${B.rateInput.max} (at most ${B.rateInput.decimals} decimals).`; else v[k] = money(n);
   }

@@ -35,6 +35,7 @@ router.post("/:id/guest-details", csrfProtection, permit(PAGE, "notify"), ctrl.s
 router.get("/:id/vehicle-details", permit(PAGE, "notify"), ctrl.vehicleOptions);
 router.post("/:id/vehicle-details", csrfProtection, permit(PAGE, "notify"), ctrl.sendVehicle);
 router.post("/:id/undispatch", csrfProtection, permit(PAGE, "dispatch"), ctrl.undispatch);
+router.post("/:id/slip-received", csrfProtection, permit(PAGE, "dispatch"), ctrl.slipReceived);
 router.post("/:id/unconfirm", csrfProtection, permit(PAGE, "confirm"), ctrl.unconfirm);
 router.post("/:id/confirm", csrfProtection, permit(PAGE, "confirm"), ctrl.confirm);
 router.post("/:id/guests", csrfProtection, permit(PAGE, "details"), ctrl.addGuest);

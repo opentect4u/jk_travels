@@ -1,3 +1,4 @@
+const config = require("../config");
 const { f_select, f_insert, f_delete } = require("./MasterModule");
 
 /**
@@ -21,6 +22,12 @@ const FROM = `public.td_booking_details bd
 
 /** The moment the car has to leave the garage: start date + reporting time - "start from garage before" (local clock, no time zone). */
 const DISPATCH_AT = `(bd.start_date + rt.reporting_time::time - make_interval(mins => COALESCE(NULLIF(gb.minute, '')::int, 0)))`;
+
+const TZ_LITERAL = config.upcomingBookings.timezone.replace(/[^A-Za-z0-9_\/+-]/g, "");
+const DISPATCH_BEFORE = Number(config.upcomingBookings.dispatchBeforeMinutes);
+/** The earliest moment the booking may be dispatched (garage-out time - dispatchBeforeMinutes), and whether that moment has come (true when the booking has no reporting time to measure from). */
+const DISPATCH_OPENS_AT = `(${DISPATCH_AT} - make_interval(mins => ${DISPATCH_BEFORE}))`;
+const DISPATCH_OPEN = `COALESCE((now() AT TIME ZONE '${TZ_LITERAL}') >= ${DISPATCH_OPENS_AT}, true)`;
 
 const GUESTS_SQL = `(SELECT COALESCE(json_agg(json_build_object('id', p.booking_passengers_details_id, 'masterId', p.booking_passengers_master_details_id, 'name', p.name, 'phone', p.contact_no, 'email', p.email, 'externalId', p.guest_id)
     ORDER BY p.booking_passengers_details_id), '[]'::json) FROM public.td_booking_passengers_details p WHERE p.booking_details_id = bd.booking_details_id)`;
@@ -50,7 +57,7 @@ const alertSql = (tz, soon) => `CASE WHEN bd.status NOT IN ('2', '3') OR rt.repo
 
 const ROW_COLS = `bd.booking_details_id AS id, bd.booking_no AS "bookingNo", bd.booking_type AS "bookingType", bd.status,
   to_char(bd.start_date, 'YYYY-MM-DD') AS "startDate", to_char(bd.end_date, 'YYYY-MM-DD') AS "endDate", rt.reporting_time AS "reportingTime", dr.esimate_drop_time AS "dropTime",
-  to_char(${DISPATCH_AT}, 'YYYY-MM-DD HH24:MI') AS "dispatchAt",
+  to_char(${DISPATCH_AT}, 'YYYY-MM-DD HH24:MI') AS "dispatchAt", ${DISPATCH_OPEN} AS "dispatchOpen", to_char(${DISPATCH_OPENS_AT}, 'DD-MM-YYYY HH24:MI') AS "dispatchOpensAt",
   btrim(c.company_name) AS customer, btrim(d.division_name) AS division, br.company_name AS branch,
   bd.name AS "personName", bd.contact_no AS "personPhone",
   btrim(ci.city) AS city, btrim(vt.vehicle_type) AS "vehicleType", btrim(dty.duty_type_details) AS duty, btrim(v.vendor_name) AS supplier, btrim(g.group_name) AS "groupName", NULLIF(btrim(g.event_name), '') AS "eventName", to_char(g.event_from_date, 'YYYY-MM-DD') AS "eventFrom", to_char(g.event_to_date, 'YYYY-MM-DD') AS "eventTo", NULLIF(g.person_name, '') AS "groupPerson", NULLIF(g.person_phone, '') AS "groupPersonPhone",
@@ -62,7 +69,9 @@ const ROW_COLS = `bd.booking_details_id AS id, bd.booking_no AS "bookingNo", bd.
   ${GUESTS_SQL} AS guests, ${LABELS_SQL} AS labels`;
 
 const SEARCHABLE = ["bd.booking_no", "c.company_name", "d.division_name", "bd.name", "bd.contact_no", "ci.city", "vt.vehicle_type", "v.vendor_name", "g.group_name", "g.event_name", GUEST_NAMES, ALLOT("vehicle_no"), ALLOT("name")];
-const SORTABLE = { date: "bd.start_date", bookingNo: "bd.booking_no", customer: "lower(btrim(c.company_name))", city: "lower(btrim(ci.city))", status: "bd.status" };
+/** How far the garage-out time is from now, either way (seconds; NULL when the booking has no reporting time, so those come last). Ascending = the closest to the current time first. */
+const GARAGE_DISTANCE = `ABS(EXTRACT(EPOCH FROM (${DISPATCH_AT} - (now() AT TIME ZONE '${TZ_LITERAL}'))))`;
+const SORTABLE = { garage: GARAGE_DISTANCE, date: "bd.start_date", bookingNo: "bd.booking_no", customer: "lower(btrim(c.company_name))", city: "lower(btrim(ci.city))", status: "bd.status" };
 /** Within a day the earliest reporting time first; then newest booking. */
 const TIE_BREAKER = "rt.reporting_time ASC, bd.booking_details_id DESC";
 
@@ -83,6 +92,7 @@ const list = async (scope, f, q, { soon, tz }, tx, opts = {}) => {
   // f.statuses null = the "All" tab (every status); the Cancelled tab asks for status 8 itself, so only the other tabs hide cancel-flagged rows
   if (f.statuses) where.push(`bd.status = ANY(${add(f.statuses)}::text[])`);
   if (f.statuses && !f.statuses.includes("8")) where.push(`COALESCE(bd.cancel, '0') = '0'`);
+  if (f.salesBillType) where.push(`bd.sales_bill_type = ${add(f.salesBillType)}`);
   // every filter takes several values (any of them matches); the filters together all have to match
   const anyOf = (column, ids) => { if (ids.length) where.push(`${column} = ANY(${add(ids)}::int[])`); };
   anyOf("bd.company_customer_details_id", f.customerIds);
@@ -127,8 +137,14 @@ const findOne = async (id, scope, { soon, tz }, tx) => {
 
 /** The bits of a booking the writes need (null when unknown / out of scope). */
 const findForWrite = async (id, scope, tx) =>
-  (await f_select(`bd.booking_details_id AS id, bd.booking_no AS "bookingNo", bd.status, COALESCE(bd.cancel, '0') AS cancel, bd.booking_type AS "bookingType", bd.company_customer_division_details_id AS "divisionId"`,
+  (await f_select(`bd.booking_details_id AS id, bd.booking_no AS "bookingNo", bd.status, COALESCE(bd.cancel, '0') AS cancel, bd.booking_type AS "bookingType", bd.company_customer_division_details_id AS "divisionId", bd.sales_bill_type AS "salesBillType"`,
     "public.td_booking_details bd", `${scope.sql} AND bd.booking_details_id = $${scope.params.length + 1}`, "", [...scope.params, id], tx)).rows[0] || null;
+
+/** Has the dispatch window of a booking opened? { open, opensAt ("DD-MM-YYYY HH:MM") }. */
+const dispatchGate = async (id, tx) =>
+  (await f_select(`${DISPATCH_OPEN} AS open, to_char(${DISPATCH_OPENS_AT}, 'DD-MM-YYYY HH24:MI') AS "opensAt"`,
+    `public.td_booking_details bd LEFT JOIN public.md_reporting_time rt ON rt.reporting_time_id = bd.reporting_time_id LEFT JOIN public.md_garage_before_time gb ON gb.garage_before_time_id = bd.garage_before_time_id`,
+    "bd.booking_details_id = $1", "", [id], tx)).rows[0];
 
 // ---- dropdowns of the filter bar -------------------------------------------------------------------------------------------------
 const suppliers = async (scope, tx) =>
@@ -152,6 +168,10 @@ const allotmentComplete = async (id, tx) => {
   return (await n("td_booking_vehicle_allotement")) && (await n("td_booking_driver_details"));
 };
 const setStatus = (id, status, tx) => f_insert("public.td_booking_details", "status = $1", "", "booking_details_id = $2", 1, [status, id], tx);
+/** Duty slip received: status 5, and the booking is open for billing (bill type 1 on the booking, its sales and its purchase side, as the old app did). */
+const markSlipReceived = (id, status, tx) => f_insert("public.td_booking_details", "status = $1, bill_type = '1', sales_bill_type = '1', purchase_bill_type = '1'", "", "booking_details_id = $2", 1, [status, id], tx);
+/** The duty slip was marked received by mistake: back to Dispatched, not open for billing. */
+const markDispatchedAgain = (id, status, tx) => f_insert("public.td_booking_details", "status = $1, bill_type = '0', sales_bill_type = '0', purchase_bill_type = '0'", "", "booking_details_id = $2", 1, [status, id], tx);
 const setBookingType = (id, type, tx) => f_insert("public.td_booking_details", "booking_type = $1", "", "booking_details_id = $2", 1, [type, id], tx);
 const guestsOf = async (id, tx) =>
   (await f_select(`booking_passengers_details_id AS id, booking_passengers_master_details_id AS "masterId", name, contact_no AS phone, email, guest_id AS "externalId"`, "public.td_booking_passengers_details", "booking_details_id = $1", "ORDER BY booking_passengers_details_id", [id], tx)).rows;
@@ -201,4 +221,4 @@ const markVehicleDetailsSent = (id, { bookedBy, guest, fingerprint }, tx) =>
      vd_guest_hash = CASE WHEN $2 THEN $3::text ELSE vd_guest_hash END`,
     "", "booking_details_id = $4", 1, [bookedBy, guest, fingerprint, id], tx);
 
-module.exports = { markVehicleDetailsSent, allotmentContacts, markDetailsSent, notifyFlags, markNotified, list, findOne, findForWrite, suppliers, groups, cities, vehicleTypes, labels, deleteLabels, setRemarks, setBookingType, allotmentComplete, setStatus, cancel, guestsOf, deleteGuest, forClone, SORTABLE, SEARCHABLE };
+module.exports = { markVehicleDetailsSent, allotmentContacts, markDetailsSent, notifyFlags, markNotified, list, findOne, findForWrite, dispatchGate, suppliers, groups, cities, vehicleTypes, labels, deleteLabels, setRemarks, setBookingType, allotmentComplete, setStatus, markSlipReceived, markDispatchedAgain, cancel, guestsOf, deleteGuest, forClone, SORTABLE, SEARCHABLE };

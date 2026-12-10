@@ -32,9 +32,6 @@ async function validate(req, { existing }) {
   const active = tri(b.active);
   if (active === undefined) f.active = "Choose whether the division is active.";
 
-  const billingPatternId = Number.parseInt(b.billingPatternId, 10);
-  if (!Number.isInteger(billingPatternId) || !(await Division.billingPatternOptions()).some((p) => p.id === billingPatternId)) f.billingPatternId = "Select the billing pattern.";
-
   // the customer: chosen when adding (it must be inside the user's scope), fixed afterwards
   let customerId = existing?.customerId, branchId = existing?.branchId;
   if (!existing) {
@@ -55,7 +52,7 @@ async function validate(req, { existing }) {
 
   if (Object.keys(f).length) throw fieldsError(f);
   const notify = Object.fromEntries(Object.keys(Division.NOTIFY).map((k) => [k, flag(b[k])]));
-  return { name, customerId, branchId, contactPerson, mobile, email, active, billingPatternId, ...notify };
+  return { name, customerId, branchId, contactPerson, mobile, email, active, ...notify };
 }
 
 async function create(req) {

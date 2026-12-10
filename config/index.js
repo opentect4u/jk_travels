@@ -209,6 +209,9 @@ module.exports = {
    * Division car rate agreements (public.md_division_car_rate_agreement) with their rate sets (md_division_car_rate_details: one per city + vehicle type)
    * and duty charts (md_division_car_rate_chart_details: one row per duty type). An agreement belongs to a division and takes its branch.
    */
+  /** Billing pattern (md_billing_patern) every new division / supplier rate set gets unless another is chosen: 1 = "Pan India Type". */
+  billingPattern: { defaultId: 1 },
+
   divisionRate: {
     /** Largest amount / distance / hours accepted in a rate field (the columns are 32-bit integers). */
     maxAmount: 9_999_999,
@@ -230,12 +233,37 @@ module.exports = {
 
   /** Group booking: a group (event) of a customer division, its bookings uploaded from an Excel sheet. */
   groupBooking: {
-    maxLength: { groupName: 100, eventName: 150 },
+    maxLength: { groupName: 100, remarks: 250, cancelReason: 250 },
+    /** The group table lists the groups CREATED in a date frame: the last `defaultDays` days to begin with, at most `maxRangeDays` at a time. */
+    defaultDays: 90,
+    maxRangeDays: 366,
+    candidateLimit: 30, // bookings offered when adding existing bookings to a group
     guestSlots: 3, // guest columns in the sheet (Guest 1 ... Guest 3)
     maxRows: 200, // booking rows in one upload
     upload: { maxBytes: 2 * 1024 * 1024, extensions: [".xlsx"] },
     listLimit: 50,
-    activity: { created: "Group created", uploaded: "Bookings uploaded from Excel:" },
+    activity: { created: "Group created", uploaded: "Bookings uploaded from Excel:", edited: "Group info edited", cancelled: "All bookings cancelled", added: "Bookings added to the group:", removed: "Bookings removed from the group:" },
+  },
+
+  /** Operations > Sales - Duties: bookings whose duty slip is back. */
+  salesDuties: {
+    defaultDays: 30, // the frame to begin with: the last 30 days
+    receivedBillType: "1", // td_booking_details.sales_bill_type of a booking whose slip is received and which is not billed yet
+    unbilledBillType: "2", // the duty is closed (sales value known) but not invoiced yet
+    /** Close duty: the attachments (parking, toll, scanned duty slip, extra billing items) are stored under uploads/sales-duties. */
+    maxBillingItems: 10, // extra billing items on one duty
+    maxKm: 9_999_999_999, maxAmount: 9_999_999, // limits of the km / amount fields
+    maxLength: { releasingPlace: 250, remarks: 250 },
+    closeUpload: {
+      dir: "uploads/sales-duties",
+      groups: { file: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
+      // one file each; the extra billing items use item0 ... item9
+      kinds: Object.fromEntries([
+        ["parking", "Parking attachment"], ["toll", "Toll tax attachment"], ["slip", "Scanned duty slip"],
+        ...Array.from({ length: 10 }, (_, n) => [`item${n}`, `Billing item ${n + 1} attachment`]),
+      ].map(([k, label]) => [k, { folder: "files", group: "file", maxBytes: 1024 * 1024, label }])),
+    },
+    activity: { closed: "Booking sales close" },
   },
 
   /** Upcoming bookings screen (Booking > Bookings > Upcoming): the booked / allotted bookings inside a date frame, with row actions. */
@@ -263,6 +291,8 @@ module.exports = {
     cancelledStatus: "8",
     /** td_booking_details.status of a dispatched booking. */
     dispatchedStatus: "4",
+    /** td_booking_details.status once the signed duty slip is back: the booking moves on to Sales - Duties > Duty Slip Received. */
+    slipReceivedStatus: "5",
     /** At most this many extra people can be added to one confirmation. */
     maxOtherRecipients: 10,
     /** The closing lines of the vehicle and driver details message (customer / guests). */
@@ -273,6 +303,8 @@ module.exports = {
     confirmationFooter: ["Vehicle and driver details will be sent to you before the pickup time.", "", "Regards JK TRAVELS.", "9230623062 / 9831445511 / 9831445577"],
     /** Colour code: the car must leave the garage at (reporting time - "start from garage before"). Within this many minutes before that = yellow, past it = red. */
     soonMinutes: 120,
+    /** A booking can only be dispatched from this many minutes before its garage-out time (it can still be dispatched after that time). */
+    dispatchBeforeMinutes: 60,
     /** The clock the dispatch times are compared with (the bookings are made for India). */
     timezone: "Asia/Kolkata",
     /** The list re-asks the server this often, so the colours change while the page stays open. */
@@ -280,7 +312,7 @@ module.exports = {
     maxLength: { cancelReason: 500, placard: 60 },
     activity: {
       cancelled: "Booking cancelled", labels: "Labels changed", remarks: "Remarks changed", guestAdded: "Guest added", guestRemoved: "Guest removed",
-      allotOwn: "Own vehicle allotted:", reallotOwn: "Own vehicle re-allotted:", reallotSupplier: "Supplier re-allotted:", allotCleared: "Allotment cleared", dispatched: "Booking dispatched", confirmationSent: "Booking confirmation sent to", detailsSent: "Guest details sent to", vehicleSent: "Vehicle and driver details sent to", dispatchCancelled: "Dispatch cancelled", supplierParts: "Vehicle and driver set for supplier", allotSupplier: "Supplier allotted:", detailsNeeded: "Vehicle and driver details are still needed", unconfirmed: "Booking unconfirmed", confirmed: "Booking confirmed", clonedFrom: "Created as a copy of booking", clonedTo: "Booking copied to", dutySlip: "Duty slip printed", placard: "Placard printed",
+      allotOwn: "Own vehicle allotted:", reallotOwn: "Own vehicle re-allotted:", reallotSupplier: "Supplier re-allotted:", allotCleared: "Allotment cleared", dispatched: "Booking dispatched", confirmationSent: "Booking confirmation sent to", detailsSent: "Guest details sent to", vehicleSent: "Vehicle and driver details sent to", dispatchCancelled: "Dispatch cancelled", slipReceived: "Duty slip received", slipReceivedCancelled: "Duty slip received cancelled", supplierParts: "Vehicle and driver set for supplier", allotSupplier: "Supplier allotted:", detailsNeeded: "Vehicle and driver details are still needed", unconfirmed: "Booking unconfirmed", confirmed: "Booking confirmed", clonedFrom: "Created as a copy of booking", clonedTo: "Booking copied to", dutySlip: "Duty slip printed", placard: "Placard printed",
     },
   },
 
@@ -296,10 +328,10 @@ module.exports = {
     maxLength: { personName: 100, guestName: 100, email: 100, externalId: 50, address: 500, shortAddress: 150, flightTrain: 50, remarks: 1000 },
     phoneDigits: { min: 8, max: 12 },
     maxGuests: 10,
-    /** Start date window (the old app allowed 2 years back and 2 months ahead). */
-    startDateWindow: { pastMonths: 24, futureMonths: 2 },
+    /** Start date window: 1 year back to 1 year ahead of today. */
+    startDateWindow: { pastMonths: 12, futureMonths: 12 },
     /** Longest booking span in days (a Local duty is saved as one booking per day, so this also caps how many bookings one save can create). */
-    maxDays: 31,
+    maxDays: 61, // the end date is at most start date + 60 days (61 days counting both)
     /** Local-type duty categories (md_duty_type_category) are saved as ONE BOOKING PER DAY; the other categories as one booking from start to end date. */
     onePerDayCategoryIds: [1],
     /** How many name suggestions the typing boxes get. */

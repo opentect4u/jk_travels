@@ -25,9 +25,9 @@ const findSource = async (id, scope, tx) =>
 /**
  * Copies every rate set of `sourceId` into `target` (an agreement). A set whose city + vehicle type already exists in the target is replaced
  * (same row, new figures, duty chart rewritten); the others are added. Sets of the target that the source does not have are left alone.
- * The billing pattern is the target supplier's. Min. hours / KM follow the duty type master (as when saving the rate card).
+ * Each set keeps the billing pattern it has in the source. Min. hours / KM follow the duty type master (as when saving the rate card).
  */
-async function copyInto(target, billingPatternId, sourceId, tx) {
+async function copyInto(target, sourceId, tx) {
   const src = (await f_select(`r.vendor_car_rate_details_id AS id, r.city_id AS "cityId", r.vehicle_type_id AS "vehicleTypeId", COALESCE(ci.city, 'All cities') AS city, vt.vehicle_type AS "vehicleType"`,
     `public.md_vendor_car_rate_details r LEFT JOIN public.md_city ci ON ci.city_id = r.city_id JOIN public.md_vehicle_type vt ON vt.vehicle_type_id = r.vehicle_type_id`,
     "r.vendor_car_rate_agreement_id = $1", "ORDER BY r.vendor_car_rate_details_id", [sourceId], tx)).rows;
@@ -38,21 +38,21 @@ async function copyInto(target, billingPatternId, sourceId, tx) {
     let setId;
     if (hit) {
       setId = hit.id;
-      await f_insert(null, null, null, "", 1, [billingPatternId, setId, s.id], tx,
+      await f_insert(null, null, null, "", 1, [setId, s.id], tx,
         `UPDATE public.md_vendor_car_rate_details t SET over_time_per_hour = r.over_time_per_hour, outstation_allowance = r.outstation_allowance, outstation_overnight_allowance = r.outstation_overnight_allowance,
            sunday_allowance = r.sunday_allowance, early_start_allowance = r.early_start_allowance, early_start_time = r.early_start_time, night_allowance = r.night_allowance,
-           night_allowance_time = r.night_allowance_time, extra_duty_allowance = r.extra_duty_allowance, driver_daily_allowance = r.driver_daily_allowance, billing_patern_id = $1
-         FROM public.md_vendor_car_rate_details r WHERE t.vendor_car_rate_details_id = $2 AND r.vendor_car_rate_details_id = $3`);
+           night_allowance_time = r.night_allowance_time, extra_duty_allowance = r.extra_duty_allowance, driver_daily_allowance = r.driver_daily_allowance, billing_patern_id = r.billing_patern_id
+         FROM public.md_vendor_car_rate_details r WHERE t.vendor_car_rate_details_id = $1 AND r.vendor_car_rate_details_id = $2`);
       await f_delete("public.md_vendor_car_rate_chart_details", "vendor_car_rate_details_id = $1", [setId], tx);
       replaced += 1;
     } else {
-      setId = (await f_insert(null, null, null, "", 0, [target.branchId, target.id, target.supplierId, billingPatternId, s.id], tx,
+      setId = (await f_insert(null, null, null, "", 0, [target.branchId, target.id, target.supplierId, s.id], tx,
         `INSERT INTO public.md_vendor_car_rate_details (company_details_id, vendor_car_rate_agreement_id, vendor_details_id, city_id, vehicle_type_id,
            over_time_per_hour, outstation_allowance, outstation_overnight_allowance, sunday_allowance, early_start_allowance, early_start_time, night_allowance, night_allowance_time,
            extra_duty_allowance, driver_daily_allowance, billing_patern_id)
          SELECT $1, $2, $3, r.city_id, r.vehicle_type_id, r.over_time_per_hour, r.outstation_allowance, r.outstation_overnight_allowance, r.sunday_allowance, r.early_start_allowance, r.early_start_time,
-           r.night_allowance, r.night_allowance_time, r.extra_duty_allowance, r.driver_daily_allowance, $4
-         FROM public.md_vendor_car_rate_details r WHERE r.vendor_car_rate_details_id = $5 RETURNING vendor_car_rate_details_id`)).rows[0].vendor_car_rate_details_id;
+           r.night_allowance, r.night_allowance_time, r.extra_duty_allowance, r.driver_daily_allowance, r.billing_patern_id
+         FROM public.md_vendor_car_rate_details r WHERE r.vendor_car_rate_details_id = $4 RETURNING vendor_car_rate_details_id`)).rows[0].vendor_car_rate_details_id;
       added += 1;
     }
     await f_insert(null, null, null, "", 0, [target.branchId, target.id, setId, target.supplierId, s.id], tx,

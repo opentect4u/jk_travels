@@ -39,7 +39,7 @@ async function formOptions(req, res) {
   if (supplierId && !(await Supplier.findFull(supplierId, scopeOf(req)))) throw new AppError(404, "NOT_FOUND", "Supplier not found.");
   ok(res, {
     branches, branchLocked: inBranch, activeBranchId: inBranch ? req.auth.scope.branchId : null,
-    customers: branchId ? await Supplier.customerOptions(branchId, supplierId) : [], accountTypes: await Supplier.accountTypes(), billingPatterns: await Supplier.billingPatternOptions(),
+    customers: branchId ? await Supplier.customerOptions(branchId, supplierId) : [], accountTypes: await Supplier.accountTypes(),
     ...(await Address.places()), maxPercent: config.supplierAddress.maxPercent,
     file: { label: config.supplierAddress.upload.kinds.gstAttach.label, maxBytes: config.supplierAddress.upload.kinds.gstAttach.maxBytes, extensions: config.supplierAddress.upload.groups.document },
     panFile: { label: config.supplierAddress.upload.kinds.panAttach.label, maxBytes: config.supplierAddress.upload.kinds.panAttach.maxBytes, extensions: config.supplierAddress.upload.groups.document },

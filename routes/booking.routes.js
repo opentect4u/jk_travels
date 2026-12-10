@@ -16,6 +16,7 @@ router.get("/people", ctrl.people);
 router.get("/guests", ctrl.guests);
 router.get("/guest-addresses", ctrl.guestAddresses);
 router.get("/phone-check", ctrl.phoneCheck);
+router.post("/duplicate-check", csrfProtection, ctrl.duplicateCheck);
 router.post("/", csrfProtection, ctrl.create);
 
 router.get("/:id/documents", ctrl.documents);
