@@ -101,6 +101,7 @@ export interface RateFormOptions {
   vehicleTypes: { id: number; name: string }[];
   dutyTypes: { id: number; name: string }[];
   billingPatterns: { id: number; name: string }[];
+  defaultBillingPatternId: number;
   maxAmount: number;
 }
 
@@ -178,9 +179,9 @@ export function useSaveRateSet(id: number, setId?: number) {
 
 // ---- the rate card screen (contract dates + vehicle group + city -> duty chart, allowances, early start & night) -----------------
 export interface Contract { id: number; fromDate: string; toDate: string; period: Period }
-export interface CardSupplier { id: number; name: string; owner: string; /** The linked customer when the supplier is also a customer. */ customerName: string | null; billingPatternId: number | null; active: boolean }
+export interface CardSupplier { id: number; name: string; owner: string; /** The linked customer when the supplier is also a customer. */ customerName: string | null; active: boolean }
 export interface SupplierContracts { supplier: CardSupplier; contracts: Contract[]; lastEnd: string | null }
-export interface RateCard { set: RateSet | null; dutyTypes: { id: number; name: string; minHr: number | null; minKm: number | null }[] }
+export interface RateCard { set: RateSet | null; dutyTypes: { id: number; name: string; minHr: number | null; minKm: number | null }[]; billingPatterns: { id: number; name: string }[]; defaultBillingPatternId: number }
 
 export const useSupplierContracts = (supplierId: number | null) =>
   useQuery({ queryKey: [...agreementKeys.all, "contracts", supplierId ?? 0], queryFn: () => apiRequest<SupplierContracts>(`/supplier-rates/supplier/${supplierId}`), enabled: supplierId !== null, retry: false, gcTime: 0, staleTime: 0, refetchOnWindowFocus: false });

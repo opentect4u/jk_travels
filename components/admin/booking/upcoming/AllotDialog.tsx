@@ -49,14 +49,19 @@ function Summary({ row }: { row: UpcomingRow }) {
   const [open, setOpen] = useState(false);
   const id = useId();
   const garage = row.dispatchAt?.slice(11) ?? null;
+  const guestNames = row.guests.map((g) => g.name).filter(Boolean).join(", ");
   const guests = row.guests.map((g) => [g.name, g.phone && `(${g.phone})`].filter(Boolean).join(" ")).join(", ");
-  const always: [string, React.ReactNode, string, React.ReactNode][] = [
+  const garageOut = row.dispatchAt ? `${showDate(row.dispatchAt.slice(0, 10))} ${row.dispatchAt.slice(11)}` : "";
+  const startTime = [row.startDate && showDate(row.startDate), row.reportingTime].filter(Boolean).join(" ");
+  const head: [string, string][] = [
+    ["Customer", row.customer], ["Division", row.division], ["Guest name", guestNames],
+    ["Reporting address", row.reportingAddress], ["Start time", startTime], ["Garage-out time", garageOut],
+  ];
+  const rows: [string, React.ReactNode, string, React.ReactNode][] = [
     ["Booking No", <b key="n" className="font-mono">{row.bookingNo}</b>, "Status", <StatusPill key="s" status={row.status} unconfirmed={row.bookingType === "2"} />],
     ["Start Date", showDate(row.startDate), "End Date", showDate(row.endDate)],
     ["Time", <>{row.reportingTime ?? "—"} (RT) / {garage ?? "—"} (GT)</>, "City", row.city],
     ["Duty Type", row.duty, "Vehicle Group", row.vehicleType],
-  ];
-  const more: [string, React.ReactNode, string, React.ReactNode][] = [
     ["Customer Name", row.customer, "Division", row.division],
     ["Booked By", [row.personName, row.personPhone && `(${row.personPhone})`].filter(Boolean).join(" "), "Guest(s) Details", guests],
   ];
@@ -69,15 +74,19 @@ function Summary({ row }: { row: UpcomingRow }) {
   return (
     <section className="m-5 mb-0 overflow-hidden rounded-xl ring-1 ring-slate-200">
       <h3>
-        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-3 bg-indigo-100 px-5 py-3 text-left text-base font-semibold text-indigo-700 hover:bg-indigo-200/70">
-          <span>Allot Duty - {row.bookingNo}</span>
-          <span className="inline-flex items-center gap-2 text-xs font-semibold">{open ? "Hide details" : "Show booking details"}<ChevronDown className={cn("size-5 transition-transform", open && "rotate-180")} aria-hidden /></span>
+        <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex w-full items-start justify-between gap-3 bg-indigo-100 px-5 py-3 text-left text-indigo-700 hover:bg-indigo-200/70">
+          <dl className="grid min-w-0 flex-1 grid-cols-2 gap-x-6 gap-y-2 lg:grid-cols-3">
+            {head.map(([l, v]) => (
+              <div key={l} className="min-w-0"><dt className="text-xs font-semibold uppercase tracking-wide text-indigo-500">{l}</dt><dd className="break-words text-sm font-semibold text-indigo-900">{v || "—"}</dd></div>
+            ))}
+          </dl>
+          <span className="inline-flex shrink-0 items-center gap-2 pt-1 text-xs font-semibold">{open ? "Hide details" : "Show booking details"}<ChevronDown className={cn("size-5 transition-transform", open && "rotate-180")} aria-hidden /></span>
         </button>
       </h3>
       <div id={id} hidden={!open} className="p-4">
         <table className="w-full table-fixed border-collapse text-sm text-slate-700">
           <tbody>
-            {always.map(tr)}{more.map(tr)}{wide("Reporting Address", row.reportingAddress)}{wide("Drop Address", row.dropAddress)}{row.flightTrainNumber ? wide("Flight / Train", row.flightTrainNumber) : null}
+            {rows.map(tr)}{wide("Reporting Address", row.reportingAddress)}{wide("Drop Address", row.dropAddress)}{row.flightTrainNumber ? wide("Flight / Train", row.flightTrainNumber) : null}
           </tbody>
         </table>
       </div>
@@ -180,7 +189,7 @@ function usePartsState(vehicleTypeId: number, vehicle0 = "", driver0 = "") {
   const [vehicle, setVehicle] = useState(vehicle0);
   const [driver, setDriver] = useState(driver0);
   const [nv, setNv] = useState({ typeId: String(vehicleTypeId || ""), vehicleNo: "" });
-  const [nd, setNd] = useState({ name: "", mobile: "", mobile2: "" });
+  const [nd, setNd] = useState({ name: "", mobile: "" });
   const reset = () => { setVehicle(""); setDriver(""); };
   /** The request parts (nothing for an empty picker). */
   const body = (): Pick<SupplierAllotBody, "vehicle" | "driver"> => ({
@@ -219,7 +228,6 @@ function PartsFields({ data, options, errors, st }: { data: SupplierDetails; opt
         <>
           {field("driver.name", "Driver name", (a) => <input {...a} value={st.nd.name} onChange={(e) => st.setNd({ ...st.nd, name: e.target.value })} maxLength={100} className={inputClass(errors["driver.name"])} />, true)}
           {field("driver.mobile", "Contact number 1", (a) => <input {...a} type="tel" inputMode="numeric" value={st.nd.mobile} onChange={(e) => st.setNd({ ...st.nd, mobile: e.target.value.replace(/\D/g, "").slice(0, 10) })} className={inputClass(errors["driver.mobile"])} />, true)}
-          {field("driver.mobile2", "Contact number 2", (a) => <input {...a} type="tel" inputMode="numeric" value={st.nd.mobile2} onChange={(e) => st.setNd({ ...st.nd, mobile2: e.target.value.replace(/\D/g, "").slice(0, 10) })} className={inputClass(errors["driver.mobile2"])} />)}
         </>
       )}
     </fieldset>

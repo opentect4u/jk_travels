@@ -17,7 +17,7 @@ export interface BookingFormOptions {
   cities: IdLabel[];
   /** City, vehicle type and duty type: every active master value, independent of customer / division. */
   vehicleTypes: IdLabel[];
-  dutyTypes: (IdLabel & { categoryId: number })[];
+  dutyTypes: (IdLabel & { categoryId: number; minHr: number; minKm: number })[];
   rateInput: { max: number; decimals: number };
   labels: IdLabel[];
   defaultDropTimeId: number | null;
@@ -86,6 +86,16 @@ export const useGuestAddresses = (divisionId: string, guestIds: number[]) => {
 };
 export const checkPhone = (kind: "person" | "guest", divisionId: string, phone: string, exceptId: number) =>
   apiRequest<PhoneCheck>(`/bookings/phone-check?${qs({ kind, divisionId, phone, exceptId })}`);
+
+/** An earlier booking with the same customer, division, guest, dates and city. */
+export interface DuplicateBooking { id: number; bookingNo: string; startDate: string; endDate: string; guestName: string; guestPhone: string }
+
+/** Asks the server whether the booking about to be saved looks like one that already exists. */
+export function useCheckDuplicate() {
+  const csrf = useCsrfToken();
+  return async (body: unknown) =>
+    (await apiRequest<{ duplicates: DuplicateBooking[] }>("/bookings/duplicate-check", { method: "POST", body: JSON.stringify(body), headers: { "X-CSRF-Token": await csrf() } })).duplicates;
+}
 
 export function useCreateBooking() {
   const qc = useQueryClient();

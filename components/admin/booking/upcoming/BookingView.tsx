@@ -21,8 +21,8 @@ const Block = ({ title, children }: { title: string; children: React.ReactNode }
 const money = (v: string) => (v === "" || v === null ? "" : `₹ ${Number(v).toLocaleString("en-IN")}`);
 
 /** The whole booking, read only (nothing here can be changed). Prints cleanly (header buttons are print:hidden). */
-export function BookingView({ id, onClose }: { id: number | null; onClose: () => void }) {
-  const q = useBookingDetail(id);
+export function BookingView({ id, onClose, base }: { id: number | null; onClose: () => void; base?: string }) {
+  const q = useBookingDetail(id, base);
   const b = q.data;
   return (
     <Modal open={id !== null} onClose={onClose} size="xl" title={b ? `Booking ${b.bookingNo}` : "Booking"} actions={b && <button type="button" onClick={printNow} className={btnOutline + " h-9"}><Printer className="size-4" aria-hidden /> Print</button>}>
@@ -46,7 +46,7 @@ function Body({ b }: { b: BookingDetail }) {
       <Block title="Customer">
         <Item label="Customer">{b.customer}</Item><Item label="Division">{b.division}</Item><Item label="Branch">{b.branch}</Item>
         <Item label="Booked by">{b.personName}</Item><Item label="Phone">{b.personPhone}</Item><Item label="Email">{b.personEmail}</Item>
-        <Item label="Booking person ID">{b.personExternalId}</Item><Item label="Group">{b.groupName}</Item><Item label="Event">{b.eventName}</Item><Item label="Bill to">{b.billTo === "1" ? "Company / Customer" : "Personal"}</Item>
+        <Item label="Booking person ID">{b.personExternalId}</Item><Item label="Group">{b.groupName}</Item><Item label="Bill to">{b.billTo === "1" ? "Company / Customer" : "Personal"}</Item>
       </Block>
       <section className="print-avoid-break border-t border-slate-100 px-5 py-4">
         <h3 className="mb-3 text-xs font-bold uppercase tracking-wider text-brand">Guests ({b.guests.length})</h3>

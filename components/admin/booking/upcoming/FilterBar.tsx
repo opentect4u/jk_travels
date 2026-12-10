@@ -166,7 +166,7 @@ export function FilterBar({ value, onChange, options, onReset, isDefault }: { va
       <div className="grid items-start gap-3 lg:grid-cols-[minmax(0,1fr)_auto_auto]">
         <FilterSearch value={value} onChange={onChange} options={options} />
         <div className="w-full lg:w-[23rem]">
-          <DateRangePicker from={value.from} to={value.to} today={options.from} defaultRange={{ from: options.from, to: options.to }} maxDays={options.maxRangeDays} error={problem ?? undefined}
+          <DateRangePicker from={value.from} to={value.to} today={options.startDate.today} defaultRange={{ from: options.from, to: options.to }} maxDays={options.maxRangeDays} error={problem ?? undefined}
             onChange={(from, to) => onChange({ ...value, from, to })} />
         </div>
         <button type="button" onClick={onReset} disabled={isDefault} className="inline-flex h-11 items-center justify-center gap-2 rounded-xl px-4 text-sm font-semibold uppercase tracking-wide ring-1 ring-slate-300 transition-colors hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50">

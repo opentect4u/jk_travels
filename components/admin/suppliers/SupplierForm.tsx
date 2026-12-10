@@ -12,17 +12,17 @@ import { cn } from "@/lib/utils/cn";
 export const SUPPLIERS_HREF = "/admin/master/suppliers";
 
 interface Values {
-  name: string; owner: string; billingPatternId: string; mobile: string; mobile2: string; email: string; isCustomer: string; customerId: string; active: boolean; branchId: string;
+  name: string; owner: string; mobile: string; mobile2: string; email: string; isCustomer: string; customerId: string; active: boolean; branchId: string;
   bankName: string; bankBranch: string; branchCode: string; accountTypeId: string; holderName: string; accountNo: string; ifscCode: string; bankAddress: string;
   /** The supplier's one address (sent as `addr_*`). */
   addr_stateId: string; addr_cityId: string; addr_billingAddress: string; addr_gstApplicable: string; addr_gstNo: string; addr_gstPer: string; addr_panNo: string; addr_tds: string; addr_tdsPer: string;
 }
 type Errors = Partial<Record<keyof Values | "addr_gstAttach" | "addr_panAttach", string>>;
 
-const BLANK: Values = { name: "", owner: "", billingPatternId: "", mobile: "", mobile2: "", email: "", isCustomer: "0", customerId: "", active: true, branchId: "", bankName: "", bankBranch: "", branchCode: "", accountTypeId: "", holderName: "", accountNo: "", ifscCode: "", bankAddress: "",
+const BLANK: Values = { name: "", owner: "", mobile: "", mobile2: "", email: "", isCustomer: "0", customerId: "", active: true, branchId: "", bankName: "", bankBranch: "", branchCode: "", accountTypeId: "", holderName: "", accountNo: "", ifscCode: "", bankAddress: "",
   addr_stateId: "", addr_cityId: "", addr_billingAddress: "", addr_gstApplicable: "1", addr_gstNo: "", addr_gstPer: "0", addr_panNo: "", addr_tds: "1", addr_tdsPer: "" };
 const fromSupplier = (s: SupplierDetail): Values => ({
-  name: s.name, owner: s.owner, billingPatternId: s.billingPatternId ? String(s.billingPatternId) : "", mobile: s.mobile, mobile2: s.mobile2, email: s.email, isCustomer: s.isCustomer ? "1" : "0", customerId: s.customerId ? String(s.customerId) : "", active: s.active, branchId: String(s.branchId),
+  name: s.name, owner: s.owner, mobile: s.mobile, mobile2: s.mobile2, email: s.email, isCustomer: s.isCustomer ? "1" : "0", customerId: s.customerId ? String(s.customerId) : "", active: s.active, branchId: String(s.branchId),
   bankName: s.bankName, bankBranch: s.bankBranch, branchCode: s.branchCode, accountTypeId: s.accountTypeId ? String(s.accountTypeId) : "", holderName: s.holderName, accountNo: s.accountNo, ifscCode: s.ifscCode, bankAddress: s.bankAddress,
   addr_stateId: s.address ? String(s.address.stateId) : "", addr_cityId: s.address ? String(s.address.cityId) : "", addr_billingAddress: s.address?.billingAddress ?? "",
   addr_gstApplicable: s.address && !s.address.gstApplicable ? "2" : "1", addr_gstNo: s.address?.gstNo ?? "", addr_gstPer: String(s.address?.gstPer ?? 0), addr_panNo: s.address?.panNo ?? "",
@@ -63,7 +63,6 @@ export function SupplierForm({ supplier }: { supplier?: SupplierDetail }) {
   const shownBranch = editing ? values.branchId : opts?.branchLocked ? String(opts.activeBranchId ?? "") : values.branchId;
   const branchOptions = useMemo(() => (opts?.branches ?? []).map((b) => ({ value: String(b.id), label: `${b.name} (${b.code})` })), [opts]);
   const customerOptions = useMemo(() => (opts?.customers ?? []).map((c) => ({ value: String(c.id), label: c.name })), [opts]);
-  const patternOptions = useMemo(() => (opts?.billingPatterns ?? []).map((b) => ({ value: String(b.id), label: b.name })), [opts]);
   const typeOptions = useMemo(() => (opts?.accountTypes ?? []).map((t) => ({ value: String(t.id), label: t.name })), [opts]);
   const isCustomer = values.isCustomer === "1";
   const address = supplier?.address ?? null;
@@ -92,7 +91,6 @@ export function SupplierForm({ supplier }: { supplier?: SupplierDetail }) {
     const e: Errors = {};
     if (!values.name.trim()) e.name = "Enter the supplier name.";
     if (!values.owner.trim()) e.owner = "Enter the owner's name.";
-    if (!values.billingPatternId) e.billingPatternId = "Select the billing pattern.";
     if (!values.mobile.trim()) e.mobile = "Enter the contact number.";
     else if (changed("mobile", values.mobile.trim()) && !/^\d{10}$/.test(values.mobile.trim())) e.mobile = "Enter a 10-digit mobile number.";
     if (values.mobile2.trim() && changed("mobile2", values.mobile2.trim()) && !/^\d{10}$/.test(values.mobile2.trim())) e.mobile2 = "Enter a 10-digit mobile number.";
@@ -135,7 +133,7 @@ export function SupplierForm({ supplier }: { supplier?: SupplierDetail }) {
     setErrors(e);
     if (Object.keys(e).length) return focusFirst(e);
     const text: Record<string, string> = {
-      name: values.name.trim(), owner: values.owner.trim(), billingPatternId: values.billingPatternId, mobile: values.mobile.trim(), mobile2: values.mobile2.trim(), email: values.email.trim(),
+      name: values.name.trim(), owner: values.owner.trim(), mobile: values.mobile.trim(), mobile2: values.mobile2.trim(), email: values.email.trim(),
       isCustomer: values.isCustomer, customerId: isCustomer ? values.customerId : "", active: values.active ? "1" : "0",
       bankName: values.bankName.trim(), bankBranch: values.bankBranch.trim(), branchCode: values.branchCode.trim().toUpperCase(), accountTypeId: values.accountTypeId,
       holderName: values.holderName.trim(), accountNo: values.accountNo.replace(/\s/g, ""), ifscCode: values.ifscCode.trim().toUpperCase(), bankAddress: values.bankAddress.trim(),
@@ -175,9 +173,6 @@ export function SupplierForm({ supplier }: { supplier?: SupplierDetail }) {
           <FormSection icon={<Truck className="size-5" />} title="Supplier" description="The company or person that supplies vehicles and drivers.">
             {text("name", "Supplier name", { required: true, max: 100, placeholder: "e.g. Alochhaya Car Service", className: "sm:col-span-2" })}
             {text("owner", "Owner name", { required: true, max: 100, placeholder: "e.g. Mr. Sanjeev Sah", className: "sm:col-span-2" })}
-            <FormField label="Billing pattern" required error={errors.billingPatternId} className="sm:col-span-2" hint="How this supplier's bills are prepared.">
-              {(a) => <SegmentedField {...a} name="billingPatternId" value={values.billingPatternId} onChange={(v) => set({ billingPatternId: v })} options={patternOptions} error={errors.billingPatternId} />}
-            </FormField>
           </FormSection>
 
           <FormSection icon={<Phone className="size-5" />} title="Contact" description="How to reach the supplier.">

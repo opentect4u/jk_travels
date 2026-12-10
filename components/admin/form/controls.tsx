@@ -109,6 +109,15 @@ export const matchHour = (label: string, query: string) => {
   return q.length === 0 ? query.trim() === "" : q.length === 1 ? hour.startsWith(q) || hour === `0${q}` : hour === q;
 };
 
+/** Moves the cursor to the next (or, with `back`, previous) field of the page after `from`, as Tab would. The lists are drawn in <body>, so the browser's own Tab from their search box would leave the page. */
+function focusNeighbour(from: HTMLElement | null, back: boolean) {
+  if (!from) return;
+  const all = Array.from(document.querySelectorAll<HTMLElement>('a[href], button, input, select, textarea, [tabindex]'))
+    .filter((el) => !el.closest("[role=listbox]") && !(el as HTMLInputElement).disabled && !(el instanceof HTMLInputElement && el.type === "hidden") && el.tabIndex >= 0 && el.getClientRects().length > 0 && !el.closest("[data-floating-menu]"));
+  const i = all.indexOf(from);
+  all[i + (back ? -1 : 1)]?.focus();
+}
+
 /**
  * The drop-down list of the searchable selects. It is drawn in <body> (position: fixed) under the field, so a dialog's or table's scroll area never clips it;
  * when there is more room above the field than below it opens upwards, and its height shrinks to the room that is left (the list inside scrolls).
@@ -132,13 +141,15 @@ function FloatingMenu({ anchor, menuRef, children }: { anchor: RefObject<HTMLEle
     return () => { window.removeEventListener("scroll", place, true); window.removeEventListener("resize", place); };
   }, [anchor, menuRef]);
   return createPortal(
-    <div ref={menuRef} style={{ position: "fixed", top: pos?.top, bottom: pos?.bottom, left: pos?.left ?? 0, width: pos?.width, maxHeight: pos?.maxHeight, visibility: pos ? "visible" : "hidden" }}
+    <div ref={menuRef} data-floating-menu style={{ position: "fixed", top: pos?.top, bottom: pos?.bottom, left: pos?.left ?? 0, width: pos?.width, maxHeight: pos?.maxHeight, opacity: pos ? 1 : 0, pointerEvents: pos ? "auto" : "none" }} // not visibility:hidden: a hidden search box cannot be focused
       className="menu-in z-[70] flex flex-col overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl shadow-slate-900/10">
       {children}
     </div>, document.body);
 }
 
-export function SearchableSelect({ id, name, value, onChange, options, placeholder = "Select", searchPlaceholder = "Search…", emptyText = "No matches", disabled, error, matches, ...aria }: {
+export function SearchableSelect({ id, name, value, onChange, options, placeholder = "Select", searchPlaceholder = "Search…", emptyText = "No matches", disabled, error, matches, autoFocus, ...aria }: {
+  /** Focus the field when it first appears: the list opens with its search box ready to type in. */
+  autoFocus?: boolean;
   id?: string; name?: string; value: string; onChange: (value: string) => void; options: SelectOption[]; placeholder?: string; searchPlaceholder?: string; emptyText?: string; disabled?: boolean; error?: string;
   /** Own rule for what a typed query keeps (default: the label contains the text). */
   matches?: (label: string, query: string) => boolean;
@@ -155,6 +166,8 @@ export function SearchableSelect({ id, name, value, onChange, options, placehold
   const listId = useId();
   const pointer = useRef(false); // a mouse press is focusing the field: the click itself toggles the list
   const quiet = useRef(false);
+
+  useEffect(() => { if (autoFocus) trigger.current?.focus(); }, [autoFocus]);
 
   const selected = options.find((o) => o.value === value);
   const shown = useMemo(() => {
@@ -200,7 +213,7 @@ export function SearchableSelect({ id, name, value, onChange, options, placehold
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
     else if (e.key === "Enter") { e.preventDefault(); if (shown[active]) choose(shown[active]); }
     else if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(true); }
-    else if (e.key === "Tab") setOpen(false);
+    else if (e.key === "Tab") { e.preventDefault(); setOpen(false); quiet.current = true; trigger.current?.focus(); quiet.current = false; focusNeighbour(trigger.current, e.shiftKey); }
   }
 
   return (
@@ -416,7 +429,7 @@ export function SearchableMultiSelect({ id, name, values, onChange, options, pla
     if (e.key === "ArrowDown") { e.preventDefault(); setActive((i) => Math.min(i + 1, shown.length - 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setActive((i) => Math.max(i - 1, 0)); }
     else if (e.key === "Enter") { e.preventDefault(); if (shown[active]) toggle(shown[active].value); }
-    else if (e.key === "Tab") setOpen(false);
+    else if (e.key === "Tab") { e.preventDefault(); setOpen(false); quiet.current = true; trigger.current?.focus(); quiet.current = false; focusNeighbour(trigger.current, e.shiftKey); }
   };
 
   useEffect(() => {

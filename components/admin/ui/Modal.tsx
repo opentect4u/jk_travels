@@ -11,11 +11,11 @@ interface Props {
   title: string;
   /** Buttons shown in the header, left of the close button (hidden when printing). */
   actions?: ReactNode;
-  size?: "md" | "lg" | "xl";
+  size?: "md" | "lg" | "xl" | "wide";
   children: ReactNode;
 }
 
-const widths = { md: "max-w-xl", lg: "max-w-3xl", xl: "max-w-5xl" } as const;
+const widths = { md: "max-w-xl", lg: "max-w-3xl", xl: "max-w-5xl", wide: "max-w-[min(96vw,84rem)]" } as const; // wide: as wide as the screen allows (up to 84rem), for tables that must stay on one line
 
 /**
  * Accessible dialog (Esc / backdrop click / close button, focus moved in and restored, page scroll locked).

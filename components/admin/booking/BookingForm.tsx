@@ -6,7 +6,7 @@ import { AlertTriangle, CalendarClock, CircleAlert, FileUp, Loader2, MapPin, Plu
 import { FormField, SearchableMultiSelect, SearchableSelect, matchHour, inputClass } from "@/components/admin/form/controls";
 import { Modal } from "@/components/admin/ui/Modal";
 import { ApiError } from "@/lib/api/client";
-import { fetchGuests, fetchPeople, fetchPrice, checkPhone, useBookingFormOptions, useCreateBooking, useGuestAddresses, useRateOptions, useUploadBookingDocument, type BookingFormOptions, type CreatedBookings, type PriceResult } from "@/lib/admin/bookings";
+import { fetchGuests, fetchPeople, fetchPrice, checkPhone, useCheckDuplicate, type DuplicateBooking, useBookingFormOptions, useCreateBooking, useGuestAddresses, useRateOptions, useUploadBookingDocument, type BookingFormOptions, type CreatedBookings, type PriceResult } from "@/lib/admin/bookings";
 import { cn } from "@/lib/utils/cn";
 import { ContactFields, blankContact, type Contact } from "./ContactFields";
 import { DocumentPicker } from "./DocumentPicker";
@@ -14,6 +14,8 @@ import { AddressSuggest } from "./AddressSuggest";
 import { BookingDone, type UploadRow } from "./BookingDone";
 import { ConfirmationDialog } from "./upcoming/Confirmation";
 import { useCan } from "@/lib/admin/permissions";
+import { decodeId } from "@/lib/utils/idToken";
+import { fetchGroup, type Group } from "@/lib/admin/groupBookings";
 
 type Errors = Record<string, string>;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -40,22 +42,33 @@ type RateKey = (typeof RATE_KEYS)[number];
 const RATE_LABEL: Record<RateKey, string> = { minHr: "Min Hr", minKm: "Min KM", basicRate: "Basic rate", extraHrRate: "Extra Hr", extraKmRate: "Extra KM" };
 const ZERO_RATES: Record<RateKey, string> = { minHr: "0", minKm: "0", basicRate: "0", extraHrRate: "0", extraKmRate: "0" };
 const RATE = /^\d+(\.\d{1,2})?$/;
+const addDays = (s: string, n: number) => new Date(Date.parse(`${s}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const showDate = (s: string) => s.split("-").reverse().join("-");
 const asOptions = (list: { id: number; label: string }[] | undefined) => (list ?? []).map((x) => ({ value: String(x.id), label: x.label }));
 
 /** The whole screen: fill it in, save, then see the booking number(s) while the documents upload. */
-export function BookingForm() {
+export function BookingForm({ groupToken }: { groupToken?: string }) {
   const options = useBookingFormOptions();
   const opts = options.data;
   const [round, setRound] = useState(0); // "Add another booking" starts over with a fresh form
-  return opts ? <BookingFormBody key={round} opts={opts} onAnother={() => setRound((r) => r + 1)} /> : (
+  // opened from a group ("Add new booking"): the group is fetched first, the form then starts with its customer, division and booking person
+  const [group, setGroup] = useState<Group | null | "bad">(null);
+  useEffect(() => {
+    if (!groupToken) return;
+    let live = true;
+    void decodeId("group", groupToken).then((id) => (id ? fetchGroup(id) : Promise.reject(new Error("bad")))).then((g) => live && setGroup(g), () => live && setGroup("bad"));
+    return () => { live = false; };
+  }, [groupToken]);
+  const waiting = Boolean(groupToken) && group === null;
+  if (group === "bad") return <div role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 ring-1 ring-amber-200">This group could not be opened. Go back to the groups and try again.</div>;
+  return opts && !waiting ? <BookingFormBody key={round} opts={opts} group={group} onAnother={() => setRound((r) => r + 1)} /> : (
     options.isError
       ? <div role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 ring-1 ring-amber-200">Could not load the booking form. Reload the page to try again.</div>
       : <div className="space-y-5" aria-busy aria-label="Loading">{[0, 1, 2].map((i) => <div key={i} className="h-48 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" />)}</div>
   );
 }
 
-function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnother: () => void }) {
+function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions; group: Group | null; onAnother: () => void }) {
   const router = useRouter();
   const create = useCreateBooking();
   const upload = useUploadBookingDocument();
@@ -68,14 +81,15 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
     if (el instanceof HTMLInputElement && el.type === "date") {
       // a date field opens its calendar as soon as Tab reaches it; the page is moved first, without animation, so the calendar opens where the field ends up
       el.scrollIntoView({ block: "center" });
+      if (el.value) return; // already filled (the end date follows the start date): Tab just moves on, an open calendar would keep Tab inside itself
       try { el.showPicker(); } catch { /* the browser has no picker or refused: the field still works by typing */ }
       return;
     }
     el.scrollIntoView({ block: "center", behavior: "smooth" });
   };
 
-  const [f, setF] = useState<FormState>(() => ({ ...BLANK, billTo: opts.billTo[0]?.value ?? "", bookingType: opts.bookingTypes[0]?.value ?? "" })) // defaults: Company / Customer, Confirmed booking;
-  const [person, setPerson] = useState<Contact>(blankContact);
+  const [f, setF] = useState<FormState>(() => ({ ...BLANK, ...(group ? { customerId: String(group.customerId), divisionId: String(group.divisionId) } : {}), billTo: opts.billTo[0]?.value ?? "", bookingType: opts.bookingTypes[0]?.value ?? "" })) // defaults: Company / Customer, Confirmed booking;
+  const [person, setPerson] = useState<Contact>(() => (group ? { ...blankContact(), id: group.personId || null, name: group.personName, phone: group.personPhone, email: group.personEmail, externalId: group.personExternalId, confirmedPhone: group.personPhone, savedPhone: group.personPhone, savedEmail: group.personEmail } : blankContact()));
   const [guests, setGuests] = useState<Contact[]>(() => [blankContact()]);
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Errors>({});
@@ -85,6 +99,9 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
   const [priceBusy, setPriceBusy] = useState(false);
   const [priceError, setPriceError] = useState<string | null>(null);
   const [clash, setClash] = useState<Clash | null>(null);
+  const [dup, setDup] = useState<DuplicateBooking[] | null>(null); // earlier bookings that look the same: waiting for the user's answer
+  const dupConfirmed = useRef(false); // the user said "continue" to the duplicate question: the next save goes through without asking again
+  const checkDuplicate = useCheckDuplicate();
   const can = useCan();
   // after saving: offer the booking confirmation for each new booking, then land on the Upcoming list (once the documents are uploaded)
   const [queue, setQueue] = useState<{ id: number; bookingNo: string }[]>([]);
@@ -109,16 +126,24 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
   const rates = useRateOptions(f.divisionId, startOk ? f.startDate : "");
   const tree = rates.data;
   // city, vehicle type and duty type are every active master value: they do not depend on the customer, division or date
-  const dutyNode = opts.dutyTypes.find((d) => String(d.id) === f.dutyTypeId);
   const cityId = opts.cities.some((c) => String(c.id) === f.cityId) ? f.cityId : "", vehicleTypeId = opts.vehicleTypes.some((v) => String(v.id) === f.vehicleTypeId) ? f.vehicleTypeId : "";
-  const dutyTypeId = dutyNode ? f.dutyTypeId : "";
+  // duty types: only those marked Applicable in the division's rate agreement for the chosen city + vehicle type (on the start date)
+  const dutyOptions = useMemo(() => {
+    const duties = tree?.cities.find((c) => String(c.id) === cityId)?.vehicles.find((v) => String(v.id) === vehicleTypeId)?.duties ?? [];
+    return duties.map((d) => ({ value: String(d.id), label: d.name }));
+  }, [tree, cityId, vehicleTypeId]);
+  const dutyTypeId = dutyOptions.some((d) => d.value === f.dutyTypeId) ? f.dutyTypeId : "";
+  const dutyNode = opts.dutyTypes.find((d) => String(d.id) === dutyTypeId); // the master record: its Min Hr / Min KM are the ones used
   const dropTimeId = f.dropTimeId || (opts.defaultDropTimeId ? String(opts.defaultDropTimeId) : "");
+  const maxEnd = DATE.test(f.startDate) ? addDays(f.startDate, opts.maxDays - 1) : ""; // the end date is at most start date + 60 days
   const dispatchCityId = cityId; // the dispatch centre is the booking city (there is no separate field any more)
   const dropAddress = f.sameAddress ? f.reportingAddress : f.dropAddress;
 
   const priceKey = [f.divisionId, f.startDate, cityId, vehicleTypeId, dutyTypeId].join("|");
   const priceShown = price && price.key === priceKey ? price.data : null;
-  const rateEditable = (k: RateKey) => Boolean(priceShown) && (!priceShown?.found || (k !== "minHr" && k !== "minKm")); // Min Hr / Min KM of a found rate come from the agreement
+  const isMin = (k: RateKey) => k === "minHr" || k === "minKm";
+  const rateEditable = (k: RateKey) => Boolean(priceShown) && !isMin(k); // Min Hr / Min KM are always read-only: they come from the duty type master
+  const rateValue = (k: RateKey) => (isMin(k) ? String(dutyNode?.[k as "minHr" | "minKm"] ?? 0) : rateText[k]);
   const canPrice = Boolean(f.divisionId && startOk && cityId && vehicleTypeId && dutyTypeId);
   const span = dayCount(f.startDate, f.endDate);
   const splitting = Boolean(dutyNode && opts.onePerDayCategoryIds.includes(dutyNode.categoryId) && span > 1);
@@ -134,7 +159,8 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
     setPerson(blankContact()); setGuests([blankContact()]);
   }
   function changeStart(startDate: string) {
-    set({ startDate, ...(!f.endDate || f.endDate < startDate ? { endDate: startDate } : {}) }, "endDate", "price");
+    const tooLate = DATE.test(startDate) && DATE.test(f.endDate) && f.endDate > addDays(startDate, opts.maxDays - 1);
+    set({ startDate, ...(!f.endDate || f.endDate < startDate || tooLate ? { endDate: startDate } : {}) }, "endDate", "price");
   }
 
   async function getPrice() {
@@ -209,7 +235,7 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
     if (!startOk) e.startDate = DATE.test(f.startDate) ? `The start date must be between ${showDate(opts.startDate.min)} and ${showDate(opts.startDate.max)}.` : "Choose the start date.";
     if (!DATE.test(f.endDate)) e.endDate = "Choose the end date.";
     else if (DATE.test(f.startDate) && f.endDate < f.startDate) e.endDate = "The end date cannot be before the start date.";
-    else if (span > opts.maxDays) e.endDate = `A booking can cover at most ${opts.maxDays} days.`;
+    else if (span > opts.maxDays) e.endDate = `The end date can be at most ${opts.maxDays - 1} days after the start date.`;
     if (!f.reportingTimeId) e.reportingTimeId = "Select the reporting time.";
     if (!dropTimeId) e.dropTimeId = "Select the estimated drop time.";
     if (!f.garageBeforeId) e.garageBeforeId = "Select when to start from the garage.";
@@ -220,7 +246,7 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
     if (!f.bookingType) e.bookingType = "Select the booking type.";
     if (!e.cityId && !e.vehicleTypeId && !e.dutyTypeId && !e.startDate && !priceShown) e.price = "Click Get Price to fetch the rates for this choice.";
     else if (priceShown) {
-      const bad = RATE_KEYS.find((k) => !RATE.test(rateText[k].trim()) || Number(rateText[k]) > opts.rateInput.max);
+      const bad = RATE_KEYS.find((k) => !isMin(k) && !RATE.test(rateText[k].trim()) || Number(rateText[k]) > opts.rateInput.max);
       if (bad) e.price = `Enter ${RATE_LABEL[bad]} as a number from 0 to ${opts.rateInput.max} (at most ${opts.rateInput.decimals} decimals).`;
     }
     return e;
@@ -259,13 +285,21 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
     if (Object.keys(e).length) return focusFirst(e);
     if (!(await phoneIsFine("person", person))) return;
     for (const g of guests) if (!(await phoneIsFine("guest", g))) return;
+    // the same customer, division, guest (name + phone), dates and city as an earlier booking: ask before saving it again
+    const confirmed = dupConfirmed.current; dupConfirmed.current = false;
+    if (!confirmed) {
+      try {
+        const same = await checkDuplicate({ divisionId: f.divisionId, startDate: f.startDate, endDate: f.endDate, cityId, dutyTypeId, guests: guests.map((g) => ({ name: g.name.trim(), phone: g.phone.trim() })) });
+        if (same.length) { setDup(same); return; }
+      } catch { /* the check is only a help: a failed one does not stop the save */ }
+    }
     const contactBody = (c: Contact) => ({ id: c.id, name: c.name.trim(), phone: c.phone.trim(), email: c.email.trim(), externalId: c.externalId.trim() });
     try {
       const result = await create.mutateAsync({
-        divisionId: f.divisionId, customerId: f.customerId, person: contactBody(person), guests: guests.map(contactBody),
+        ...(group ? { groupId: group.id } : {}), divisionId: f.divisionId, customerId: f.customerId, person: contactBody(person), guests: guests.map(contactBody),
         startDate: f.startDate, endDate: f.endDate, reportingTimeId: f.reportingTimeId, dropTimeId, garageBeforeId: f.garageBeforeId,
         cityId, vehicleTypeId, dutyTypeId, reportingAddress: f.reportingAddress.trim(), dropAddress: dropAddress.trim(),
-        flightTrainNumber: f.flightTrainNumber.trim(), dispatchCityId, rates: Object.fromEntries(RATE_KEYS.map((k) => [k, Number(rateText[k])])), billTo: f.billTo, bookingType: f.bookingType, labelIds: f.labelIds, remarks: f.remarks.trim(), operatorNotes: f.operatorNotes.trim(),
+        flightTrainNumber: f.flightTrainNumber.trim(), dispatchCityId, rates: Object.fromEntries(RATE_KEYS.map((k) => [k, Number(rateValue(k))])), billTo: f.billTo, bookingType: f.bookingType, labelIds: f.labelIds, remarks: f.remarks.trim(), operatorNotes: f.operatorNotes.trim(),
       });
       window.scrollTo({ top: 0, behavior: "smooth" });
       if (can("upcoming-bookings", "notify")) {
@@ -281,6 +315,12 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
     }
   }
 
+  /** Yes: save as it is. No: start over with an empty form. */
+  function answerDuplicate(keep: boolean) {
+    setDup(null);
+    if (keep) { dupConfirmed.current = true; formRef.current?.requestSubmit(); } else onAnother();
+  }
+
   const nextPerson = () => { setQueue(queue.slice(1)); if (queue.length <= 1) setPhase("land"); };
   const skipAll = () => { setQueue([]); setPhase("land"); };
   const uploadsFailed = Boolean(done?.uploads.some((u) => u.status === "failed"));
@@ -293,7 +333,7 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
     return (
       <>
       {phase === "popup" && queue[0] && <ConfirmationDialog key={queue[0].id} row={queue[0]} onClose={nextPerson} progress={done.result.bookings.length > 1 ? `${done.result.bookings.length - queue.length + 1} of ${done.result.bookings.length}` : undefined} onSkipAll={done.result.bookings.length > 1 ? skipAll : undefined} />}
-      <BookingDone result={done.result} uploads={done.uploads} busy={done.busy} onAnother={onAnother} onHome={() => router.push("/admin/dashboard")}
+      <BookingDone result={done.result} uploads={done.uploads} busy={done.busy} onAnother={onAnother} onHome={() => router.push(group ? "/admin/booking/group" : "/admin/dashboard")}
         onRetry={() => runUploads(done.result, done.uploads.map((u) => (u.status === "failed" ? { ...u, status: "waiting" as const } : u)))} />
       </>
     );
@@ -301,12 +341,12 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
 
   const ctl = (name: string) => ({ name, error: errors[name] });
   const rateBox = (k: RateKey, money: boolean) => (
-    <div className={cn("rounded-xl px-3 py-1.5 ring-1", priceShown ? (rateEditable(k) ? "bg-white ring-brand/30" : "bg-brand/5 ring-brand/20") : "bg-slate-50 ring-slate-200")}>
+    <div className={cn("rounded-xl px-3 py-1.5 ring-1", isMin(k) ? (dutyNode ? "bg-brand/5 ring-brand/20" : "bg-slate-50 ring-slate-200") : priceShown ? "bg-white ring-brand/30" : "bg-slate-50 ring-slate-200")}>
       <label htmlFor={`rate-${k}`} className="block text-[11px] font-medium text-slate-500">{RATE_LABEL[k]}</label>
       <div className="flex items-center gap-1">
         {money && <span className="text-sm font-bold text-slate-400">₹</span>}
-        <input id={`rate-${k}`} name={`rate-${k}`} inputMode="decimal" autoComplete="off" disabled={!priceShown} readOnly={priceShown ? !rateEditable(k) : false}
-          value={priceShown ? rateText[k] : ""} placeholder="—" onChange={(e) => { setRateText((r) => ({ ...r, [k]: e.target.value })); clear("price"); }}
+        <input id={`rate-${k}`} name={`rate-${k}`} inputMode="decimal" autoComplete="off" disabled={!isMin(k) && !priceShown} readOnly={isMin(k) || !rateEditable(k)}
+          value={isMin(k) ? (dutyNode ? rateValue(k) : "") : priceShown ? rateText[k] : ""} placeholder="—" onChange={(e) => { setRateText((r) => ({ ...r, [k]: e.target.value })); clear("price"); }}
           className="w-full min-w-0 bg-transparent text-sm font-bold tabular-nums text-slate-900 outline-none placeholder:text-slate-300 read-only:text-slate-700 disabled:cursor-not-allowed" />
       </div>
     </div>
@@ -317,12 +357,13 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
       {formError && <div role="alert" className="flex items-start gap-3 rounded-xl bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200"><CircleAlert className="mt-0.5 size-5 shrink-0" /> {formError}</div>}
 
       {/* One column, top to bottom, in the order the data is entered: Tab always moves to the next field. */}
+      {group && <p role="status" className="flex items-start gap-2.5 rounded-xl bg-indigo-50 px-4 py-3 text-sm text-indigo-900 ring-1 ring-indigo-200"><Users className="mt-0.5 size-4 shrink-0" aria-hidden /><span>This booking will be added to the group <b>{group.groupName}</b>. The customer and division are the group&rsquo;s.</span></p>}
       <Card icon={<Building2 className="size-4" />} title="Customer and booking person">
         <FormField label="Customer" required error={errors.customerId} className="md:col-span-1 xl:col-span-6">
-          {(a) => <SearchableSelect {...a} {...ctl("customerId")} value={f.customerId} onChange={changeCustomer} options={customers} placeholder="Select customer" searchPlaceholder="Search customer…" />}
+          {(a) => <SearchableSelect {...a} {...ctl("customerId")} autoFocus value={f.customerId} onChange={changeCustomer} options={customers} disabled={Boolean(group)} placeholder="Select customer" searchPlaceholder="Search customer…" />}
         </FormField>
         <FormField label="Division" required error={errors.divisionId} className="md:col-span-1 xl:col-span-6">
-          {(a) => <SearchableSelect {...a} {...ctl("divisionId")} value={f.divisionId} onChange={changeDivision} options={divisionOptions} disabled={!f.customerId} placeholder={f.customerId ? "Select division" : "Select the customer first"} searchPlaceholder="Search division…" />}
+          {(a) => <SearchableSelect {...a} {...ctl("divisionId")} value={f.divisionId} onChange={changeDivision} options={divisionOptions} disabled={!f.customerId || Boolean(group)} placeholder={f.customerId ? "Select division" : "Select the customer first"} searchPlaceholder="Search division…" />}
         </FormField>
         <ContactFields className="md:col-span-2 xl:col-span-12" prefix="person" contact={person} errors={errors} options={opts} noun="person" disabled={!peopleReady}
           load={(q) => fetchPeople(f.divisionId, q)} onChange={(p) => patchContact("person", person.key, p)} onPhoneBlur={() => void phoneIsFine("person", person)} />
@@ -347,7 +388,7 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
             {(a) => <input {...a} name="startDate" type="date" value={f.startDate} min={opts.startDate.min} max={opts.startDate.max} onChange={(e) => changeStart(e.target.value)} className={inputClass(errors.startDate)} />}
           </FormField>
           <FormField label="End date" required error={errors.endDate} aside={splitting ? <span className="text-amber-600">{span} bookings, one per day</span> : null}>
-            {(a) => <input {...a} name="endDate" type="date" value={f.endDate} min={f.startDate || opts.startDate.min} onChange={(e) => set({ endDate: e.target.value })} className={inputClass(errors.endDate)} />}
+            {(a) => <input {...a} name="endDate" type="date" value={f.endDate} min={f.startDate || opts.startDate.min} max={maxEnd || undefined} onChange={(e) => set({ endDate: e.target.value })} className={inputClass(errors.endDate)} />}
           </FormField>
           <FormField label="Reporting time" required error={errors.reportingTimeId}>
             {(a) => <SearchableSelect {...a} {...ctl("reportingTimeId")} value={f.reportingTimeId} onChange={(v) => set({ reportingTimeId: v })} options={asOptions(opts.reportingTimes)} placeholder="Select time" matches={matchHour} searchPlaceholder="Search hour (e.g. 14)…" />}
@@ -369,7 +410,8 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
             {(a) => <SearchableSelect {...a} {...ctl("vehicleTypeId")} value={vehicleTypeId} onChange={(v) => set({ vehicleTypeId: v }, "price")} options={asOptions(opts.vehicleTypes)} placeholder="Select vehicle type" searchPlaceholder="Search vehicle type…" />}
           </FormField>
           <FormField label="Duty type" required error={errors.dutyTypeId}>
-            {(a) => <SearchableSelect {...a} {...ctl("dutyTypeId")} value={dutyTypeId} onChange={(v) => set({ dutyTypeId: v }, "price")} options={asOptions(opts.dutyTypes)} placeholder="Select duty type" searchPlaceholder="Search duty type…" />}
+            {(a) => <SearchableSelect {...a} {...ctl("dutyTypeId")} value={dutyTypeId} onChange={(v) => set({ dutyTypeId: v }, "price")} options={dutyOptions} disabled={dutyOptions.length === 0}
+              placeholder={!cityId || !vehicleTypeId || !startOk || !f.divisionId ? "Choose division, date, city and vehicle first" : rates.isFetching ? "Loading…" : "No applicable duty type for this choice"} searchPlaceholder="Search duty type…" />}
           </FormField>
           <FormField label="Bill to" required error={errors.billTo}>
             {(a) => <SearchableSelect {...a} {...ctl("billTo")} value={f.billTo} onChange={(v) => set({ billTo: v })} options={opts.billTo} placeholder="Select who to bill" searchPlaceholder="Search…" />}
@@ -428,7 +470,7 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3">
           <p className="hidden text-xs text-slate-500 sm:block"><span className="text-red-500">*</span> Required fields</p>
           <div className="ml-auto flex items-center gap-3">
-            <button type="button" onClick={() => router.push("/admin/dashboard")} disabled={create.isPending} className="h-10 rounded-xl px-5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-60">Cancel</button>
+            <button type="button" onClick={() => router.push(group ? "/admin/booking/group" : "/admin/dashboard")} disabled={create.isPending} className="h-10 rounded-xl px-5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-60">Cancel</button>
             <button type="submit" disabled={create.isPending} className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60">
               {create.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
               {create.isPending ? "Saving…" : splitting ? `Create ${span} bookings` : "Create booking"}
@@ -436,6 +478,24 @@ function BookingFormBody({ opts, onAnother }: { opts: BookingFormOptions; onAnot
           </div>
         </div>
       </div>
+
+      <Modal open={Boolean(dup)} onClose={() => setDup(null)} title="This booking may already exist" size="md">
+        {dup && (
+          <div className="space-y-4 p-5">
+            <p className="text-sm text-slate-700">
+              A booking for the same customer, division, guest, dates and city is already saved:
+            </p>
+            <ul className="space-y-1 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-200">
+              {dup.map((d) => <li key={d.id}><span className="font-semibold tabular-nums">{d.bookingNo}</span> · {d.guestName} ({d.guestPhone}) · {showDate(d.startDate)}{d.endDate !== d.startDate && ` to ${showDate(d.endDate)}`}</li>)}
+            </ul>
+            <p className="text-sm font-semibold text-slate-900">Do you want to continue?</p>
+            <div className="flex justify-end gap-3">
+              <button type="button" onClick={() => answerDuplicate(false)} className="h-10 rounded-xl px-5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50">No, reset the form</button>
+              <button type="button" autoFocus onClick={() => answerDuplicate(true)} className="h-10 rounded-xl bg-brand px-5 text-sm font-semibold text-white hover:bg-brand-dark">Yes, continue</button>
+            </div>
+          </div>
+        )}
+      </Modal>
 
       <Modal open={Boolean(clash)} onClose={() => answerClash(false)} title="This phone number is already saved" size="md">
         {clash && (

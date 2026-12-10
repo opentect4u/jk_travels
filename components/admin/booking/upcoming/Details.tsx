@@ -1,20 +1,21 @@
 "use client";
 
-import { useState } from "react";
-import { CheckCircle2, Loader2, Send, UserRound } from "lucide-react";
+import { useMemo, useState } from "react";
+import { CheckCircle2, Loader2, Send } from "lucide-react";
 import { Modal } from "@/components/admin/ui/Modal";
-import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
-import { useBookingDetail, useDetailsOptions, useSendDetails, type DetailsOptions, type DetailsResult, type UpcomingRow } from "@/lib/admin/upcomingBookings";
-import { CHANNEL, Chips, Footer, OthersEditor, SectionTitle, type Person } from "./Confirmation";
+import { btnDanger, btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
+import { useBookingDetail, useDetailsOptions, useSendDetails, type CustomPerson, type DetailsOptions, type DetailsResult, type UpcomingRow } from "@/lib/admin/upcomingBookings";
+import { CHANNEL, Footer, SectionTitle, customsToSend } from "./Confirmation";
+import { CopyTextButton, SendTable, anyTick, blankCustom, presetTicks, type SendPerson } from "./SendTable";
 import { errorText, fieldErrors } from "./shared";
 
 /** Send the guest details (pick-up facts) to the supplier, the driver and any other people. */
 export function GuestDetailsDialog({ row, onClose }: { row: Pick<UpcomingRow, "id" | "bookingNo">; onClose: () => void }) {
   const q = useDetailsOptions(row.id);
   return (
-    <Modal open onClose={onClose} size="lg" title={`Send details to supplier & driver · ${row.bookingNo}`}>
+    <Modal open onClose={onClose} size="wide" title={`Send details to supplier & driver · ${row.bookingNo}`}>
       {q.isPending ? <p className="p-10 text-center text-sm text-slate-500">Loading…</p>
-        : q.isError || !q.data ? <><p role="alert" className="p-10 text-center text-sm font-medium text-red-600">{errorText(q.error)}</p><Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button></Footer></>
+        : q.isError || !q.data ? <><p role="alert" className="p-10 text-center text-sm font-medium text-red-600">{errorText(q.error)}</p><Footer><button type="button" className={btnDanger} onClick={onClose}>Close</button></Footer></>
         : <Form row={row} data={q.data} onClose={onClose} />}
     </Modal>
   );
@@ -22,12 +23,16 @@ export function GuestDetailsDialog({ row, onClose }: { row: Pick<UpcomingRow, "i
 
 function Form({ row, data, onClose }: { row: Pick<UpcomingRow, "id">; data: DetailsOptions; onClose: () => void }) {
   const save = useSendDetails();
-  const errors = fieldErrors(save.error);
-  const [supplier, setSupplier] = useState(Boolean(data.supplier));
-  const [driver, setDriver] = useState(Boolean(data.driver));
-  const [others, setOthers] = useState<Person[]>([]);
+  const people = useMemo<SendPerson[]>(() => [
+    ...(data.supplier ? [{ ref: "supplier", name: data.supplier.name, role: "Supplier", phone: data.supplier.phone, email: data.supplier.email, preset: data.channels.other }] : []),
+    ...(data.driver ? [{ ref: "driver", name: data.driver.name, role: "Driver", phone: data.driver.phone, email: data.driver.email, preset: data.channels.other }] : []),
+  ], [data]);
+  const [ticks, setTicks] = useState(() => presetTicks(people)); // what the customer master asks for; every box can still be changed
+  const [customs, setCustoms] = useState<CustomPerson[]>(() => [blankCustom()]);
   const [done, setDone] = useState<DetailsResult | null>(null);
-  const chosen = (supplier && data.supplier ? 1 : 0) + (driver && data.driver ? 1 : 0) + others.length;
+  const sendable = customsToSend(customs);
+  const errors = sendable.remap(fieldErrors(save.error));
+  const chosen = people.filter((p) => anyTick(ticks[p.ref])).length + sendable.list.length;
 
   if (done) {
     return (
@@ -36,7 +41,7 @@ function Form({ row, data, onClose }: { row: Pick<UpcomingRow, "id">; data: Deta
           <p className="flex items-start gap-3 rounded-xl bg-emerald-50 p-3.5 text-sm text-emerald-900 ring-1 ring-emerald-200"><CheckCircle2 className="mt-0.5 size-5 shrink-0" aria-hidden /><span><b>Guest details sent.</b> {done.simulated && "No SMS, WhatsApp or email service is connected yet, so nothing was actually delivered; this is a test run."}</span></p>
           <ul className="divide-y divide-slate-100 rounded-xl ring-1 ring-slate-200">
             {done.results.map((r, i) => (
-              <li key={i} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-sm"><span className="font-semibold text-slate-900">{r.name}</span><span className="text-slate-600">{r.skipped ? <span className="text-amber-700">Nothing to send to (channel not allowed or no contact)</span> : r.sent.map((c) => CHANNEL[c as keyof typeof CHANNEL]?.label ?? c).join(", ")}</span></li>
+              <li key={i} className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5 text-sm"><span className="font-semibold text-slate-900">{r.name}</span><span className="text-slate-600">{r.skipped ? <span className="text-amber-700">Nothing to send to (no channel ticked or no contact)</span> : r.sent.map((c) => CHANNEL[c as keyof typeof CHANNEL]?.label ?? c).join(", ")}</span></li>
             ))}
           </ul>
         </div>
@@ -45,44 +50,28 @@ function Form({ row, data, onClose }: { row: Pick<UpcomingRow, "id">; data: Deta
     );
   }
 
-  const people = [
-    { key: "supplier", label: "Supplier", person: data.supplier, checked: supplier, onChange: () => setSupplier(!supplier), none: "This booking has no supplier (own vehicle)." },
-    { key: "driver", label: "Driver", person: data.driver, checked: driver, onChange: () => setDriver(!driver), none: "No driver is added to this booking yet." },
-  ];
   return (
     <>
-      <div className="max-h-[70vh] space-y-5 overflow-y-auto p-5">
+      <div className="max-h-[calc(100dvh-14rem)] space-y-5 overflow-y-auto p-5">
         <section>
-          <SectionTitle>Send to</SectionTitle>
-          <ul className="divide-y divide-slate-100 overflow-hidden rounded-2xl ring-1 ring-slate-200">
-            {people.map((x) => (
-              <li key={x.key}>
-                {x.person ? (
-                  <label className="flex cursor-pointer flex-wrap items-center gap-3 px-3.5 py-3 transition-colors hover:bg-slate-50 has-[:checked]:bg-brand/[0.03]">
-                    <input type="checkbox" checked={x.checked} onChange={x.onChange} className="size-4 accent-brand" />
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-brand/10 text-brand"><UserRound className="size-4" aria-hidden /></span>
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-semibold text-slate-900">{x.person.name} <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-slate-500">{x.label}</span></span>
-                      <span className="block truncate text-xs text-slate-500">{[x.person.phone, x.person.email].filter(Boolean).join(" · ") || "No contact details"}</span>
-                    </span>
-                    <Chips allowed={data.channels.other} person={x.person} />
-                  </label>
-                ) : <p className="px-3.5 py-3 text-sm text-slate-400"><b className="mr-2 text-slate-500">{x.label}</b>{x.none}</p>}
-              </li>
-            ))}
-          </ul>
+          <SectionTitle count={chosen}>Send to</SectionTitle>
+          {!data.supplier && <p className="mb-2 text-xs text-slate-500">This booking has no supplier (own vehicle).</p>}
+          {!data.driver && <p className="mb-2 text-xs text-slate-500">No driver is added to this booking yet.</p>}
+          <SendTable people={people} ticks={ticks} setTicks={setTicks} customs={customs} setCustoms={setCustoms} errors={errors} maxLength={data.maxLength} />
+          <p className="mt-2 text-xs text-slate-500">The boxes the customer master asks for are ticked already. Tick or untick any of them, or type someone else in the Custom row.</p>
           {errors.recipients && <p role="alert" className="mt-2 text-sm font-medium text-red-600">{errors.recipients}</p>}
         </section>
-        <OthersEditor others={others} setOthers={setOthers} errors={errors} allowed={data.channels.other} maxLength={data.maxLength} />
         <section>
-          <SectionTitle>Message</SectionTitle>
+          <SectionTitle action={<CopyTextButton text={data.message} />}>Message</SectionTitle>
           <div className="rounded-2xl rounded-tl-sm bg-brand/5 p-4 ring-1 ring-brand/15"><pre className="whitespace-pre-wrap font-sans text-[13px] leading-relaxed text-slate-800">{data.message}</pre></div>
         </section>
         {save.isError && !Object.keys(errors).length && <p role="alert" className="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200">{errorText(save.error)}</p>}
       </div>
       <Footer>
-        <button type="button" className={btnOutline} onClick={onClose}>Close</button>
-        <button type="button" className={btnPrimary} disabled={save.isPending || chosen === 0} onClick={() => save.mutate({ id: row.id, supplier, driver, others }, { onSuccess: setDone })}>{save.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}Send to {chosen} {chosen === 1 ? "person" : "people"}</button>
+        <button type="button" className={btnDanger} onClick={onClose}>Close</button>
+        <button type="button" className={btnPrimary} disabled={save.isPending || chosen === 0}
+          onClick={() => save.mutate({ id: row.id, supplier: anyTick(ticks.supplier), driver: anyTick(ticks.driver), via: ticks, others: sendable.list }, { onSuccess: setDone })}>
+          {save.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}Send to {chosen} {chosen === 1 ? "person" : "people"}</button>
       </Footer>
     </>
   );

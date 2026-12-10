@@ -47,7 +47,6 @@ export interface SupplierDetail {
   accountNo: string;
   ifscCode: string;
   bankAddress: string;
-  billingPatternId: number | null;
   addresses: number;
   vehicles: number;
   drivers: number;
@@ -64,7 +63,6 @@ export interface SupplierFormOptions {
   /** Customers of the chosen branch that are free (or already linked to this supplier). */
   customers: { id: number; name: string; active: boolean }[];
   accountTypes: { id: number; name: string }[];
-  billingPatterns: { id: number; name: string }[];
   /** For the address block. */
   states: { id: number; name: string }[];
   cities: { id: number; stateId: number; name: string }[];

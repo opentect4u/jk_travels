@@ -91,7 +91,7 @@ export const adminMenu: MenuGroup[] = [
     icon: ClipboardList,
     wide: true,
     sections: [
-      { label: "Sales – Duties", links: duties("/admin/operations/sales-duties") },
+      { label: "Sales – Duties", links: duties("/admin/operations/sales-duties").map((l) => (l.href.endsWith("/received") ? { ...l, perm: "sales-duty-slips" } : l)) },
       { label: "Sales – Invoice", links: invoices("/admin/operations/sales-invoice", "Sales") },
       { label: "Sales – Receipts", links: payments("/admin/operations/sales-receipts", "Add Sales Receipt", "Receipts") },
       { label: "Sales – Settlement", links: settlements("/admin/operations/sales-settlement", "Sales") },

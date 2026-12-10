@@ -15,7 +15,7 @@ export interface EditableBooking {
   nightAllowance: number; nightAllowanceTime: string | null; extraDutyAllowance: number; driverDailyAllowance: number;
 }
 export interface EditOptions {
-  reportingTimes: IdLabel[]; dropTimes: IdLabel[]; garageTimes: IdLabel[]; cities: IdLabel[]; vehicleTypes: IdLabel[]; dutyTypes: (IdLabel & { categoryId: number })[];
+  reportingTimes: IdLabel[]; dropTimes: IdLabel[]; garageTimes: IdLabel[]; cities: IdLabel[]; vehicleTypes: IdLabel[]; dutyTypes: (IdLabel & { categoryId: number; minHr: number; minKm: number })[];
   billTo: { value: string; label: string }[]; rateInput: { max: number; decimals: number }; maxDays: number;
   maxLength: { address: number; flightTrain: number; remarks: number };
 }

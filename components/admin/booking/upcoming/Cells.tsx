@@ -1,8 +1,6 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { AlertTriangle, ArrowRight, Check, CalendarClock, MapPin, MessageSquareText, Phone, Tags, Truck, UserRound, UsersRound } from "lucide-react";
-import { encodeId } from "@/lib/utils/idToken";
 import { useCan } from "@/lib/admin/permissions";
 import { CardRow, CardTitle, HoverCard } from "@/components/admin/ui/HoverCard";
 import type { UpcomingRow } from "@/lib/admin/upcomingBookings";
@@ -72,23 +70,30 @@ const garageStart = (r: UpcomingRow) => (!r.dispatchAt ? null : r.dispatchAt.sli
 
 // ---- status (a button when there is something to do) ---------------------------------------------------------------------------------
 /** The pill that turns into the next action on hover / focus: Booked -> "Allot"; Allotted to a supplier without vehicle and / or driver -> "Add vehicle" (first) / "Add driver"; Allotted with both -> "Dispatch". Every other status is a plain pill. */
-export function StatusCell({ r, onAllot, onParts, onDispatch }: { r: UpcomingRow; onAllot: (r: UpcomingRow) => void; onParts: (r: UpcomingRow) => void; onDispatch: (r: UpcomingRow) => void }) {
+export function StatusCell({ r, onAllot, onParts, onDispatch, onSlip }: { r: UpcomingRow; onAllot: (r: UpcomingRow) => void; onParts: (r: UpcomingRow) => void; onDispatch: (r: UpcomingRow) => void; onSlip: (r: UpcomingRow) => void }) {
   const can = useCan();
-  const router = useRouter();
+  // a Dispatched booking: the status turns into the "Duty slip received" button on hover
+  if (r.status === "4" && can("upcoming-bookings", "dispatch")) {
+    return (
+      <button type="button" onClick={() => onSlip(r)} aria-label={`Duty slip received: booking ${r.bookingNo}`} title="The duty slip is back: move this booking to Sales - Duties > Duty Slip Received"
+        className="group inline-grid h-7 min-w-[5.5rem] place-items-center whitespace-nowrap rounded-full bg-violet-100 px-3 text-xs font-semibold text-violet-700 outline-none transition-colors hover:bg-brand hover:text-white focus-visible:bg-brand focus-visible:text-white focus-visible:ring-2 focus-visible:ring-brand/40">
+        <span className="col-start-1 row-start-1 transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0">Dispatched</span>
+        <span className="col-start-1 row-start-1 inline-flex items-center gap-1 whitespace-nowrap opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">Duty slip received <ArrowRight className="size-3" aria-hidden /></span>
+      </button>
+    );
+  }
   const allowed = can("upcoming-bookings", "allot");
   const ready = r.status === "3" && r.hasVehicle && r.hasDriver && can("upcoming-bookings", "dispatch");
   const missing = r.status === "3" && Boolean(r.supplier) && (!r.hasVehicle || !r.hasDriver) && allowed;
-  const missingRate = r.status === "2" && r.bookingType === "1" && !r.hasRate;
-  const booked = r.status === "2" && r.bookingType === "1" && (missingRate ? can("upcoming-bookings", "edit") : allowed);
+  const booked = r.status === "2" && r.bookingType === "1" && allowed; // a booking without a rate can still be allotted: the rate is added on Edit Booking whenever it is known
   if (!ready && !missing && !booked) return <StatusPill status={r.status} unconfirmed={r.bookingType === "2"} />;
   // one thing at a time, short enough for the column: the vehicle first, then (when it is there) the driver; all there -> Dispatch
-  const noRate = booked && missingRate;
-  const action = noRate ? "Add rate" : booked ? "Allot" : ready ? "Dispatch" : !r.hasVehicle ? "Add vehicle" : "Add driver";
-  const title = noRate ? "This booking has no rate. Click to add it on the Edit Booking page." : booked ? "Allot this booking" : ready ? "Vehicle and driver are added. Click to dispatch." : !r.hasVehicle && !r.hasDriver ? "Vehicle and driver are still missing. Click to add them." : !r.hasVehicle ? "The vehicle is still missing. Click to add it." : "The driver is still missing. Click to add it.";
+  const action = booked ? "Allot" : ready ? "Dispatch" : !r.hasVehicle ? "Add vehicle" : "Add driver";
+  const title = booked ? (r.hasRate ? "Allot this booking" : "Allot this booking (it has no rate yet: add it on the Edit Booking page)") : ready ? "Vehicle and driver are added. Click to dispatch." : !r.hasVehicle && !r.hasDriver ? "Vehicle and driver are still missing. Click to add them." : !r.hasVehicle ? "The vehicle is still missing. Click to add it." : "The driver is still missing. Click to add it.";
   return (
-    <button type="button" onClick={() => (noRate ? void encodeId("booking", r.id).then((t) => router.push(`/admin/booking/${t}/edit`)) : booked ? onAllot(r) : ready ? onDispatch(r) : onParts(r))} aria-label={`${action}: booking ${r.bookingNo}`} title={title}
+    <button type="button" onClick={() => (booked ? onAllot(r) : ready ? onDispatch(r) : onParts(r))} aria-label={`${action}: booking ${r.bookingNo}`} title={title}
       className={cn("group inline-grid h-7 min-w-[5.5rem] place-items-center whitespace-nowrap rounded-full px-3 text-xs font-semibold outline-none transition-colors hover:bg-brand hover:text-white focus-visible:bg-brand focus-visible:text-white focus-visible:ring-2 focus-visible:ring-brand/40",
-        noRate ? "bg-amber-100 text-amber-800" : booked ? "bg-sky-100 text-sky-700" : ready ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800")}>
+        booked ? "bg-sky-100 text-sky-700" : ready ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-800")}>
       <span className="col-start-1 row-start-1 inline-flex items-center gap-1 transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0">{missing && <AlertTriangle className="size-3" aria-hidden />}{booked ? "Booked" : "Allotted"}</span>
       <span className="col-start-1 row-start-1 inline-flex items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">{action} <ArrowRight className="size-3" aria-hidden /></span>
     </button>
@@ -105,8 +110,7 @@ export function BookingCell({ r }: { r: UpcomingRow }) {
           <CardRow label="Booking no." mono>{r.bookingNo}</CardRow>
           <CardRow label="Branch" always>{r.branch}</CardRow>
           <CardRow label="Group">{r.groupName}</CardRow>
-          <CardRow label="Event">{r.eventName}</CardRow>
-          <CardRow label="Event dates">{r.groupName && r.eventFrom ? dateSpan(r.eventFrom, r.eventTo ?? r.eventFrom) : null}</CardRow>
+          <CardRow label="Group dates">{r.groupName && r.eventFrom ? dateSpan(r.eventFrom, r.eventTo ?? r.eventFrom) : null}</CardRow>
           <CardRow label="Group booked by">{[r.groupPerson, r.groupPersonPhone].filter(Boolean).join(" · ") || null}</CardRow>
           <CardRow label="Status"><StatusPill status={r.status} unconfirmed={r.bookingType === "2"} /></CardRow>
           <CardRow label="Booking type">{r.bookingType === "1" ? "Confirmed" : "Unconfirmed"}</CardRow>
@@ -116,7 +120,7 @@ export function BookingCell({ r }: { r: UpcomingRow }) {
       <p className="break-all font-mono text-[13px] font-bold leading-tight text-slate-900">{r.bookingNo}</p>
       <div className="flex flex-wrap gap-1 empty:hidden">
         {r.billTo === "2" && <Tag tone="bg-rose-100 text-rose-700">Personal</Tag>}
-        {r.groupName && <Tag tone="bg-violet-100 text-violet-700" title={[r.groupName, r.eventName].filter(Boolean).join(" · ")}>{r.eventName || r.groupName}</Tag>}
+        {r.groupName && <Tag tone="bg-violet-100 text-violet-700" title={r.groupName}>{r.groupName}</Tag>}
       </div>
       <LabelChips labels={r.labels} />
     </HoverCard>

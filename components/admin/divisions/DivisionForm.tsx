@@ -3,20 +3,20 @@
 import { useRouter } from "next/navigation";
 import { useMemo, useRef, useState, type FormEvent } from "react";
 import { BellRing, CalendarClock, CircleAlert, Layers, Loader2, Mail, MessageCircle, Phone, Save, Smartphone, SlidersHorizontal, UserRound } from "lucide-react";
-import { FormField, FormSection, SearchableSelect, SegmentedField, ToggleField, inputClass } from "@/components/admin/form/controls";
+import { FormField, FormSection, SearchableSelect, ToggleField, inputClass } from "@/components/admin/form/controls";
 import { ApiError } from "@/lib/api/client";
 import { useDivisionFormOptions, useSaveDivision, type DivisionDetail, type NotifyKey } from "@/lib/admin/divisions";
 import { cn } from "@/lib/utils/cn";
 
 export const DIVISIONS_HREF = "/admin/master/divisions";
 
-interface Values { customerId: string; name: string; billingPatternId: string; contactPerson: string; mobile: string; email: string; active: boolean; notify: Record<NotifyKey, boolean> }
-type Errors = Partial<Record<"customerId" | "name" | "billingPatternId" | "contactPerson" | "mobile" | "email" | "active", string>>;
+interface Values { customerId: string; name: string; contactPerson: string; mobile: string; email: string; active: boolean; notify: Record<NotifyKey, boolean> }
+type Errors = Partial<Record<"customerId" | "name" | "contactPerson" | "mobile" | "email" | "active", string>>;
 
 const NO_NOTIFY: Values["notify"] = { guestSms: false, guestEmail: false, guestWhatsapp: false, bookingSms: false, bookingEmail: false, bookingWhatsapp: false, otherSms: false, otherEmail: false, otherWhatsapp: false };
-const BLANK: Values = { customerId: "", name: "", billingPatternId: "", contactPerson: "", mobile: "", email: "", active: true, notify: NO_NOTIFY };
+const BLANK: Values = { customerId: "", name: "", contactPerson: "", mobile: "", email: "", active: true, notify: NO_NOTIFY };
 const fromDivision = (d: DivisionDetail): Values => ({
-  customerId: String(d.customerId), name: d.name, billingPatternId: d.billingPatternId ? String(d.billingPatternId) : "", contactPerson: d.contactPerson, mobile: d.mobile, email: d.email, active: d.active,
+  customerId: String(d.customerId), name: d.name, contactPerson: d.contactPerson, mobile: d.mobile, email: d.email, active: d.active,
   notify: {
     guestSms: d.guestSms, guestEmail: d.guestEmail, guestWhatsapp: d.guestWhatsapp, bookingSms: d.bookingSms, bookingEmail: d.bookingEmail, bookingWhatsapp: d.bookingWhatsapp,
     otherSms: d.otherSms, otherEmail: d.otherEmail, otherWhatsapp: d.otherWhatsapp,
@@ -64,14 +64,12 @@ export function DivisionForm({ division, initialCustomerId = "" }: { division?: 
   const setNotify = (key: NotifyKey, on: boolean) => setValues((v) => ({ ...v, notify: { ...v.notify, [key]: on } }));
 
   const customerOptions = useMemo(() => (opts?.customers ?? []).map((c) => ({ value: String(c.id), label: opts?.showBranch && c.branchName ? `${c.name} · ${c.branchName}` : c.name })), [opts]);
-  const patternOptions = useMemo(() => (opts?.billingPatterns ?? []).map((b) => ({ value: String(b.id), label: b.name })), [opts]);
   const changed = (key: "mobile" | "email", value: string) => !division || String(division[key] ?? "") !== value;
 
   function validate(): Errors {
     const e: Errors = {};
     if (!editing && !values.customerId) e.customerId = "Select the customer.";
     if (!values.name.trim()) e.name = "Enter the division name.";
-    if (!values.billingPatternId) e.billingPatternId = "Select the billing pattern.";
     if (values.mobile.trim() && changed("mobile", values.mobile.trim()) && !/^\d{10}$/.test(values.mobile.trim())) e.mobile = "Enter a 10-digit mobile number.";
     if (values.email.trim() && changed("email", values.email.trim()) && !EMAIL.test(values.email.trim())) e.email = "Enter a valid email address.";
     return e;
@@ -89,7 +87,7 @@ export function DivisionForm({ division, initialCustomerId = "" }: { division?: 
     setErrors(e);
     if (Object.keys(e).length) return focusFirst(e);
     const body: Record<string, string> = {
-      name: values.name.trim(), contactPerson: values.contactPerson.trim(), mobile: values.mobile.trim(), email: values.email.trim(), active: values.active ? "1" : "0", billingPatternId: values.billingPatternId,
+      name: values.name.trim(), contactPerson: values.contactPerson.trim(), mobile: values.mobile.trim(), email: values.email.trim(), active: values.active ? "1" : "0",
       ...Object.fromEntries(Object.entries(values.notify).map(([k, on]) => [k, on ? "1" : "0"])),
     };
     if (!editing) body.customerId = values.customerId;
@@ -118,9 +116,6 @@ export function DivisionForm({ division, initialCustomerId = "" }: { division?: 
             </FormField>
             <FormField label="Division name" required error={errors.name} className="sm:col-span-2">
               {(a) => <input {...a} name="name" value={values.name} onChange={(e) => set({ name: e.target.value })} maxLength={100} placeholder="e.g. Kolkata Plant" className={inputClass(errors.name)} autoComplete="off" autoFocus={editing} />}
-            </FormField>
-            <FormField label="Billing pattern" required error={errors.billingPatternId} className="sm:col-span-2" hint="How this division's bills are prepared.">
-              {(a) => <SegmentedField {...a} name="billingPatternId" value={values.billingPatternId} onChange={(v) => set({ billingPatternId: v })} options={patternOptions} error={errors.billingPatternId} />}
             </FormField>
           </FormSection>
 

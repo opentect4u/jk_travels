@@ -118,7 +118,7 @@ function EditForm({ booking: b, options }: { booking: EditableBooking; options: 
             <FormField label="Bill to" required error={errors.billTo}>{(a) => <SearchableSelect {...a} {...ctl("billTo")} value={f.billTo} onChange={(v) => set({ billTo: v })} options={options.billTo.map((x) => ({ value: x.value, label: x.label }))} />}</FormField>
             <FormField label="City" required error={errors.cityId}>{(a) => <SearchableSelect {...a} {...ctl("cityId")} value={f.cityId} onChange={(v) => set({ cityId: v })} options={opt(options.cities)} />}</FormField>
             <FormField label="Vehicle type" required error={errors.vehicleTypeId}>{(a) => <SearchableSelect {...a} {...ctl("vehicleTypeId")} value={f.vehicleTypeId} onChange={(v) => set({ vehicleTypeId: v })} options={opt(options.vehicleTypes)} />}</FormField>
-            <FormField label="Duty type" required error={errors.dutyTypeId} className="sm:col-span-2">{(a) => <SearchableSelect {...a} {...ctl("dutyTypeId")} value={f.dutyTypeId} onChange={(v) => set({ dutyTypeId: v })} options={opt(options.dutyTypes)} />}</FormField>
+            <FormField label="Duty type" required error={errors.dutyTypeId} className="sm:col-span-2">{(a) => <SearchableSelect {...a} {...ctl("dutyTypeId")} value={f.dutyTypeId} onChange={(v) => { set({ dutyTypeId: v }); const d = options.dutyTypes.find((x) => String(x.id) === v); if (d) setRates((r) => ({ ...r, minHr: String(d.minHr), minKm: String(d.minKm) })); }} options={opt(options.dutyTypes)} />}</FormField>
           </FormSection>
         </div>
 
@@ -130,8 +130,8 @@ function EditForm({ booking: b, options }: { booking: EditableBooking; options: 
                   {(a) => (
                     <div className="relative">
                       {money && <span className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-sm font-bold text-slate-400">₹</span>}
-                      <input {...a} name={`rates.${k}`} inputMode="decimal" autoComplete="off" value={rates[k]} onChange={(e) => { setRates((r) => ({ ...r, [k]: e.target.value })); setErrors((x) => { const n = { ...x }; delete n[`rates.${k}`]; return n; }); }}
-                        className={cn(inputClass(errors[`rates.${k}`]), num, money && "pl-7")} />
+                      <input {...a} name={`rates.${k}`} inputMode="decimal" autoComplete="off" value={rates[k]} readOnly={k === "minHr" || k === "minKm"} onChange={(e) => { setRates((r) => ({ ...r, [k]: e.target.value })); setErrors((x) => { const n = { ...x }; delete n[`rates.${k}`]; return n; }); }}
+                        className={cn(inputClass(errors[`rates.${k}`]), num, money && "pl-7", (k === "minHr" || k === "minKm") && "bg-slate-50 text-slate-600")} />
                     </div>
                   )}
                 </FormField>

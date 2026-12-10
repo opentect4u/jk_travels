@@ -23,6 +23,9 @@ export interface UpcomingRow {
   dropTime: string | null;
   /** "YYYY-MM-DD HH:mm": when the car has to leave the garage. */
   dispatchAt: string | null;
+  /** Dispatching is allowed from this long before the garage-out time; `dispatchOpen` = that moment has come, `dispatchOpensAt` = "DD-MM-YYYY HH:MM". */
+  dispatchOpen: boolean;
+  dispatchOpensAt: string | null;
   customer: string;
   division: string;
   branch: string | null;
@@ -110,6 +113,7 @@ export interface UpcomingOptions {
   phoneDigits: { min: number; max: number };
   maxLength: { guestName: number; email: number; externalId: number; remarks: number; cancelReason: number; placard: number };
   showBranch: boolean;
+  startDate: { today: string };
 }
 
 export const upcomingKeys = {
@@ -122,8 +126,9 @@ export const useUpcomingOptions = () =>
   useQuery({ queryKey: upcomingKeys.options, queryFn: () => apiRequest<UpcomingOptions>("/booking-list/form-options"), staleTime: 60_000, refetchOnWindowFocus: false });
 
 /** The full booking for the View / Print dialogs; always fresh when the dialog opens. */
-export const useBookingDetail = (id: number | null) =>
-  useQuery({ queryKey: upcomingKeys.detail(id ?? 0), queryFn: () => apiRequest<BookingDetail>(`/booking-list/${id}`), enabled: id !== null, gcTime: 0, staleTime: 0, refetchOnWindowFocus: false });
+/** `base` = the endpoint that serves the booking (the booking list, or another screen that shows bookings read only). */
+export const useBookingDetail = (id: number | null, base = "/booking-list") =>
+  useQuery({ queryKey: [...upcomingKeys.detail(id ?? 0), base] as const, queryFn: () => apiRequest<BookingDetail>(`${base}/${id}`), enabled: id !== null, gcTime: 0, staleTime: 0, refetchOnWindowFocus: false });
 
 type Request = { path: string; method: "POST" | "PUT" | "DELETE"; body?: unknown };
 type Made = { id: number; bookingNo: string; startDate: string; endDate: string };
@@ -154,24 +159,27 @@ export interface ConfirmationOptions {
   maxLength: { guestName: number; email: number };
 }
 export interface ConfirmationResult { id: number; simulated: boolean; results: { kind: "bookedBy" | "guest" | "other"; name: string; sent: string[]; skipped: boolean }[] }
-export type ConfirmationBody = { bookedBy: boolean; guestIds: number[]; others: { name: string; phone: string; email: string }[] };
+/** A person typed into the "Custom" row of the send dialogs: each channel goes to exactly what is typed for it. */
+export interface CustomPerson { name: string; sms: string; whatsapp: string; email: string }
+export type ConfirmationBody = { bookedBy: boolean; guestIds: number[]; via: Record<string, Channels>; others: CustomPerson[] };
 /** "confirmation" = the booking confirmation; "vehicle" = the vehicle and driver details (same people, other text). */
 export type MessageKind = "confirmation" | "vehicle";
 const KIND_PATH: Record<MessageKind, string> = { confirmation: "confirmation", vehicle: "vehicle-details" };
 export const useConfirmationOptions = (id: number, kind: MessageKind = "confirmation") =>
   useQuery({ queryKey: [...upcomingKeys.all, KIND_PATH[kind], id] as const, queryFn: () => apiRequest<ConfirmationOptions>(`/booking-list/${id}/${KIND_PATH[kind]}`), gcTime: 0, staleTime: 0, refetchOnWindowFocus: false });
-export const useSendConfirmation = (kind: MessageKind = "confirmation") => useAction<{ id: number } & ConfirmationBody, ConfirmationResult>((v) => ({ path: `/${v.id}/${KIND_PATH[kind]}`, method: "POST", body: { bookedBy: v.bookedBy, guestIds: v.guestIds, others: v.others } }));
+export const useSendConfirmation = (kind: MessageKind = "confirmation") => useAction<{ id: number } & ConfirmationBody, ConfirmationResult>((v) => ({ path: `/${v.id}/${KIND_PATH[kind]}`, method: "POST", body: { bookedBy: v.bookedBy, guestIds: v.guestIds, via: v.via, others: v.others } }));
 export interface DetailsOptions {
   bookingNo: string; message: string; channels: { other: Channels };
   supplier: { name: string; phone: string; email: string } | null; driver: { name: string; phone: string; email: string } | null;
   maxLength: { guestName: number; email: number };
 }
 export interface DetailsResult { id: number; simulated: boolean; results: { kind: "supplier" | "driver" | "other"; name: string; sent: string[]; skipped: boolean }[] }
-export type DetailsBody = { supplier: boolean; driver: boolean; others: { name: string; phone: string; email: string }[] };
+export type DetailsBody = { supplier: boolean; driver: boolean; via: Record<string, Channels>; others: CustomPerson[] };
 export const useDetailsOptions = (id: number) =>
   useQuery({ queryKey: [...upcomingKeys.all, "guest-details", id] as const, queryFn: () => apiRequest<DetailsOptions>(`/booking-list/${id}/guest-details`), gcTime: 0, staleTime: 0, refetchOnWindowFocus: false });
-export const useSendDetails = () => useAction<{ id: number } & DetailsBody, DetailsResult>((v) => ({ path: `/${v.id}/guest-details`, method: "POST", body: { supplier: v.supplier, driver: v.driver, others: v.others } }));
+export const useSendDetails = () => useAction<{ id: number } & DetailsBody, DetailsResult>((v) => ({ path: `/${v.id}/guest-details`, method: "POST", body: { supplier: v.supplier, driver: v.driver, via: v.via, others: v.others } }));
 export const useUndispatchBooking = () => useAction((v: { id: number }) => ({ path: `/${v.id}/undispatch`, method: "POST", body: {} }));
+export const useSlipReceived = () => useAction((v: { id: number }) => ({ path: `/${v.id}/slip-received`, method: "POST", body: {} }));
 export const useDispatchBooking = () => useAction((v: { id: number }) => ({ path: `/${v.id}/dispatch`, method: "POST", body: {} }));
 export const useSetConfirmed = () => useAction((v: { id: number; confirmed: boolean }) => ({ path: `/${v.id}/${v.confirmed ? "confirm" : "unconfirm"}`, method: "POST", body: {} }));
 /** `re` = re-allotting an Allotted booking (the server wants the flag, so a stale screen cannot overwrite an allotment). */
@@ -186,7 +194,7 @@ export const useSupplierParts = (id: number) =>
   useQuery({ queryKey: [...upcomingKeys.all, "allot-parts", id] as const, queryFn: () => apiRequest<SupplierParts>(`/booking-list/${id}/allot-parts`), gcTime: 0, staleTime: 0, refetchOnWindowFocus: false });
 export const useSetSupplierParts = () => useAction((v: { id: number } & Pick<SupplierAllotBody, "vehicle" | "driver">) => ({ path: `/${v.id}/allot/parts`, method: "POST", body: { vehicle: v.vehicle, driver: v.driver } }));
 export const useClearAllotment = () => useAction((v: { id: number }) => ({ path: `/${v.id}/allot/clear`, method: "POST", body: {} }));
-export type SupplierAllotBody = { supplierId: number; vehicle?: { id: number } | { typeId: number; vehicleNo: string }; driver?: { id: number } | { name: string; mobile: string; mobile2: string } };
+export type SupplierAllotBody = { supplierId: number; vehicle?: { id: number } | { typeId: number; vehicleNo: string }; driver?: { id: number } | { name: string; mobile: string } };
 export const useAllotSupplier = () => useAction((v: { id: number; reallot?: boolean } & SupplierAllotBody) => ({ path: `/${v.id}/allot/supplier`, method: "POST", body: { supplierId: v.supplierId, vehicle: v.vehicle, driver: v.driver, reallot: v.reallot } }));
 export const useAddGuest = () => useAction((v: { id: number; name: string; phone: string; email: string; externalId: string }) => ({ path: `/${v.id}/guests`, method: "POST", body: { name: v.name, phone: v.phone, email: v.email, externalId: v.externalId } }));
 export const useRemoveGuest = () => useAction((v: { id: number; guestId: number }) => ({ path: `/${v.id}/guests/${v.guestId}`, method: "DELETE" }));

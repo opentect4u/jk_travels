@@ -4,15 +4,16 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import { encodeId } from "@/lib/utils/idToken";
-import { Ban, CircleCheck, CircleOff, Eraser, Repeat2, Send, Truck, Copy, Eye, FileText, Mail, MessageSquareShare, MessageSquareText, Printer, Tags, Undo2, UsersRound } from "lucide-react";
+import { Ban, Plus, CircleCheck, CircleOff, Eraser, Repeat2, Send, Truck, Copy, Eye, FileText, Mail, MessageSquareShare, MessageSquareText, Printer, Tags, Undo2, UsersRound } from "lucide-react";
 import { ServerDataTable, type Column } from "@/components/admin/table/ServerDataTable";
 import { ActionMenu, type ActionItem } from "@/components/admin/ui/ActionMenu";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
+import { btnPrimary } from "@/components/admin/ui/buttons";
 import { useUpcomingOptions, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
 import { cn } from "@/lib/utils/cn";
 import { AllotDialog, ClearAllotmentDialog, SupplierPartsDialog } from "./AllotDialog";
 import { BookingView } from "./BookingView";
-import { CancelDialog, ConfirmDialog, DispatchDialog, UndispatchDialog, CloneDialog, GuestsDialog, LabelsDialog, RemarksDialog } from "./Dialogs";
+import { SlipReceivedDialog, CancelDialog, ConfirmDialog, DispatchDialog, UndispatchDialog, CloneDialog, GuestsDialog, LabelsDialog, RemarksDialog } from "./Dialogs";
 import { DownloadMenu } from "./DownloadMenu";
 import { useKeptFilters } from "./FiltersKeeper";
 import { FilterBar, blankFilters, filtersToExtra, frameProblem, type Filters } from "./FilterBar";
@@ -23,7 +24,7 @@ import { DutySlipDialog, PlacardDialog } from "./Prints";
 import { rowTint } from "./shared";
 import { BookingCell, CustomerCell, DateCell, DriverCell, GuestCell, LocationCell, RemarksCell, StatusCell, VehicleCell } from "./Cells";
 
-type Action = "view" | "allot" | "reallot" | "clearAllot" | "parts" | "dispatch" | "undispatch" | "sendConfirmation" | "sendDetails" | "sendVehicle" | "afterAllot" | "unconfirm" | "confirm" | "labels" | "remarks" | "guests" | "dutyslip" | "placard" | "clone" | "cancel" | "edit";
+type Action = "view" | "allot" | "reallot" | "clearAllot" | "parts" | "dispatch" | "undispatch" | "slipReceived" | "sendConfirmation" | "sendDetails" | "sendVehicle" | "afterAllot" | "unconfirm" | "confirm" | "labels" | "remarks" | "guests" | "dutyslip" | "placard" | "clone" | "cancel" | "edit";
 
 /** The ▾ menu of a row; each entry shows only for a user who has that operation (page "upcoming-bookings"). */
 const menuItems = (r: UpcomingRow, open: (a: Action, r: UpcomingRow) => void): ActionItem[] => {
@@ -31,7 +32,7 @@ const menuItems = (r: UpcomingRow, open: (a: Action, r: UpcomingRow) => void): A
   const view: ActionItem = { label: "View booking", icon: <Eye className="size-4" />, onSelect: () => open("view", r), perm: { page: P, op: "view" } };
   // a booking that is cancelled, dispatched or further along can only be viewed
   // a dispatched booking can only be viewed, or have its dispatch cancelled (back to Allotted)
-  if (r.status === "4") return [view, { label: "Send details to customer & guest", icon: <Mail className="size-4" />, onSelect: () => open("sendVehicle", r), perm: { page: P, op: "notify" } }, { label: "Send details to supplier & driver", icon: <MessageSquareShare className="size-4" />, onSelect: () => open("sendDetails", r), perm: { page: P, op: "notify" } }, { label: "Cancel dispatch", icon: <Undo2 className="size-4" />, onSelect: () => open("undispatch", r), perm: { page: P, op: "dispatch" }, danger: true }];
+  if (r.status === "4") return [view, { label: "Send details to customer & guest", icon: <Mail className="size-4" />, onSelect: () => open("sendVehicle", r), perm: { page: P, op: "notify" } }, { label: "Send details to supplier & driver", icon: <MessageSquareShare className="size-4" />, onSelect: () => open("sendDetails", r), perm: { page: P, op: "notify" } }, { label: "Duty slip received", icon: <FileText className="size-4" />, onSelect: () => open("slipReceived", r), perm: { page: P, op: "dispatch" } }, { label: "Cancel dispatch", icon: <Undo2 className="size-4" />, onSelect: () => open("undispatch", r), perm: { page: P, op: "dispatch" }, danger: true }];
   if (r.status !== "2" && r.status !== "3") return [view];
   return [
     view,
@@ -70,7 +71,7 @@ const columnsFor = (open: (a: Action, r: UpcomingRow) => void, showBranch: boole
   { key: "driver", header: "Driver", hideBelow: "xl", width: "w-[9%]", cell: (r) => <DriverCell r={r} /> },
   { key: "location", header: "Location", sortable: true, sortKey: "city", hideBelow: "xl", width: "w-[10%]", cell: (r) => <LocationCell r={r} /> },
   { key: "remarks", header: "Remarks", hideBelow: "xl", width: "w-[9%]", cell: (r) => <RemarksCell r={r} /> },
-  { key: "status", header: "Status", sortable: true, hideBelow: "lg", width: "w-[10%]", cell: (r) => <StatusCell r={r} onAllot={(row) => open("allot", row)} onParts={(row) => open("parts", row)} onDispatch={(row) => open("dispatch", row)} /> },
+  { key: "status", header: "Status", sortable: true, hideBelow: "lg", width: "w-[10%]", cell: (r) => <StatusCell r={r} onAllot={(row) => open("allot", row)} onParts={(row) => open("parts", row)} onDispatch={(row) => open("dispatch", row)} onSlip={(row) => open("slipReceived", row)} /> },
   {
     key: "actions", header: <span className="sr-only sm:not-sr-only">Action</span>, align: "right", width: "w-28 sm:w-32",
     cell: (r) => (
@@ -113,12 +114,17 @@ function Screen({ options, tab }: { options: UpcomingOptions; tab: string }) {
 
   return (
     <>
-      <PageHeader title={tab === "all" ? "All bookings" : `${options.tabs.find((t) => t.value === tab)?.label ?? ""} bookings`} description="Bookings in the chosen dates, newest date first. Today and tomorrow are shown to begin with." actions={can("upcoming-bookings", "export") && !problem ? <DownloadMenu extra={extra} /> : undefined} />
+      <PageHeader title={tab === "all" ? "All bookings" : `${options.tabs.find((t) => t.value === tab)?.label ?? ""} bookings`} description="Bookings in the chosen dates, newest date first. Today and tomorrow are shown to begin with." actions={(can("bookings", "add") || (can("upcoming-bookings", "export") && !problem)) ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {can("bookings", "add") && <Link href="/admin/booking/new" className={btnPrimary}><Plus className="size-4" aria-hidden />Add new Booking</Link>}
+          {can("upcoming-bookings", "export") && !problem && <DownloadMenu extra={extra} />}
+        </div>
+      ) : undefined} />
       <StatusTabs tabs={options.tabs} value={tab} />
       <FilterBar value={filters} onChange={setFilters} options={options} onReset={() => setFilters(null)} isDefault={isDefault} />
       <Legend soon={options.soonMinutes} />
       <ServerDataTable<UpcomingRow>
-        queryKey="upcoming-bookings" endpoint="/booking-list" columns={columns} rowKey={(r) => r.id} defaultSort="date" defaultDir="desc"
+        queryKey="upcoming-bookings" endpoint="/booking-list" columns={columns} rowKey={(r) => r.id} defaultSort="garage" defaultDir="asc"
         searchPlaceholder="Search booking no., customer, guest, car, driver…" extra={extra} enabled={!problem} disabledMessage={problem ?? ""}
         dense refetchSeconds={options.refreshSeconds} rowClassName={(r) => rowTint(r.alert)}
         emptyTitle={`No ${tab === "all" ? "" : `${options.tabs.find((t) => t.value === tab)?.label.toLowerCase()} `}bookings`} emptyHint="Nothing matches these dates and filters. Try a wider date range."
@@ -130,6 +136,7 @@ function Screen({ options, tab }: { options: UpcomingOptions; tab: string }) {
       {dialog?.action === "sendVehicle" && <ConfirmationDialog kind="vehicle" row={dialog.row} onClose={advance} />}
       {dialog?.action === "sendDetails" && <GuestDetailsDialog row={dialog.row} onClose={advance} />}
       {dialog?.action === "sendConfirmation" && <ConfirmationDialog row={dialog.row} onClose={close} />}
+      {dialog?.action === "slipReceived" && <SlipReceivedDialog row={dialog.row} onClose={close} />}
       {dialog?.action === "undispatch" && <UndispatchDialog row={dialog.row} onClose={close} />}
       {dialog?.action === "dispatch" && <DispatchDialog row={dialog.row} onClose={close} onNext={({ details, vehicle, print }) => { const steps: Action[] = [...(details ? ["sendDetails" as const] : []), ...(vehicle ? ["sendVehicle" as const] : []), ...(print ? ["dutyslip" as const] : [])]; setAfter(steps.slice(1)); open(steps[0], dialog.row); }} />}
       {dialog?.action === "parts" && <SupplierPartsDialog row={dialog.row} options={options} onClose={close} onDone={allotted} />}

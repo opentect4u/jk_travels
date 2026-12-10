@@ -102,6 +102,7 @@ export interface RateFormOptions {
   vehicleTypes: { id: number; name: string }[];
   dutyTypes: { id: number; name: string }[];
   billingPatterns: { id: number; name: string }[];
+  defaultBillingPatternId: number;
   maxAmount: number;
 }
 
@@ -179,9 +180,9 @@ export function useSaveRateSet(id: number, setId?: number) {
 
 // ---- the rate card screen (contract dates + vehicle group + city -> duty chart, allowances, early start & night) -----------------
 export interface Contract { id: number; fromDate: string; toDate: string; period: Period }
-export interface CardDivision { id: number; name: string; customerName: string; billingPatternId: number | null; active: boolean }
+export interface CardDivision { id: number; name: string; customerName: string; active: boolean }
 export interface DivisionContracts { division: CardDivision; contracts: Contract[]; lastEnd: string | null }
-export interface RateCard { set: RateSet | null; dutyTypes: { id: number; name: string; minHr: number | null; minKm: number | null }[] }
+export interface RateCard { set: RateSet | null; dutyTypes: { id: number; name: string; minHr: number | null; minKm: number | null }[]; billingPatterns: { id: number; name: string }[]; defaultBillingPatternId: number }
 
 export const useDivisionContracts = (divisionId: number | null) =>
   useQuery({ queryKey: [...agreementKeys.all, "contracts", divisionId ?? 0], queryFn: () => apiRequest<DivisionContracts>(`/division-rates/division/${divisionId}`), enabled: divisionId !== null, retry: false, gcTime: 0, staleTime: 0, refetchOnWindowFocus: false });

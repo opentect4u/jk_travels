@@ -5,7 +5,7 @@ import { Loader2, Plus, Trash2, TriangleAlert, UserRound } from "lucide-react";
 import { FormField, SearchableMultiSelect, inputClass } from "@/components/admin/form/controls";
 import { Modal } from "@/components/admin/ui/Modal";
 import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
-import { useAddGuest, useBookingDetail, useCancelBooking, useCloneBooking, useDispatchBooking, useUndispatchBooking, useRemoveGuest, useSetConfirmed, useSetLabels, useSetRemarks, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
+import { useAddGuest, useBookingDetail, useCancelBooking, useCloneBooking, useDispatchBooking, useUndispatchBooking, useSlipReceived, useRemoveGuest, useSetConfirmed, useSetLabels, useSetRemarks, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
 import { cn } from "@/lib/utils/cn";
 import { useCan } from "@/lib/admin/permissions";
 import { dateSpan, errorText, fieldErrors, showDate } from "./shared";
@@ -96,6 +96,14 @@ export function DispatchDialog({ row, onClose, onNext }: { row: UpcomingRow; onC
   const line = (label: string, value: string | null) => <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3 py-1"><dt className="text-xs font-semibold text-slate-500">{label}</dt><dd className="font-medium text-slate-900">{value || "—"}</dd></div>;
   return (
     <Modal open onClose={onClose} size="md" title="Dispatch booking">
+      {!row.dispatchOpen ? (
+        <>
+          <div className="space-y-3 p-5">
+            <p role="alert" className="flex items-start gap-3 rounded-xl bg-red-50 p-3.5 text-sm font-medium text-red-800 ring-1 ring-red-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span>Not allowed. Booking <b className="font-mono">{row.bookingNo}</b> can be dispatched only 1 hour before its garage-out time{row.dispatchAt ? <> ({showDate(row.dispatchAt.slice(0, 10))} {row.dispatchAt.slice(11)})</> : null}. You can dispatch it from <b>{row.dispatchOpensAt}</b>.</span></p>
+          </div>
+          <Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button></Footer>
+        </>
+      ) : (<>
       <div className="space-y-4 p-5">
         <p className="text-sm text-slate-600">Booking <b className="font-mono">{row.bookingNo}</b> ({dateSpan(row.startDate, row.endDate)}, {row.customer}) will be marked <b>Dispatched</b>.</p>
         <dl className="rounded-xl bg-slate-50 px-4 py-2 ring-1 ring-slate-200">
@@ -107,6 +115,7 @@ export function DispatchDialog({ row, onClose, onNext }: { row: UpcomingRow; onC
         <Banner text={save.isError ? errorText(save.error) : null} />
       </div>
       <Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button><button type="button" disabled={save.isPending} onClick={() => save.mutate({ id: row.id }, { onSuccess: steps.details || steps.vehicle || steps.print ? () => onNext(steps) : onClose })} className={btnPrimary}><Saving busy={save.isPending} label={steps.details || steps.vehicle || steps.print ? "Dispatch & continue" : "Dispatch"} /></button></Footer>
+      </>)}
     </Modal>
   );
 }
@@ -121,6 +130,20 @@ export function UndispatchDialog({ row, onClose }: { row: UpcomingRow; onClose: 
         <Banner text={save.isError ? errorText(save.error) : null} />
       </div>
       <Footer><button type="button" className={btnOutline} onClick={onClose}>Keep dispatched</button><button type="button" disabled={save.isPending} onClick={() => save.mutate({ id: row.id }, { onSuccess: onClose })} className={btnPrimary}><Saving busy={save.isPending} label="Cancel dispatch" /></button></Footer>
+    </Modal>
+  );
+}
+
+/** The signed duty slip is back: the booking moves on to Sales - Duties > Duty Slip Received. */
+export function SlipReceivedDialog({ row, onClose }: { row: UpcomingRow; onClose: () => void }) {
+  const save = useSlipReceived();
+  return (
+    <Modal open onClose={onClose} size="md" title="Duty slip received">
+      <div className="space-y-4 p-5">
+        <p className="flex items-start gap-3 rounded-xl bg-amber-50 p-3.5 text-sm text-amber-900 ring-1 ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span>Mark the duty slip of booking <b className="font-mono">{row.bookingNo}</b> as received? The booking then leaves this list and appears in Sales &ndash; Duties &rarr; Duty Slip Received.</span></p>
+        <Banner text={save.isError ? errorText(save.error) : null} />
+      </div>
+      <Footer><button type="button" className={btnOutline} onClick={onClose}>Not yet</button><button type="button" disabled={save.isPending} onClick={() => save.mutate({ id: row.id }, { onSuccess: onClose })} className={btnPrimary}>{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}Duty slip received</button></Footer>
     </Modal>
   );
 }

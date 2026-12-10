@@ -60,6 +60,7 @@ export function RateSetForm({ agreementId, agreementToken, set }: { agreementId:
 
   const cityOptions = useMemo(() => (opts?.cities ?? []).map((c) => ({ value: String(c.id), label: c.state ? `${c.name}, ${c.state}` : c.name })), [opts]);
   const vehicleOptions = useMemo(() => (opts?.vehicleTypes ?? []).map((v) => ({ value: String(v.id), label: v.name })), [opts]);
+  const pattern = values.billingPatternId || String(opts?.defaultBillingPatternId ?? ""); // Pan India Type until another is chosen
   const patternOptions = useMemo(() => (opts?.billingPatterns ?? []).map((b) => ({ value: String(b.id), label: b.name })), [opts]);
   const dutyOptions = (current: string) => {
     const taken = new Set(duties.map((d) => d.dutyTypeId).filter((v) => v && v !== current));
@@ -71,7 +72,7 @@ export function RateSetForm({ agreementId, agreementToken, set }: { agreementId:
     const e: Errors = {};
     if (!editing && !values.cityId) e.cityId = "Select the city.";
     if (!editing && !values.vehicleTypeId) e.vehicleTypeId = "Select the vehicle type.";
-    if (!values.billingPatternId) e.billingPatternId = "Select the billing pattern.";
+    if (!pattern) e.billingPatternId = "Select the billing pattern.";
     for (const k of ["overTime", "outstation", "outstationOvernight", "sunday", "earlyStart", "night", "extraDuty", "driverDaily"] as const) if (values[k] === "") e[k] = "Enter an amount (0 if none).";
     if (!values.earlyStartTime) e.earlyStartTime = "Enter the time.";
     if (!values.nightTime) e.nightTime = "Enter the time.";
@@ -96,7 +97,7 @@ export function RateSetForm({ agreementId, agreementToken, set }: { agreementId:
     setErrors(e);
     if (Object.keys(e).length) return focusFirst(e);
     const body = {
-      ...values,
+      ...values, billingPatternId: pattern,
       ...(editing ? { cityId: undefined, vehicleTypeId: undefined } : {}),
       duties: duties.map(({ key: _k, ...d }) => d), // eslint-disable-line @typescript-eslint/no-unused-vars
     };
@@ -139,7 +140,7 @@ export function RateSetForm({ agreementId, agreementToken, set }: { agreementId:
                 : <SearchableSelect {...a} name="vehicleTypeId" value={values.vehicleTypeId} onChange={(v) => set1({ vehicleTypeId: v })} options={vehicleOptions} placeholder={opts ? "Select vehicle type" : "Loading…"} searchPlaceholder="Search vehicle type…" disabled={!opts} error={errors.vehicleTypeId} />}
             </FormField>
             <FormField label="Billing pattern" required error={errors.billingPatternId} className="sm:col-span-2">
-              {(a) => <SegmentedField {...a} name="billingPatternId" value={values.billingPatternId} onChange={(v) => set1({ billingPatternId: v })} options={patternOptions} error={errors.billingPatternId} />}
+              {(a) => <SegmentedField {...a} name="billingPatternId" value={pattern} onChange={(v) => set1({ billingPatternId: v })} options={patternOptions} error={errors.billingPatternId} />}
             </FormField>
           </FormSection>
 

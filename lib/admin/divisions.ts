@@ -37,15 +37,12 @@ export interface DivisionDetail extends Notify {
   mobile: string;
   email: string;
   active: boolean;
-  /** null for divisions saved before billing patterns existed. */
-  billingPatternId: number | null;
   branchId: number;
   branchName: string | null;
   addresses: number;
 }
 
 export interface DivisionFormOptions {
-  billingPatterns: { id: number; name: string }[];
   customers: { id: number; name: string; branchId: number; branchName: string | null; active: boolean }[];
   /** Global mode: show the branch next to each customer, because the same name can exist in several branches. */
   showBranch: boolean;

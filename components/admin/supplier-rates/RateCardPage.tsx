@@ -2,10 +2,10 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, CalendarPlus, CalendarRange, CheckCircle2, CircleAlert, Clock, IndianRupee, ListChecks, Loader2, Lock, Pencil, Save } from "lucide-react";
+import { ArrowLeft, CalendarPlus, CalendarRange, CheckCircle2, CircleAlert, Clock, IndianRupee, ListChecks, Loader2, Lock, Pencil, Receipt, Save } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { btnOutline, btnPrimary, btnSmall } from "@/components/admin/ui/buttons";
-import { FormField, FormSection, SearchableSelect, inputClass } from "@/components/admin/form/controls";
+import { FormField, FormSection, SearchableSelect, SegmentedField, inputClass } from "@/components/admin/form/controls";
 import { ApiError } from "@/lib/api/client";
 import { useDecodedId } from "@/lib/admin/useDecodedId";
 import {
@@ -133,7 +133,7 @@ function Loaded({ data }: { data: SupplierContracts }) {
       {card.data && vehicleId && (
         <CardForm
           key={`${contract.id}-${city}-${vehicleId}-${card.dataUpdatedAt}`}
-          agreementId={contract.id} cityId={city} vehicleTypeId={vehicleId} card={card.data} supplierHasPattern={supplier.billingPatternId !== null}
+          agreementId={contract.id} cityId={city} vehicleTypeId={vehicleId} card={card.data}
           saved={notice === "Rates saved."} onSaved={() => setNotice("Rates saved.")}
         />
       )}
@@ -224,8 +224,8 @@ function initial(card: RateCard) {
   return { values, duties };
 }
 
-function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern, saved, onSaved }: {
-  agreementId: number; cityId: string; vehicleTypeId: string; card: RateCard; supplierHasPattern: boolean; saved: boolean; onSaved: () => void;
+function CardForm({ agreementId, cityId, vehicleTypeId, card, saved, onSaved }: {
+  agreementId: number; cityId: string; vehicleTypeId: string; card: RateCard; saved: boolean; onSaved: () => void;
 }) {
   const save = useSaveRateCard(agreementId);
   const formRef = useRef<HTMLFormElement>(null);
@@ -233,7 +233,9 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
   const [values, setValues] = useState<Values>(start.values);
   const [duties, setDuties] = useState<DutyState[]>(start.duties);
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [formError, setFormError] = useState<string | null>(supplierHasPattern ? null : "This supplier has no billing pattern yet. Set it on the supplier's edit page before saving rates.");
+  const [formError, setFormError] = useState<string | null>(null);
+  const [billingPatternId, setBillingPatternId] = useState(card.set ? String(card.set.billingPatternId) : String(card.defaultBillingPatternId)) // new rates start as Pan India Type;
+  const patternOptions = useMemo(() => card.billingPatterns.map((b) => ({ value: String(b.id), label: b.name })), [card.billingPatterns]);
 
   const clear = (...keys: string[]) => setErrors((e) => { const n = { ...e }; for (const k of keys) delete n[k]; return n; });
   const set1 = (patch: Partial<Values>) => { setValues((v) => ({ ...v, ...patch })); clear(...Object.keys(patch)); };
@@ -250,7 +252,9 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
 
   /** Allowances, early start and night are optional: a blank amount is saved as 0 and a blank time as 06:00 / 22:00 (the server does the same). */
   function validate() {
-    return {} as Record<string, string>;
+    const e: Record<string, string> = {};
+    if (!billingPatternId) e.billingPatternId = "Select the billing pattern.";
+    return e;
   }
   const focusFirst = (e: Record<string, string>) => {
     const first = Object.keys(e)[0];
@@ -265,7 +269,7 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
     setErrors(e);
     if (Object.keys(e).length) return focusFirst(e);
     try {
-      await save.mutateAsync({ cityId, vehicleTypeId, ...values, duties: duties.map(({ name: _n, ...d }) => d) }); // eslint-disable-line @typescript-eslint/no-unused-vars
+      await save.mutateAsync({ cityId, vehicleTypeId, billingPatternId, ...values, duties: duties.map(({ name: _n, ...d }) => d) }); // eslint-disable-line @typescript-eslint/no-unused-vars
       onSaved();
     } catch (err) {
       if (err instanceof ApiError && Object.keys(err.fields).length) { setErrors(err.fields); focusFirst(err.fields); setFormError(err.fields.billingPatternId ?? "Please correct the highlighted fields."); }
@@ -294,6 +298,12 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
       {saved && !formError && <div role="status" className="flex items-center gap-2 rounded-xl bg-emerald-50 px-4 py-3 text-sm font-medium text-emerald-800 ring-1 ring-emerald-200"><CheckCircle2 className="size-5 shrink-0" /> Rates saved.</div>}
       {formError && <div role="alert" className="flex items-start gap-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200"><CircleAlert className="mt-0.5 size-5 shrink-0" /> {formError}</div>}
       {!card.set && <p className="rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-800 ring-1 ring-sky-200">No rates are saved for this vehicle group and city in this contract yet. Fill them in below.</p>}
+
+      <FormSection icon={<Receipt className="size-5" />} title="Billing pattern" description="How the bills for this vehicle group and city are prepared.">
+        <FormField label="Billing pattern" required error={errors.billingPatternId} className="sm:col-span-2">
+          {(a) => <SegmentedField {...a} name="billingPatternId" value={billingPatternId} onChange={(v) => { setBillingPatternId(v); clear("billingPatternId"); }} options={patternOptions} error={errors.billingPatternId} />}
+        </FormField>
+      </FormSection>
 
       <section className="rounded-2xl bg-white ring-1 ring-slate-200" aria-labelledby="duty-chart">
         <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
@@ -356,7 +366,7 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, supplierHasPattern
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-6">
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3">
           <p className="hidden text-xs text-slate-500 sm:block">Allowances are optional · you can change them later</p>
-          <button type="submit" disabled={save.isPending || !supplierHasPattern} className="ml-auto inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60">
+          <button type="submit" disabled={save.isPending} className="ml-auto inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60">
             {save.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
             {save.isPending ? "Saving…" : "Save rates"}
           </button>
