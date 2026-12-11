@@ -91,11 +91,11 @@ export const adminMenu: MenuGroup[] = [
     icon: ClipboardList,
     wide: true,
     sections: [
-      { label: "Sales – Duties", links: duties("/admin/operations/sales-duties").map((l) => (l.href.endsWith("/received") ? { ...l, perm: "sales-duty-slips" } : l)) },
+      { label: "Sales – Duties", links: duties("/admin/operations/sales-duties").map((l) => (/\/(received|unbilled|billed|all)$/.test(l.href) ? { ...l, perm: "sales-duty-slips" } : l)) },
       { label: "Sales – Invoice", links: invoices("/admin/operations/sales-invoice", "Sales") },
       { label: "Sales – Receipts", links: payments("/admin/operations/sales-receipts", "Add Sales Receipt", "Receipts") },
       { label: "Sales – Settlement", links: settlements("/admin/operations/sales-settlement", "Sales") },
-      { label: "Purchase – Duties", links: duties("/admin/operations/purchase-duties") },
+      { label: "Purchase – Duties", links: duties("/admin/operations/purchase-duties").map((l) => (/\/(received|unbilled|billed|all)$/.test(l.href) ? { ...l, perm: "purchase-duty-slips" } : l)) },
       { label: "Purchase – Invoice", links: invoices("/admin/operations/purchase-invoice", "Purchase") },
       { label: "Purchase – Payment", links: payments("/admin/operations/purchase-payment", "Add Purchase Payment", "Payments") },
       { label: "Purchase – Settlement", links: settlements("/admin/operations/purchase-settlement", "Purchase") },

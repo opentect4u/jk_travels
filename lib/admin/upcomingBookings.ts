@@ -143,7 +143,7 @@ function useAction<V, T = { id: number }>(build: (input: V) => Request) {
       return apiRequest<T>(`/booking-list${r.path}`, { method: r.method, body: r.body === undefined ? undefined : JSON.stringify(r.body), headers: { "X-CSRF-Token": await csrf() } });
     },
     // not returned: the dialog's own onSuccess (which closes it) must run at once, not after the list has been fetched again
-    onSuccess: () => { void qc.invalidateQueries({ queryKey: upcomingKeys.all }); },
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: upcomingKeys.all }); void qc.invalidateQueries({ queryKey: ["admin", "sales-duties"] }); void qc.invalidateQueries({ queryKey: ["admin", "purchase-duties"] }); }, // the duties screens reuse these actions
   });
 }
 
@@ -196,7 +196,10 @@ export const useSetSupplierParts = () => useAction((v: { id: number } & Pick<Sup
 export const useClearAllotment = () => useAction((v: { id: number }) => ({ path: `/${v.id}/allot/clear`, method: "POST", body: {} }));
 export type SupplierAllotBody = { supplierId: number; vehicle?: { id: number } | { typeId: number; vehicleNo: string }; driver?: { id: number } | { name: string; mobile: string } };
 export const useAllotSupplier = () => useAction((v: { id: number; reallot?: boolean } & SupplierAllotBody) => ({ path: `/${v.id}/allot/supplier`, method: "POST", body: { supplierId: v.supplierId, vehicle: v.vehicle, driver: v.driver, reallot: v.reallot } }));
-export const useAddGuest = () => useAction((v: { id: number; name: string; phone: string; email: string; externalId: string }) => ({ path: `/${v.id}/guests`, method: "POST", body: { name: v.name, phone: v.phone, email: v.email, externalId: v.externalId } }));
+/** `masterId` = the saved guest picked from the suggestions (its phone / email are updated when changed); without it the guest is saved as a new entry. */
+export const useAddGuest = () => useAction((v: { id: number; masterId?: number | null; name: string; phone: string; email: string; externalId: string }) => ({ path: `/${v.id}/guests`, method: "POST", body: { id: v.masterId ?? undefined, name: v.name, phone: v.phone, email: v.email, externalId: v.externalId } }));
+/** Saved guests of the booking's customer + division that match what is typed. */
+export const fetchGuestSuggestions = (id: number, q: string) => apiRequest<{ rows: { id: number; name: string; phone: string; email: string }[] }>(`/booking-list/${id}/guest-suggestions?q=${encodeURIComponent(q)}`).then((r) => r.rows);
 export const useRemoveGuest = () => useAction((v: { id: number; guestId: number }) => ({ path: `/${v.id}/guests/${v.guestId}`, method: "DELETE" }));
 export const useCloneBooking = () => useAction<{ id: number; startDate: string; endDate: string }, { bookings: Made[] }>((v) => ({ path: `/${v.id}/clone`, method: "POST", body: { startDate: v.startDate, endDate: v.endDate } }));
 export const useRecordPrint = () => useAction((v: { id: number; kind: "duty-slip" | "placard" }) => ({ path: `/${v.id}/${v.kind}`, method: "POST", body: {} }));

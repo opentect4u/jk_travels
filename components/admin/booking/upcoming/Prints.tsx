@@ -5,6 +5,7 @@ import { Loader2, Printer } from "lucide-react";
 import { FormField, inputClass } from "@/components/admin/form/controls";
 import { Modal } from "@/components/admin/ui/Modal";
 import { btnPrimary } from "@/components/admin/ui/buttons";
+import { dutyBase, useDutySlip, type DutySide, type DutySlipData } from "@/lib/admin/salesDuties";
 import { useBookingDetail, useRecordPrint, type BookingDetail, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
 import { errorText, printNow, showDate } from "./shared";
 
@@ -28,17 +29,28 @@ export function DutySlipDialog({ row, onClose }: Props) {
   if (!d.data) return <Loading onClose={onClose} title="Duty slip" error={d.isError ? errorText(d.error) : undefined} />;
   return <DutySlip b={d.data} onClose={onClose} />;
 }
+/** "View duty slip" of a closed duty (Operations > Duties): the same paper form with the trip as it was entered filled in. Printing it is not recorded in the booking history. */
+export function FilledDutySlipDialog({ row, side, onClose }: { row: UpcomingRow; side: DutySide; onClose: () => void }) {
+  const d = useBookingDetail(row.id, dutyBase(side));
+  const slip = useDutySlip(row.id, side);
+  if (!d.data || !slip.data) return <Loading onClose={onClose} title="Duty slip" error={d.isError ? errorText(d.error) : slip.isError ? errorText(slip.error) : undefined} />;
+  return <DutySlip b={d.data} onClose={onClose} filled={{ side, slip: slip.data }} />;
+}
 const INK = "text-[#14308f]";
 const LINE = "border-[#14308f]";
 const Fact = ({ label, children, className = "" }: { label: string; children?: React.ReactNode; className?: string }) => (
   <p className={`break-words text-[13px] leading-snug ${className}`}><b className="font-bold">{label}:</b> {children}</p>
 );
 const Blank = ({ className = "" }: { className?: string }) => <td className={`h-9 border ${LINE} ${className}`} />;
-function DutySlip({ b, onClose }: { b: BookingDetail; onClose: () => void }) {
-  const p = usePrint(b.id, "duty-slip");
+const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+function DutySlip({ b, onClose, filled }: { b: BookingDetail; onClose: () => void; filled?: { side: DutySide; slip: DutySlipData } }) {
+  const recorded = usePrint(b.id, "duty-slip");
+  const p = filled ? { busy: false, error: null, print: printNow } : recorded;
+  const t = filled?.slip;
+  const cell = `border ${LINE} px-2 py-2 text-center text-sm`;
   const guest = b.guests[0];
   const vehicleNo = b.carNo ? `${b.carNo}${b.vehicleType ? ` (${b.vehicleType})` : ""}` : "";
-  const outTime = b.dispatchAt ? b.dispatchAt.slice(11) : "";
+  const outTime = t ? t.startTime : b.dispatchAt ? b.dispatchAt.slice(11) : "";
   const th = `border ${LINE} px-2 py-2.5 text-center text-sm font-bold`;
   const rowHead = `border ${LINE} px-2 py-2 text-center text-sm font-bold`;
   return (
@@ -90,16 +102,16 @@ function DutySlip({ b, onClose }: { b: BookingDetail; onClose: () => void }) {
             <tr><th className={th + " w-[20%]"}>Reporting</th><th className={th + " w-[20%]"}>Releasing</th></tr>
           </thead>
           <tbody>
-            <tr><th className={rowHead}>Date</th><td className={`border ${LINE} px-2 py-2 text-center text-sm`}>{showDate(b.startDate)}</td><Blank /><Blank /><Blank /><Blank /></tr>
-            <tr><th className={rowHead}>Time</th><td className={`border ${LINE} px-2 py-2 text-center text-sm`}>{outTime}</td><Blank /><Blank /><Blank /><Blank /></tr>
-            <tr><th className={rowHead}>KM.</th><Blank /><Blank /><Blank /><Blank /><Blank /></tr>
+            <tr><th className={rowHead}>Date</th><td className={cell}>{showDate(t?.startDate ?? b.startDate)}</td><Blank /><Blank />{t ? <td className={cell}>{showDate(t.endDate)}</td> : <Blank />}{t ? <td className={cell}>{t.usageDay} day(s)</td> : <Blank />}</tr>
+            <tr><th className={rowHead}>Time</th><td className={cell}>{outTime}</td><Blank /><Blank />{t ? <td className={cell}>{t.endTime}</td> : <Blank />}{t ? <td className={cell}>{t.usageHr} Hrs. : {t.usageMin} Min.</td> : <Blank />}</tr>
+            <tr><th className={rowHead}>KM.</th>{t ? <td className={cell}>{t.garageOutKm} KM</td> : <Blank />}<Blank /><Blank />{t ? <td className={cell}>{t.garageInKm} KM</td> : <Blank />}{t ? <td className={cell}>{t.usageKm} KM</td> : <Blank />}</tr>
           </tbody>
         </table>
 
         <div className={`grid grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)] border-2 ${LINE}`}>
           <div className="space-y-2.5 p-2.5 text-[13px]">
             <p className="text-center text-lg font-medium">TO BE FILLED BY USER</p>
-            <p className="font-bold">Releasing Place:</p>
+            <p className="font-bold">Releasing Place: {t && <span className="font-normal">{t.releasingPlace}</span>}</p>
             <p className="font-bold">Next Requirement:</p>
             <p className="font-bold">Suggestion:</p>
             <div className="flex items-center gap-10 font-bold">
@@ -112,10 +124,9 @@ function DutySlip({ b, onClose }: { b: BookingDetail; onClose: () => void }) {
             </div>
           </div>
           <div className={`flex flex-col border-l-2 ${LINE} p-2.5 text-[13px]`}>
-            <p className="font-bold">Toll Tax (₹):</p>
-            <p className="mt-1.5 font-bold">Parking (₹):</p>
-            <p className="mt-1.5 font-bold">Checkpost Tax (₹):</p>
-            <p className="mt-1.5 font-bold">Other Charges (₹):</p>
+            {(t ? [["Toll Tax (₹):", t.toll], ["Parking (₹):", t.parking], ["Checkpost Tax (₹):", 0], ["Other Charges (₹):", t.others]] as [string, number][] : [["Toll Tax (₹):"], ["Parking (₹):"], ["Checkpost Tax (₹):"], ["Other Charges (₹):"]] as [string, number?][]).map(([label, amount], n) => (
+              <p key={label} className={`flex justify-between font-bold ${n ? "mt-1.5" : ""}`}><span>{label}</span>{amount !== undefined && <span className="font-normal tabular-nums">{money(amount)}</span>}</p>
+            ))}
             <div className="mt-auto pt-10 text-center"><p className="text-xl font-medium">Signature of User</p><p className="text-sm">(For Parking Fees &amp; Release of Car)</p></div>
           </div>
         </div>

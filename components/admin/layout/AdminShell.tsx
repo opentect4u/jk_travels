@@ -16,7 +16,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
     <div className="flex min-h-screen flex-col">
       <ActivityTracker />
       <Topbar />
-      <main className="mx-auto w-full max-w-[1600px] flex-1 px-4 py-5 md:px-6">
+      <main className="mx-auto w-full max-w-[2400px] flex-1 px-4 py-5 md:px-6 2xl:px-8">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
           <Breadcrumbs />
           <ScopeBadge />

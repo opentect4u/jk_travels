@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { useRef, useState, type FormEvent } from "react";
 import { CalendarClock, CircleAlert, Loader2, MapPin, Save, SearchX, Users, Wallet, Wrench } from "lucide-react";
 import { FormField, FormSection, SearchableSelect, inputClass, matchHour } from "@/components/admin/form/controls";
@@ -13,7 +13,7 @@ import { fetchEditPrice, useEditableBooking, useSaveBookingEdit, type EditableBo
 import { useDecodedId } from "@/lib/admin/useDecodedId";
 import { cn } from "@/lib/utils/cn";
 
-const LIST_HREF = "/admin/booking/list/upcoming";
+const UPCOMING_HREF = "/admin/booking/list/upcoming";
 type Errors = Record<string, string>;
 const RATES = [["minHr", "Min Hr", false], ["minKm", "Min KM", false], ["basicRate", "Basic rate", true], ["extraHrRate", "Extra Hr rate", true], ["extraKmRate", "Extra KM rate", true]] as const;
 const ALLOWANCES = [["overTimePerHour", "Overtime per hour"], ["outstationAllowance", "Outstation allowance"], ["outstationOvernightAllowance", "Outstation overnight allowance"], ["sundayAllowance", "Sunday allowance"],
@@ -22,7 +22,14 @@ const opt = (l: { id: number; label: string }[]) => l.map((x) => ({ value: Strin
 const showDate = (s: string) => s.split("-").reverse().join("-");
 
 /** /admin/booking/[id]/edit (the URL holds an encrypted token, not the id) */
+/** Where Back / Save return to: the screen that opened the page (?back=, only an admin Operations address), else Upcoming. */
+function useBackHref() {
+  const back = useSearchParams().get("back");
+  return back && /^\/admin\/operations\/[a-z-]+\/[a-z]+$/.test(back) ? back : UPCOMING_HREF;
+}
+
 export function EditBookingPage() {
+  const LIST_HREF = useBackHref();
   const { id: token } = useParams<{ id: string }>();
   const decoded = useDecodedId("booking", token);
   const { data, error, isPending } = useEditableBooking(decoded.id);
@@ -50,6 +57,7 @@ export function EditBookingPage() {
 }
 
 function EditForm({ booking: b, options }: { booking: EditableBooking; options: EditOptions }) {
+  const LIST_HREF = useBackHref();
   const router = useRouter();
   const save = useSaveBookingEdit(b.id);
   const formRef = useRef<HTMLFormElement>(null);

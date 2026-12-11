@@ -5,7 +5,8 @@ import { Loader2, Plus, Trash2, TriangleAlert, UserRound } from "lucide-react";
 import { FormField, SearchableMultiSelect, inputClass } from "@/components/admin/form/controls";
 import { Modal } from "@/components/admin/ui/Modal";
 import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
-import { useAddGuest, useBookingDetail, useCancelBooking, useCloneBooking, useDispatchBooking, useUndispatchBooking, useSlipReceived, useRemoveGuest, useSetConfirmed, useSetLabels, useSetRemarks, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
+import { fetchGuestSuggestions, useAddGuest, useBookingDetail, useCancelBooking, useCloneBooking, useDispatchBooking, useUndispatchBooking, useSlipReceived, useRemoveGuest, useSetConfirmed, useSetLabels, useSetRemarks, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
+import { NameSuggest } from "@/components/admin/booking/NameSuggest";
 import { cn } from "@/lib/utils/cn";
 import { useCan } from "@/lib/admin/permissions";
 import { dateSpan, errorText, fieldErrors, showDate } from "./shared";
@@ -167,13 +168,14 @@ export function ConfirmDialog({ row, confirm, onClose }: { row: UpcomingRow; con
 export function GuestsDialog({ row, options, onClose }: Props) {
   const d = useBookingDetail(row.id);
   const add = useAddGuest(), remove = useRemoveGuest();
-  const [g, setG] = useState({ name: "", phone: "", email: "", externalId: "" });
+  const blank = { masterId: null as number | null, name: "", phone: "", email: "", externalId: "" };
+  const [g, setG] = useState(blank);
   const errors = fieldErrors(add.error);
   const guests = d.data?.guests ?? [];
-  const submit = () => add.mutate({ id: row.id, ...g }, { onSuccess: () => { setG({ name: "", phone: "", email: "", externalId: "" }); void d.refetch(); } });
+  const submit = () => add.mutate({ id: row.id, ...g }, { onSuccess: () => { setG(blank); void d.refetch(); } });
   const del = (guestId: number) => remove.mutate({ id: row.id, guestId }, { onSuccess: () => void d.refetch() });
-  const field = (key: keyof typeof g, label: string, extra?: { type?: string; max?: number }) => (
-    <FormField label={label} required={key === "name"} error={errors[key]}>{(a) => <input {...a} type={extra?.type ?? "text"} maxLength={extra?.max} value={g[key]} onChange={(e) => setG({ ...g, [key]: e.target.value })} className={inputClass(errors[key])} />}</FormField>
+  const field = (key: "phone" | "email" | "externalId", label: string, extra?: { type?: string; max?: number }) => (
+    <FormField label={label} error={errors[key]}>{(a) => <input {...a} type={extra?.type ?? "text"} maxLength={extra?.max} value={g[key]} onChange={(e) => setG({ ...g, [key]: key === "phone" ? e.target.value.replace(/\D/g, "") : e.target.value })} className={inputClass(errors[key])} />}</FormField>
   );
   return (
     <Modal open onClose={onClose} size="lg" title="Add / remove guests">
@@ -193,7 +195,10 @@ export function GuestsDialog({ row, options, onClose }: Props) {
         <Banner text={remove.isError ? errorText(remove.error) : null} />
         <fieldset className="rounded-xl bg-slate-50 p-4 ring-1 ring-slate-200" disabled={guests.length >= options.maxGuests}>
           <legend className="px-1 text-xs font-bold uppercase tracking-wider text-slate-500">Add a guest {guests.length >= options.maxGuests && `(limit of ${options.maxGuests} reached)`}</legend>
-          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2">{field("name", "Guest name", { max: options.maxLength.guestName })}{field("phone", "Phone", { type: "tel", max: options.phoneDigits.max })}{field("email", "Email", { type: "email", max: options.maxLength.email })}{field("externalId", "ID", { max: options.maxLength.externalId })}</div>
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 sm:grid-cols-2"><FormField label="Guest name" required error={errors.name} aside={g.masterId !== null ? <span className="text-emerald-600">Saved · phone / email are updated</span> : g.name.trim() ? <span className="text-amber-600">New entry</span> : null}>
+            {(a) => <NameSuggest {...a} name="guest.name" value={g.name} maxLength={options.maxLength.guestName} placeholder="Type or choose" error={errors.name} load={(q) => fetchGuestSuggestions(row.id, q)}
+              onText={(t) => setG(g.masterId === null ? { ...g, name: t } : { ...g, name: t, masterId: null, phone: "", email: "" })} onPick={(r) => setG({ ...g, masterId: r.id, name: r.name, phone: r.phone, email: r.email })} />}
+          </FormField>{field("phone", "Phone", { type: "tel", max: options.phoneDigits.max })}{field("email", "Email", { type: "email", max: options.maxLength.email })}{field("externalId", "ID", { max: options.maxLength.externalId })}</div>
           <div className="mt-3 flex justify-end"><button type="button" className={btnPrimary} disabled={add.isPending || !g.name.trim()} onClick={submit}>{add.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Plus className="size-4" aria-hidden />} Add guest</button></div>
         </fieldset>
       </div>
