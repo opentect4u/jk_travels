@@ -59,7 +59,9 @@ const ROW_COLS = `bd.booking_details_id AS id, bd.booking_no AS "bookingNo", bd.
   to_char(bd.start_date, 'YYYY-MM-DD') AS "startDate", to_char(bd.end_date, 'YYYY-MM-DD') AS "endDate", rt.reporting_time AS "reportingTime", dr.esimate_drop_time AS "dropTime",
   to_char(${DISPATCH_AT}, 'YYYY-MM-DD HH24:MI') AS "dispatchAt", ${DISPATCH_OPEN} AS "dispatchOpen", to_char(${DISPATCH_OPENS_AT}, 'DD-MM-YYYY HH24:MI') AS "dispatchOpensAt",
   btrim(c.company_name) AS customer, btrim(d.division_name) AS division, br.company_name AS branch,
-  bd.name AS "personName", bd.contact_no AS "personPhone",
+  bd.name AS "personName", bd.contact_no AS "personPhone", NULLIF(btrim(bd.email), '') AS "personEmail",
+  NULLIF(btrim(v.owner_name), '') AS "supplierOwner", NULLIF(btrim(v.contact_no1), '') AS "supplierPhone",
+  (SELECT btrim(avt.vehicle_type) FROM public.md_vehicle_type avt WHERE avt.vehicle_type_id = bd.allot_vehicle_type_id AND bd.allot_vehicle_type_id > 0) AS "allotVehicleType",
   btrim(ci.city) AS city, btrim(vt.vehicle_type) AS "vehicleType", btrim(dty.duty_type_details) AS duty, btrim(v.vendor_name) AS supplier, btrim(g.group_name) AS "groupName", NULLIF(btrim(g.event_name), '') AS "eventName", to_char(g.event_from_date, 'YYYY-MM-DD') AS "eventFrom", to_char(g.event_to_date, 'YYYY-MM-DD') AS "eventTo", NULLIF(g.person_name, '') AS "groupPerson", NULLIF(g.person_phone, '') AS "groupPersonPhone",
   (SELECT p.name FROM public.td_booking_passengers_details p WHERE p.booking_details_id = bd.booking_details_id ORDER BY p.booking_passengers_details_id LIMIT 1) AS "guestName",
   (SELECT count(*)::int FROM public.td_booking_passengers_details p WHERE p.booking_details_id = bd.booking_details_id) AS "guestCount",
@@ -123,7 +125,7 @@ const findOne = async (id, scope, { soon, tz }, tx) => {
   const n = scope.params.length;
   const r = await f_select(
     `${ROW_COLS}, ${alertSql(n + 2, n + 3)} AS alert,
-     bd.company_details_id AS "branchId", bd.company_customer_details_id AS "customerId", bd.company_customer_division_details_id AS "divisionId", bd.booking_person_details_id AS "personId", bd.email AS "personEmail",
+     bd.company_details_id AS "branchId", bd.company_customer_details_id AS "customerId", bd.company_customer_division_details_id AS "divisionId", bd.booking_person_details_id AS "personId",
      bd.city_id AS "cityId", bd.vehicle_type_id AS "vehicleTypeId", bd.duty_type_details_id AS "dutyTypeId", bd.reporting_time_id AS "reportingTimeId", bd.esimate_drop_time_id AS "dropTimeId", bd.garage_before_time_id AS "garageBeforeId", bd.dispatch_center_id AS "dispatchCityId",
      (SELECT btrim(dc.city) FROM public.md_city dc WHERE dc.city_id = bd.dispatch_center_id) AS "dispatchCity",
      bd.short_reporting_address AS "shortReportingAddress",
