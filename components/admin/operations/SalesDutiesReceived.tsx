@@ -104,7 +104,7 @@ function Screen({ options, stage, side }: { options: UpcomingOptions; stage: Sta
     setDialog({ action, row });
   }, [router, side, stage]);
   const close = () => setDialog(null);
-  const columns = useMemo(() => splitWide(columnsFor(open, options.showBranch, stage, side), options.showBranch), [open, options.showBranch, stage, side]);
+  const columns = useMemo(() => splitWide(columnsFor(open, options.showBranch, stage, side)), [open, options.showBranch, stage, side]);
   const problem = frameProblem(filters, options.maxRangeDays);
   const isDefault = JSON.stringify(filters) === JSON.stringify(blankFilters(options));
   const extra = useMemo((): Record<string, string> => (problem ? { from: "", to: "" } : { ...filtersToExtra(filters), ...(stage !== "received" ? { billing: stage } : {}) }), [filters, problem, stage]);

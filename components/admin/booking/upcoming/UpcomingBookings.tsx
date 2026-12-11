@@ -106,7 +106,7 @@ function Screen({ options, tab }: { options: UpcomingOptions; tab: string }) {
   // a finished allotment offers to send the details (for a user who may)
   const allotted = () => { if (dialog && can("upcoming-bookings", "notify")) open("afterAllot", dialog.row); else close(); };
   const advance = () => { const [next, ...rest] = after; setAfter(rest); if (next && dialog) open(next, dialog.row); else close(); };
-  const columns = useMemo(() => splitWide(columnsFor(open, options.showBranch), options.showBranch), [options.showBranch]);
+  const columns = useMemo(() => splitWide(columnsFor(open, options.showBranch)), [options.showBranch]);
   const problem = frameProblem(filters, options.maxRangeDays);
   const isDefault = JSON.stringify(filters) === JSON.stringify(blankFilters(options));
   // while the date frame is invalid nothing is asked (the filter bar explains why)

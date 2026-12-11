@@ -292,14 +292,18 @@ export function RemarksCell({ r }: { r: UpcomingRow }) {
 
 // ---- wide screens: every fact in its own column ------------------------------------------------------------------------------------
 const W = "text-xs leading-snug text-slate-800";
-const clamp = (text: string | null | undefined, lines = "line-clamp-3") => (text ? <p className={cn(W, "break-words", lines)} title={text}>{text}</p> : <Dash />);
-const phone = (p: string | null | undefined) => (p ? <PhoneLink phone={p} className="text-xs" /> : <Dash />);
+/** One line that ends in "…" when too long; the whole text shows on hover (title). */
+const Ell = ({ children, label, className }: { children: string | null | undefined; label?: string; className?: string }) =>
+  children ? <p className={cn("truncate", W, className)} title={label ? `${label}: ${children}` : children}>{label ? <span className="text-slate-400">{label}: </span> : null}{children}</p> : null;
+const Wrap = ({ text, lines = "line-clamp-2", className }: { text: string | null | undefined; lines?: string; className?: string }) => (text ? <p className={cn(W, "break-words", lines, className)} title={text}>{text}</p> : <Dash />);
+const Ph = ({ p }: { p: string | null | undefined }) => (p ? <PhoneLink phone={p} className="max-w-full truncate text-xs" /> : null);
 
 /**
- * On a wide screen (2xl, about 1536px and more) the merged cells of a booking list give way to one column per fact. `wide` lists, per merged column key,
- * the columns that replace it; `splitWide` puts them right after it and hides the merged one from that width on. Shared by Upcoming and the Duties lists.
+ * On a wide screen (2xl, about 1536px and more) the merged cells of a booking list give way to the columns the client asked for. `wide` lists, per merged column key,
+ * the columns that replace it. The booking number, start and drop dates, customer name, guest name and vehicle number are never cut (they wrap); everything else
+ * ends in "…" and shows in full on hover. Shared by Upcoming and the Duties lists.
  */
-function wide<T extends UpcomingRow>(showBranch: boolean): Record<string, Column<T>[]> {
+function wide<T extends UpcomingRow>(): Record<string, Column<T>[]> {
   const col = (key: string, header: string, cell: (r: T) => React.ReactNode, extra: Partial<Column<T>> = {}): Column<T> => ({ key: `w-${key}`, header, cell, showFrom: "2xl", ...extra });
   return {
     bookingNo: [
@@ -308,50 +312,68 @@ function wide<T extends UpcomingRow>(showBranch: boolean): Record<string, Column
           <p className="break-all font-mono text-[12px] font-bold leading-tight text-slate-900">{r.bookingNo}</p>
           <div className="flex flex-wrap gap-1 empty:hidden">{r.billTo === "2" && <Tag tone="bg-rose-100 text-rose-700">Personal</Tag>}{r.groupName && <Tag tone="bg-violet-100 text-violet-700" title={r.groupName}>{r.groupName}</Tag>}</div>
           <LabelChips labels={r.labels} />
-        </div>), { sortable: true, sortKey: "bookingNo", width: "w-[7%]" }),
-      ...(showBranch ? [col("branch", "Branch", (r) => clamp(r.branch, "line-clamp-2"), { width: "w-[4.5%]" })] : []),
+        </div>), { sortable: true, sortKey: "bookingNo", width: "w-[9%]" }),
     ],
     date: [
-      col("start", "Start date", (r) => <p className={cn(W, "font-semibold")}>{showDate(r.startDate)}</p>, { sortable: true, sortKey: "date", width: "w-[4.5%]" }),
-      col("end", "End date", (r) => <p className={W}>{showDate(r.endDate)}</p>, { width: "w-[4.5%]" }),
-      col("garage", "Garage out", (r) => <div className="space-y-1"><p className={cn(W, "font-semibold")}>{garageStart(r) ?? "—"}</p><AlertBadge row={r} /></div>, { width: "w-[5.5%]" }),
-      col("report", "Reporting", (r) => <p className={W}>{r.reportingTime ?? "—"}</p>, { width: "w-[3.5%]" }),
+      col("start", "Start date", (r) => (
+        <div className="space-y-0.5">
+          <p className="text-xs font-semibold leading-snug text-slate-900">{showDate(r.startDate)}</p>
+          <p className={W}>Reporting <b className="font-semibold">{r.reportingTime ?? "—"}</b></p>
+          <p className={W}>Garage out <b className="font-semibold">{garageStart(r) ?? "—"}</b></p>
+          <AlertBadge row={r} />
+        </div>), { sortable: true, sortKey: "date", width: "w-[7.5%]" }),
+      col("drop", "Est. drop date & time", (r) => (
+        <div className="space-y-0.5"><p className="text-xs font-semibold leading-snug text-slate-900">{showDate(r.endDate)}</p><p className={W}>{r.dropTime ?? "—"}</p></div>), { width: "w-[6%]" }),
     ],
     customer: [
-      col("customer", "Customer", (r) => <p className={cn(W, "line-clamp-3 break-words font-semibold")} title={r.customer}>{r.customer}</p>, { sortable: true, sortKey: "customer", width: "w-[6.5%]" }),
-      col("division", "Division", (r) => clamp(r.division, "line-clamp-2"), { width: "w-[5%]" }),
-      col("by", "Booked by", (r) => (
+      col("customer", "Customer", (r) => (
         <div className="space-y-0.5">
-          <p className="flex items-center gap-1.5"><CustomerTicks confirm={r.sentConfirmBookedBy} details={r.sentDetailsBookedBy} updated={r.detailsUpdatedBookedBy} /><span className={cn(W, "line-clamp-2 break-words")} title={r.personName ?? ""}>{r.personName}</span></p>
-          {phone(r.personPhone)}
-        </div>), { width: "w-[6%]" }),
+          <p className="break-words text-xs font-semibold leading-snug text-slate-900">{r.customer}</p>
+          <p className="flex items-center gap-1.5"><CustomerTicks confirm={r.sentConfirmBookedBy} details={r.sentDetailsBookedBy} updated={r.detailsUpdatedBookedBy} /><Ell label="Booked by" className="min-w-0 flex-1">{r.personName}</Ell></p>
+          <Ph p={r.personPhone} /><Ell label="Email">{r.personEmail}</Ell><Ell label="ID">{r.personExternalId}</Ell>
+        </div>), { sortable: true, sortKey: "customer", width: "w-[11%]" }),
     ],
     guest: [
-      col("guest", "Guest", (r) => r.guests[0] ? (
-        <p className="flex items-center gap-1.5"><CustomerTicks confirm={r.sentConfirmGuest} details={r.sentDetailsGuest} updated={r.detailsUpdatedGuest} /><span className={cn(W, "line-clamp-2 break-words font-medium")} title={r.guests.map((g) => g.name).join(", ")}>{r.guests[0].name}{r.guestCount > 1 ? ` +${r.guestCount - 1}` : ""}</span></p>) : <Dash />, { width: "w-[5.5%]" }),
-      col("guestPhone", "Guest phone", (r) => phone(r.guests[0]?.phone), { width: "w-[5%]" }),
+      col("guest", "Guest details", (r) => {
+        const g = r.guests[0];
+        if (!g) return <Dash />;
+        return (
+          <div className="space-y-0.5">
+            <p className="flex items-center gap-1.5"><CustomerTicks confirm={r.sentConfirmGuest} details={r.sentDetailsGuest} updated={r.detailsUpdatedGuest} /><span className="min-w-0 break-words text-xs font-semibold leading-snug text-slate-900" title={r.guests.map((x) => x.name).join(", ")}>{g.name}</span>{r.guestCount > 1 && <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[11px] font-bold text-slate-600">+{r.guestCount - 1}</span>}</p>
+            <Ph p={g.phone} /><Ell label="Email">{g.email}</Ell><Ell label="ID">{g.externalId}</Ell>
+          </div>);
+      }, { width: "w-[11%]" }),
     ],
     vehicle: [
+      col("vehicleType", "Vehicle type", (r) => <Wrap text={r.vehicleType} />, { width: "w-[5%]" }),
       col("carNo", "Vehicle no.", (r) => (
-        <div className="flex items-center gap-1.5">{r.sentSupplier && <SentTick kind="supplier" title="Guest details sent to the supplier" />}{r.carNo ? <p className="break-all font-mono text-[12px] font-bold leading-tight text-slate-900">{r.carNo}</p> : <Muted>Not allotted</Muted>}</div>), { width: "w-[5%]" }),
-      col("vehicleType", "Vehicle type", (r) => clamp(r.vehicleType, "line-clamp-2"), { width: "w-[4.5%]" }),
-      col("duty", "Duty type", (r) => clamp(r.duty, "line-clamp-2"), { width: "w-[5%]" }),
-      col("supplier", "Supplier", (r) => (r.carNo || r.supplier ? clamp(r.supplier ?? "Own car", "line-clamp-2") : <Dash />), { width: "w-[4.5%]" }),
+        <div className="space-y-0.5">
+          <div className="flex items-center gap-1.5">{r.sentSupplier && <SentTick kind="supplier" title="Guest details sent to the supplier" />}{r.carNo ? <p className="break-all font-mono text-[12px] font-bold leading-tight text-slate-900">{r.carNo}</p> : <Muted>Not allotted</Muted>}</div>
+          <Ell label="Allotted">{r.carNo ? r.allotVehicleType : null}</Ell>
+        </div>), { width: "w-[7%]" }),
     ],
     driver: [
-      col("driver", "Driver", (r) => (r.driverName ? <p className="flex items-center gap-1.5">{r.sentDriver && <SentTick kind="supplier" title="Guest details sent to the driver" />}<span className={cn(W, "line-clamp-2 break-words font-medium")}>{r.driverName}</span></p> : <Muted>Not allotted</Muted>), { width: "w-[5%]" }),
-      col("driverPhone", "Driver phone", (r) => phone(r.driverPhone), { width: "w-[5%]" }),
+      col("driver", "Driver details", (r) => (r.driverName || r.driverPhone ? (
+        <div className="space-y-0.5"><p className="flex items-center gap-1.5">{r.sentDriver && <SentTick kind="supplier" title="Guest details sent to the driver" />}<Ell className="min-w-0 flex-1 font-medium">{r.driverName ?? "—"}</Ell></p><Ph p={r.driverPhone} /></div>) : <Muted>Not allotted</Muted>), { width: "w-[7.5%]" }),
+      col("supplier", "Supplier details", (r) => (r.supplier ? (
+        <div className="space-y-0.5"><Ell className="font-medium">{r.supplier}</Ell><Ell label="Owner">{r.supplierOwner}</Ell><Ph p={r.supplierPhone} /></div>) : r.carNo ? <Muted>Own car</Muted> : <Dash />), { width: "w-[8%]" }),
+      col("duty", "Duty type", (r) => <Wrap text={r.duty} />, { width: "w-[5%]" }),
     ],
     location: [
-      col("city", "City", (r) => clamp(r.city, "line-clamp-2"), { sortable: true, sortKey: "city", width: "w-[4.5%]" }),
-      col("pickup", "Reporting address", (r) => clamp(r.reportingAddress), { width: "w-[7%]" }),
-      col("drop", "Drop address", (r) => clamp(r.dropAddress), { width: "w-[6%]" }),
+      col("city", "City", (r) => <Wrap text={r.city} />, { sortable: true, sortKey: "city", width: "w-[4.5%]" }),
+      col("pickup", "Reporting address", (r) => <Wrap text={r.reportingAddress} />, { width: "w-[7%]" }),
+      col("drop", "Drop address", (r) => <Wrap text={r.dropAddress} />, { width: "w-[6.5%]" }),
+    ],
+    remarks: [
+      col("billTo", "Bill to", (r) => <Wrap text={BILL_TO[r.billTo] ?? r.billTo} />, { width: "w-[4.5%]" }),
+      col("remarks", "Customer remarks", (r) => <Wrap text={r.remarks} />, { width: "w-[6%]" }),
+      col("jk", "JK Travels remarks", (r) => <Wrap text={r.operatorNotes} />, { width: "w-[6%]" }),
     ],
   };
 }
 
 /** `columns` with each merged booking column followed by its split columns (shown from 2xl up, where the merged one is hidden). */
-export function splitWide<T extends UpcomingRow>(columns: Column<T>[], showBranch: boolean): Column<T>[] {
-  const extra = wide<T>(showBranch);
+export function splitWide<T extends UpcomingRow>(columns: Column<T>[]): Column<T>[] {
+  const extra = wide<T>();
   return columns.flatMap((c) => (extra[c.key] ? [{ ...c, hideFrom: "2xl" as const }, ...extra[c.key]] : [c]));
 }

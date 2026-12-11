@@ -31,6 +31,11 @@ export interface UpcomingRow {
   branch: string | null;
   personName: string;
   personPhone: string;
+  personEmail: string | null;
+  supplierOwner: string | null;
+  supplierPhone: string | null;
+  /** The vehicle type of the car that was allotted (it can differ from the booked type). */
+  allotVehicleType: string | null;
   city: string | null;
   vehicleType: string | null;
   duty: string | null;
@@ -71,7 +76,7 @@ export interface BookingGuest { id: number; masterId: number; name: string; phon
 
 /** The whole booking (GET /booking-list/:id). */
 export interface BookingDetail extends UpcomingRow {
-  branchId: number; customerId: number; divisionId: number; personId: number; personEmail: string | null;
+  branchId: number; customerId: number; divisionId: number; personId: number;
   cityId: number; vehicleTypeId: number; dutyTypeId: number;
   dispatchCity: string | null;
   shortReportingAddress: string;
