@@ -22,7 +22,7 @@ import { ConfirmationDialog } from "./Confirmation";
 import { AfterAllotDialog, GuestDetailsDialog } from "./Details";
 import { DutySlipDialog, PlacardDialog } from "./Prints";
 import { rowTint } from "./shared";
-import { BookingCell, CustomerCell, DateCell, DriverCell, GuestCell, LocationCell, RemarksCell, StatusCell, VehicleCell } from "./Cells";
+import { splitWide, BookingCell, CustomerCell, DateCell, DriverCell, GuestCell, LocationCell, RemarksCell, StatusCell, VehicleCell } from "./Cells";
 
 type Action = "view" | "allot" | "reallot" | "clearAllot" | "parts" | "dispatch" | "undispatch" | "slipReceived" | "sendConfirmation" | "sendDetails" | "sendVehicle" | "afterAllot" | "unconfirm" | "confirm" | "labels" | "remarks" | "guests" | "dutyslip" | "placard" | "clone" | "cancel" | "edit";
 
@@ -106,7 +106,7 @@ function Screen({ options, tab }: { options: UpcomingOptions; tab: string }) {
   // a finished allotment offers to send the details (for a user who may)
   const allotted = () => { if (dialog && can("upcoming-bookings", "notify")) open("afterAllot", dialog.row); else close(); };
   const advance = () => { const [next, ...rest] = after; setAfter(rest); if (next && dialog) open(next, dialog.row); else close(); };
-  const columns = useMemo(() => columnsFor(open, options.showBranch), [options.showBranch]);
+  const columns = useMemo(() => splitWide(columnsFor(open, options.showBranch), options.showBranch), [options.showBranch]);
   const problem = frameProblem(filters, options.maxRangeDays);
   const isDefault = JSON.stringify(filters) === JSON.stringify(blankFilters(options));
   // while the date frame is invalid nothing is asked (the filter bar explains why)

@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, ArrowRight, Check, CalendarClock, MapPin, MessageSquareText, Phone, Tags, Truck, UserRound, UsersRound } from "lucide-react";
+import type { Column } from "@/components/admin/table/ServerDataTable";
 import { useCan } from "@/lib/admin/permissions";
 import { CardRow, CardTitle, HoverCard } from "@/components/admin/ui/HoverCard";
 import type { UpcomingRow } from "@/lib/admin/upcomingBookings";
@@ -287,4 +288,70 @@ export function RemarksCell({ r }: { r: UpcomingRow }) {
       {r.remarks ? <p className="line-clamp-2 break-words text-slate-800">{r.remarks}</p> : <Dash />}
     </HoverCard>
   );
+}
+
+// ---- wide screens: every fact in its own column ------------------------------------------------------------------------------------
+const W = "text-xs leading-snug text-slate-800";
+const clamp = (text: string | null | undefined, lines = "line-clamp-3") => (text ? <p className={cn(W, "break-words", lines)} title={text}>{text}</p> : <Dash />);
+const phone = (p: string | null | undefined) => (p ? <PhoneLink phone={p} className="text-xs" /> : <Dash />);
+
+/**
+ * On a wide screen (2xl, about 1536px and more) the merged cells of a booking list give way to one column per fact. `wide` lists, per merged column key,
+ * the columns that replace it; `splitWide` puts them right after it and hides the merged one from that width on. Shared by Upcoming and the Duties lists.
+ */
+function wide<T extends UpcomingRow>(showBranch: boolean): Record<string, Column<T>[]> {
+  const col = (key: string, header: string, cell: (r: T) => React.ReactNode, extra: Partial<Column<T>> = {}): Column<T> => ({ key: `w-${key}`, header, cell, showFrom: "2xl", ...extra });
+  return {
+    bookingNo: [
+      col("booking", "Booking no.", (r) => (
+        <div className="space-y-1">
+          <p className="break-all font-mono text-[12px] font-bold leading-tight text-slate-900">{r.bookingNo}</p>
+          <div className="flex flex-wrap gap-1 empty:hidden">{r.billTo === "2" && <Tag tone="bg-rose-100 text-rose-700">Personal</Tag>}{r.groupName && <Tag tone="bg-violet-100 text-violet-700" title={r.groupName}>{r.groupName}</Tag>}</div>
+          <LabelChips labels={r.labels} />
+        </div>), { sortable: true, sortKey: "bookingNo", width: "w-[7%]" }),
+      ...(showBranch ? [col("branch", "Branch", (r) => clamp(r.branch, "line-clamp-2"), { width: "w-[4.5%]" })] : []),
+    ],
+    date: [
+      col("start", "Start date", (r) => <p className={cn(W, "font-semibold")}>{showDate(r.startDate)}</p>, { sortable: true, sortKey: "date", width: "w-[4.5%]" }),
+      col("end", "End date", (r) => <p className={W}>{showDate(r.endDate)}</p>, { width: "w-[4.5%]" }),
+      col("garage", "Garage out", (r) => <div className="space-y-1"><p className={cn(W, "font-semibold")}>{garageStart(r) ?? "—"}</p><AlertBadge row={r} /></div>, { width: "w-[5.5%]" }),
+      col("report", "Reporting", (r) => <p className={W}>{r.reportingTime ?? "—"}</p>, { width: "w-[3.5%]" }),
+    ],
+    customer: [
+      col("customer", "Customer", (r) => <p className={cn(W, "line-clamp-3 break-words font-semibold")} title={r.customer}>{r.customer}</p>, { sortable: true, sortKey: "customer", width: "w-[6.5%]" }),
+      col("division", "Division", (r) => clamp(r.division, "line-clamp-2"), { width: "w-[5%]" }),
+      col("by", "Booked by", (r) => (
+        <div className="space-y-0.5">
+          <p className="flex items-center gap-1.5"><CustomerTicks confirm={r.sentConfirmBookedBy} details={r.sentDetailsBookedBy} updated={r.detailsUpdatedBookedBy} /><span className={cn(W, "line-clamp-2 break-words")} title={r.personName ?? ""}>{r.personName}</span></p>
+          {phone(r.personPhone)}
+        </div>), { width: "w-[6%]" }),
+    ],
+    guest: [
+      col("guest", "Guest", (r) => r.guests[0] ? (
+        <p className="flex items-center gap-1.5"><CustomerTicks confirm={r.sentConfirmGuest} details={r.sentDetailsGuest} updated={r.detailsUpdatedGuest} /><span className={cn(W, "line-clamp-2 break-words font-medium")} title={r.guests.map((g) => g.name).join(", ")}>{r.guests[0].name}{r.guestCount > 1 ? ` +${r.guestCount - 1}` : ""}</span></p>) : <Dash />, { width: "w-[5.5%]" }),
+      col("guestPhone", "Guest phone", (r) => phone(r.guests[0]?.phone), { width: "w-[5%]" }),
+    ],
+    vehicle: [
+      col("carNo", "Vehicle no.", (r) => (
+        <div className="flex items-center gap-1.5">{r.sentSupplier && <SentTick kind="supplier" title="Guest details sent to the supplier" />}{r.carNo ? <p className="break-all font-mono text-[12px] font-bold leading-tight text-slate-900">{r.carNo}</p> : <Muted>Not allotted</Muted>}</div>), { width: "w-[5%]" }),
+      col("vehicleType", "Vehicle type", (r) => clamp(r.vehicleType, "line-clamp-2"), { width: "w-[4.5%]" }),
+      col("duty", "Duty type", (r) => clamp(r.duty, "line-clamp-2"), { width: "w-[5%]" }),
+      col("supplier", "Supplier", (r) => (r.carNo || r.supplier ? clamp(r.supplier ?? "Own car", "line-clamp-2") : <Dash />), { width: "w-[4.5%]" }),
+    ],
+    driver: [
+      col("driver", "Driver", (r) => (r.driverName ? <p className="flex items-center gap-1.5">{r.sentDriver && <SentTick kind="supplier" title="Guest details sent to the driver" />}<span className={cn(W, "line-clamp-2 break-words font-medium")}>{r.driverName}</span></p> : <Muted>Not allotted</Muted>), { width: "w-[5%]" }),
+      col("driverPhone", "Driver phone", (r) => phone(r.driverPhone), { width: "w-[5%]" }),
+    ],
+    location: [
+      col("city", "City", (r) => clamp(r.city, "line-clamp-2"), { sortable: true, sortKey: "city", width: "w-[4.5%]" }),
+      col("pickup", "Reporting address", (r) => clamp(r.reportingAddress), { width: "w-[7%]" }),
+      col("drop", "Drop address", (r) => clamp(r.dropAddress), { width: "w-[6%]" }),
+    ],
+  };
+}
+
+/** `columns` with each merged booking column followed by its split columns (shown from 2xl up, where the merged one is hidden). */
+export function splitWide<T extends UpcomingRow>(columns: Column<T>[], showBranch: boolean): Column<T>[] {
+  const extra = wide<T>(showBranch);
+  return columns.flatMap((c) => (extra[c.key] ? [{ ...c, hideFrom: "2xl" as const }, ...extra[c.key]] : [c]));
 }

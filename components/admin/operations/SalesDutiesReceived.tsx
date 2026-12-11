@@ -13,7 +13,7 @@ import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
 import { CancelDialog, GuestsDialog, RemarksDialog } from "@/components/admin/booking/upcoming/Dialogs";
 import { DutySlipDialog, FilledDutySlipDialog } from "@/components/admin/booking/upcoming/Prints";
 import { BookingView } from "@/components/admin/booking/upcoming/BookingView";
-import { BookingCell, CustomerCell, DateCell, DriverCell, GuestCell, LocationCell, RemarksCell, VehicleCell } from "@/components/admin/booking/upcoming/Cells";
+import { splitWide, BookingCell, CustomerCell, DateCell, DriverCell, GuestCell, LocationCell, RemarksCell, VehicleCell } from "@/components/admin/booking/upcoming/Cells";
 import { FilterBar, blankFilters, filtersToExtra, frameProblem } from "@/components/admin/booking/upcoming/FilterBar";
 import { useKeptFilters } from "@/components/admin/booking/upcoming/FiltersKeeper";
 import { cn } from "@/lib/utils/cn";
@@ -104,7 +104,7 @@ function Screen({ options, stage, side }: { options: UpcomingOptions; stage: Sta
     setDialog({ action, row });
   }, [router, side, stage]);
   const close = () => setDialog(null);
-  const columns = useMemo(() => columnsFor(open, options.showBranch, stage, side), [open, options.showBranch, stage, side]);
+  const columns = useMemo(() => splitWide(columnsFor(open, options.showBranch, stage, side), options.showBranch), [open, options.showBranch, stage, side]);
   const problem = frameProblem(filters, options.maxRangeDays);
   const isDefault = JSON.stringify(filters) === JSON.stringify(blankFilters(options));
   const extra = useMemo((): Record<string, string> => (problem ? { from: "", to: "" } : { ...filtersToExtra(filters), ...(stage !== "received" ? { billing: stage } : {}) }), [filters, problem, stage]);

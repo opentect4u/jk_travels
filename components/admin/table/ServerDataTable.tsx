@@ -18,6 +18,10 @@ export interface Column<T> {
   align?: "left" | "center" | "right";
   /** Hide the column on screens narrower than this breakpoint (it is still searchable). */
   hideBelow?: "sm" | "md" | "lg" | "xl";
+  /** Hide the column on screens at least this wide (a wide screen shows split columns instead of this merged one). */
+  hideFrom?: "2xl";
+  /** Show the column only on screens at least this wide. */
+  showFrom?: "2xl";
   /** Tailwind width class for the column (e.g. "w-[24%]" or "w-28"). Columns without one share the remaining space equally. */
   width?: string;
   className?: string;
@@ -52,6 +56,8 @@ interface Props<T> {
   dense?: boolean;
 }
 
+const visible = (c: { hideBelow?: keyof typeof hideClass; hideFrom?: "2xl"; showFrom?: "2xl" }) =>
+  cn(c.hideBelow && hideClass[c.hideBelow], c.hideFrom && "2xl:hidden", c.showFrom && "hidden 2xl:table-cell");
 const hideClass = { sm: "hidden sm:table-cell", md: "hidden md:table-cell", lg: "hidden lg:table-cell", xl: "hidden xl:table-cell" } as const;
 const alignClass = { left: "text-left", center: "text-center", right: "text-right" } as const;
 
@@ -78,7 +84,7 @@ export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaul
     const key = c.sortKey ?? c.key;
     update(params.sort === key ? { dir: params.dir === "asc" ? "desc" : "asc" } : { sort: key, dir: "asc" });
   };
-  const th = (c: Column<T>) => cn(dense ? "px-3" : "px-5", "py-3 text-[11px] font-bold uppercase tracking-wider text-slate-500", alignClass[c.align ?? "left"], c.hideBelow && hideClass[c.hideBelow], c.width);
+  const th = (c: Column<T>) => cn(dense ? "px-3" : "px-5", "py-3 text-[11px] font-bold uppercase tracking-wider text-slate-500", alignClass[c.align ?? "left"], visible(c), c.width);
 
   const rows = data?.rows ?? [];
   const searching = params.search !== "";
@@ -147,7 +153,7 @@ export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaul
               Array.from({ length: params.pageSize > 10 ? 10 : params.pageSize }, (_, i) => (
                 <tr key={i}>
                   {columns.map((c) => (
-                    <td key={c.key} className={cn(dense ? "px-3 py-4" : "px-5 py-4", c.hideBelow && hideClass[c.hideBelow])}><div className="h-4 animate-pulse rounded bg-slate-200/80" style={{ width: `${55 + ((i * 7 + c.key.length * 11) % 40)}%` }} /></td>
+                    <td key={c.key} className={cn(dense ? "px-3 py-4" : "px-5 py-4", visible(c))}><div className="h-4 animate-pulse rounded bg-slate-200/80" style={{ width: `${55 + ((i * 7 + c.key.length * 11) % 40)}%` }} /></td>
                   ))}
                 </tr>
               ))
@@ -171,7 +177,7 @@ export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaul
               rows.map((row) => (
                 <tr key={rowKey(row)} className={cn("transition-colors hover:bg-brand/[0.04]", rowClassName?.(row))}>
                   {columns.map((c) => (
-                    <td key={c.key} className={cn("overflow-hidden", dense ? "px-3" : "px-5", "py-3.5 align-middle text-slate-700", alignClass[c.align ?? "left"], c.hideBelow && hideClass[c.hideBelow], c.className)}>
+                    <td key={c.key} className={cn("overflow-hidden", dense ? "px-3" : "px-5", "py-3.5 align-middle text-slate-700", alignClass[c.align ?? "left"], visible(c), c.className)}>
                       {c.cell ? c.cell(row) : (String((row as Record<string, unknown>)[c.key] ?? "") || <span className="text-slate-300">—</span>)}
                     </td>
                   ))}
