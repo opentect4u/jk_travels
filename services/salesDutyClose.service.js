@@ -15,6 +15,7 @@ const { stores } = require("../middleware/uploadSalesDutyFiles");
 const { withTransaction } = require("../models/MasterModule");
 const { AppError } = require("../utils/errors");
 const { scopeFilter } = require("../utils/scope");
+const Bill = require("../utils/dutyBill");
 const { calculate, usageDays, usageHours, hoursAndMinutes } = require("../utils/dutyCalc");
 
 const D = config.salesDuties;
@@ -26,24 +27,30 @@ const label = (list, id) => hhmm(list.find((t) => t.id === id)?.label ?? "") || 
 const hhmm = (label) => String(label ?? "").slice(0, 5);
 
 /** The booking to close: 404 (unknown / out of scope) or 409 (not at the stage where its duty can be closed). */
-async function closable(req, id) {
+async function closable(req, id, edit = false) {
   const b = await Edit.find(id, bookingScope(req));
   if (!b) throw new AppError(404, "NOT_FOUND", "Booking not found.");
   const x = await Close.extras(id);
-  if (b.cancel !== "0" || b.status !== config.upcomingBookings.slipReceivedStatus || x.salesBillType !== D.receivedBillType) throw new AppError(409, "NOT_CLOSABLE", "Only a booking whose duty slip is received can have its duty closed.");
+  if (b.cancel !== "0" || b.status !== config.upcomingBookings.slipReceivedStatus) throw new AppError(409, edit ? "NOT_EDITABLE" : "NOT_CLOSABLE", edit ? "Only the duty slip of a closed, unbilled duty can be edited." : "Only a booking whose duty slip is received can have its duty closed.");
+  if (edit) {
+    if (x.salesBillType !== D.unbilledBillType || !x.alreadyClosed) throw new AppError(409, "NOT_EDITABLE", "Only the duty slip of a closed, unbilled duty can be edited.");
+    return { b, x };
+  }
+  if (x.salesBillType !== D.receivedBillType) throw new AppError(409, "NOT_CLOSABLE", "Only a booking whose duty slip is received can have its duty closed.");
   if (x.alreadyClosed) throw new AppError(409, "ALREADY_CLOSED", "The duty of this booking is already closed.");
   return { b, x };
 }
 
 /** GET: the booking and the lists of the form. */
-async function form(req, id) {
-  const { b, x } = await closable(req, id);
+async function form(req, id, edit = false) {
+  const { b, x } = await closable(req, id, edit);
+  const saved = edit ? await Close.savedOf(id) : null;
   const L = await Booking.lookups();
   return {
     booking: {
       id: b.id, bookingNo: b.bookingNo, customer: b.customer, division: b.division, startDate: b.startDate, endDate: b.endDate, reportingTimeId: b.reportingTimeId, dropTimeId: b.dropTimeId,
       reportingAddress: b.reportingAddress, dropAddress: b.dropAddress, vehicleTypeId: b.vehicleTypeId, dutyTypeId: b.dutyTypeId, vehicleType: x.vehicleType, dutyType: x.dutyType, vehicleNo: x.vehicleNo,
-      guests: b.guests ?? [], purchaseValue: x.purchaseValue,
+      guests: b.guests ?? [], purchaseValue: x.purchaseValue, otherValue: x.purchaseValue, supplier: x.supplierName ?? "",
       detail: {
         city: x.cityName ?? "", bookedBy: [b.personName, b.personPhone && `(${b.personPhone})`].filter(Boolean).join(" "), guestList: x.guestList ?? [],
         startTime: `${label(L.reportingTimes, b.reportingTimeId)} (RT) / ${label(L.garageTimes, b.garageBeforeId)} (GT)`, endTime: label(L.dropTimes, b.dropTimeId),
@@ -55,6 +62,7 @@ async function form(req, id) {
       },
     },
     options: { reportingTimes: L.reportingTimes, dropTimes: L.dropTimes, vehicleTypes: L.vehicleTypes, dutyTypes: L.dutyTypes, billingItems: await Close.billingItems() },
+    saved: saved && { ...saved, invoiceId: undefined, lastDayWave: saved.lastDayWave === "1" ? "1" : "0" },
     limits: { maxKm: D.maxKm, maxAmount: D.maxAmount, maxItems: D.maxBillingItems, maxLength: D.maxLength, maxFileBytes: D.closeUpload.kinds.slip.maxBytes },
   };
 }
@@ -131,20 +139,22 @@ async function readInput(b, x, body, f) {
 }
 
 /** POST /close/price: the bill of what was typed, nothing saved. */
-async function price(req, id) {
-  const { b, x } = await closable(req, id);
+async function price(req, id, edit = false) {
+  const { b, x } = await closable(req, id, edit);
   const f = {};
   const i = await readInput(b, x, req.body || {}, f);
   if (!i) throw fieldsError(f);
-  return { usageDay: i.usageDay, usageHours: i.usageHours, usageHoursText: hoursAndMinutes(i.usageHours), usageKm: i.usageKm, billingPattern: i.pattern, calc: i.calc };
+  return { usageDay: i.usageDay, usageHours: i.usageHours, usageHoursText: hoursAndMinutes(i.usageHours), usageKm: i.usageKm, billingPattern: i.pattern, calc: i.calc, lines: Bill.startLines(i.calc, i.rates), fixed: { parking: i.parking, toll: i.toll, others: i.others } };
 }
 
 /** POST /close (multipart): saved with the bill worked out again here. */
-async function close(req, id) {
+async function close(req, id, edit = false) {
   const files = req.files || {};
   const stored = Object.values(files).flat().map((x) => x.filename);
   try {
-    const { b, x } = await closable(req, id);
+    const { b, x } = await closable(req, id, edit);
+    const old = edit ? await Close.savedOf(b.id) : null;
+    if (edit && (!old || Number(old.invoiceId) > 0)) throw new AppError(409, "NOT_EDITABLE", "This duty slip is already invoiced and cannot be edited.");
     const f = {};
     const body = req.body || {};
     const releasingPlace = str(body.releasingPlace), remarks = str(body.remarks);
@@ -154,11 +164,24 @@ async function close(req, id) {
     const i = await readInput(b, x, body, f);
     if (!i || Object.keys(f).length) throw fieldsError(f);
     for (const [kind, file] of Object.entries(files)) if (!(await stores[kind].hasValidSignature(file[0].filename))) throw fieldsError({ [kind]: "This file is not a valid PDF / image." });
-    const name = (kind) => files[kind]?.[0]?.filename ?? "";
-    const c = i.calc, r = i.rates, w = Math.round;
+    const name = (kind) => files[kind]?.[0]?.filename ?? (edit ? ({ parking: old.parkingFile, toll: old.tollFile, slip: old.slipFile })[kind] ?? "" : "");
+    // edit only: the user corrected the lines of the bill ("Get Price Edit"): the counts and rates typed replace the calculated ones
+    let ob = null;
+    if (edit && str(body.override)) {
+      ob = Bill.read(body.override, { parking: i.parking, toll: i.toll, others: i.others }, D.maxAmount);
+      if (ob.errors) throw fieldsError(ob.errors);
+    }
+    const c = ob ? { ...i.calc, ...Bill.asCalc(ob) } : i.calc, r = i.rates, w = Math.round;
     const t = hoursAndMinutes(i.usageHours);
 
+    // edit: an extra billing item keeps its saved attachment unless a new file comes (items = [{ billingItemId, amount, keepId? }])
+    let rawItems = [];
+    try { rawItems = body.items ? JSON.parse(body.items) : []; } catch { rawItems = []; }
+    const keptFile = (n) => (edit ? old.items.find((o) => o.id === posInt(rawItems[n]?.keepId))?.file ?? "" : "");
+    const itemFile = (n) => files[`item${n}`]?.[0]?.filename ?? keptFile(n);
+
     await withTransaction(async (tx) => {
+      if (edit) await Close.removeSales(b.id, tx);
       const salesId = await Close.insertSales({
         company_details_id: x.branchId, booking_details_id: b.id, start_date: i.startDate, end_date: i.endDate, usage_day: i.usageDay, start_time: i.startTimeId, end_time: i.endTimeId,
         usage_time: String(Math.round(i.usageHours * 100) / 100), usage_hr: t.hr, usage_min: t.min, garage_out_km: i.garageOutKm, garage_in_km: i.garageInKm, usage_km: i.usageKm,
@@ -170,14 +193,19 @@ async function close(req, id) {
         booking_vehicle_type_id: b.vehicleTypeId, booking_vehicle_type: x.vehicleType ?? "", booking_vehicle_no: x.vehicleNo ?? "", booking_duty_type_details_id: b.dutyTypeId, duty_type: i.duty.label,
         min_hour: w(r.minHr ?? 0), min_km: w(r.minKm ?? 0), basic_rate: w(r.basicRate ?? 0), extra_km: Number(r.extraKmRate ?? 0), extra_hour: w(r.extraHrRate ?? 0),
         s_usage_day: c.usageDay, s_basic_rate: w(c.basicRate), s_extra_km: w(c.extraKm), s_per_extra_km_rate: c.extraKmRate, s_extra_time: c.extraHrHours, s_per_extra_hr_rate: w(c.extraHrRate),
-        s_over_time_rate: w(r.overTimePerHour ?? 0), s_outstation_days: c.outstationDays, s_outstation_allowance: w(c.outstationRate), s_outstation_overnight_allowance: w(c.overnightRate),
+        s_over_time: ob?.lines.overTime.n ?? 0, s_over_time_rate: ob ? ob.lines.overTime.rate : w(r.overTimePerHour ?? 0), s_extra_duty_allowance: ob?.lines.extraDuty.rate ?? 0, s_extra_duty_allowance_count: ob?.lines.extraDuty.n ?? 0, add_value: ob?.addValue ?? 0, discount: ob?.discount ?? 0, s_outstation_days: c.outstationDays, s_outstation_allowance: w(c.outstationRate), s_outstation_overnight_allowance: w(c.overnightRate),
         s_sunday: c.sundays, s_sunday_allowance: w(c.sundayRate), s_early_start_count: c.earlyCount, s_early_start_allowance: w(c.earlyRate), s_night_allowance: w(c.nightRate), s_night_allowance_count: c.nightCount,
-        s_driver_daily_allowance: w(c.driverDailyRate), sales_value: c.total, total_sales_value: c.total, total_pv: x.purchaseValue, bill_type_for_edit: c.billTypeForEdit, last_day_wave: String(i.lastDayWave),
+        s_driver_daily_allowance: w(c.driverDailyRate), sales_value: ob ? ob.subtotal : c.total, total_sales_value: c.total, total_pv: x.purchaseValue, bill_type_for_edit: c.billTypeForEdit, last_day_wave: String(i.lastDayWave),
       }, tx);
-      for (const it of i.items) await Close.insertBillingItem(salesId, b.id, x.branchId, { ...it, attachment: files[`item${it.n}`]?.[0]?.filename }, tx);
+      for (const it of i.items) await Close.insertBillingItem(salesId, b.id, x.branchId, { ...it, attachment: itemFile(it.n) }, tx);
       await Close.markClosed(b.id, D.unbilledBillType, c.total, tx);
-      await Booking.insertActivity(b.id, D.activity.closed, employeeOf(req), tx);
+      await Booking.insertActivity(b.id, edit ? D.activity.edited : D.activity.closed, employeeOf(req), tx);
     });
+    if (edit) { // the saved files that this edit replaced or dropped
+      const used = new Set([name("parking"), name("toll"), name("slip"), ...i.items.map((it) => itemFile(it.n))]);
+      const dropped = [old.parkingFile, old.tollFile, old.slipFile, ...old.items.map((o) => o.file)].filter((fn) => fn && !used.has(fn));
+      await Promise.all(dropped.map((fn) => stores.slip.removeFiles(fn).catch(() => {})));
+    }
     return { id: b.id, total: c.total };
   } catch (err) {
     await Promise.all(Object.entries(files).map(([kind, file]) => stores[kind].removeFiles(file[0].filename)));
@@ -186,4 +214,63 @@ async function close(req, id) {
   }
 }
 
-module.exports = { form, price, close };
+/** GET /:id/file/:kind : the stored name of one attachment of the saved duty slip (kind = parking | toll | slip | item-<billing row id>). */
+async function fileOf(req, id, kind) {
+  const b = await Edit.find(id, bookingScope(req));
+  if (!b) throw new AppError(404, "NOT_FOUND", "Booking not found.");
+  const saved = await Close.savedOf(id);
+  const m = /^item-(\d+)$/.exec(kind);
+  const name = !saved ? "" : m ? saved.items.find((i) => i.id === Number(m[1]))?.file : ({ parking: saved.parkingFile, toll: saved.tollFile, slip: saved.slipFile })[kind];
+  if (!name) throw new AppError(404, "NOT_FOUND", "There is no such attachment.");
+  return { name, label: `${b.bookingNo}-${kind}` };
+}
+
+/** GET /:id/files : every attachment of the saved duty slip, to list them (kind is what GET /:id/file/:kind takes). */
+async function filesOf(req, id) {
+  const b = await Edit.find(id, bookingScope(req));
+  if (!b) throw new AppError(404, "NOT_FOUND", "Booking not found.");
+  const saved = await Close.savedOf(id);
+  if (!saved) return [];
+  return [
+    saved.slipFile && { kind: "slip", label: "Scanned duty slip" },
+    saved.parkingFile && { kind: "parking", label: "Parking", amount: saved.parking },
+    saved.tollFile && { kind: "toll", label: "Toll tax", amount: saved.toll },
+    ...saved.items.filter((i) => i.file).map((i) => ({ kind: `item-${i.id}`, label: i.label || "Billing item", amount: i.amount })),
+  ].filter(Boolean);
+}
+
+/** GET /:id/slip : the saved duty slip as the printed form shows it (garage out / in, totals, releasing place, toll / parking / others). */
+async function slip(req, id) {
+  const b = await Edit.find(id, bookingScope(req));
+  if (!b) throw new AppError(404, "NOT_FOUND", "Booking not found.");
+  const s = await Close.savedOf(id);
+  if (!s) throw new AppError(404, "NOT_FOUND", "The duty of this booking is not closed yet, so there is no filled duty slip.");
+  const L = await Booking.lookups();
+  const time = (list, tid) => String(list.find((t) => t.id === tid)?.label ?? "").slice(0, 5);
+  return {
+    startDate: s.startDate, endDate: s.endDate, startTime: time(L.reportingTimes, s.startTimeId), endTime: time(L.dropTimes, s.endTimeId),
+    garageOutKm: s.garageOutKm, garageInKm: s.garageInKm, usageKm: s.usageKm, usageDay: s.usageDay, usageHr: s.usageHr, usageMin: s.usageMin,
+    releasingPlace: s.releasingPlace, remarks: s.remarks, parking: s.parking, toll: s.toll, others: s.items.reduce((t, i) => t + i.amount, 0),
+  };
+}
+
+/** POST /:id/remove-unbilled : take the closed (unbilled) duty back to "duty slip received": the saved duty slip, its billing items and attachments are deleted. Not once invoiced. */
+async function reopen(req, id) {
+  const { b } = await closable(req, id, true);
+  const old = await Close.savedOf(b.id);
+  if (!old) throw new AppError(409, "NOT_EDITABLE", "There is no closed duty to remove.");
+  if (Number(old.invoiceId) > 0) throw new AppError(409, "NOT_EDITABLE", "This duty is already invoiced and cannot be removed from unbilled.");
+  await withTransaction(async (tx) => {
+    await Close.removeSales(b.id, tx);
+    await Close.markClosed(b.id, D.receivedBillType, 0, tx);
+    await Booking.insertActivity(b.id, D.activity.reopened, employeeOf(req), tx);
+  });
+  const names = [old.parkingFile, old.tollFile, old.slipFile, ...old.items.map((o) => o.file)].filter(Boolean);
+  await Promise.all(names.map((fn) => stores.slip.removeFiles(fn).catch(() => {})));
+  return { id: b.id };
+}
+
+module.exports = {
+  slip, reopen,
+  filesOf, fileOf, form, price, close,
+  editForm: (req, id) => form(req, id, true), editPrice: (req, id) => price(req, id, true), edit: (req, id) => close(req, id, true) };

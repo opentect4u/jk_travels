@@ -24,7 +24,7 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 async function editable(req, id) {
   const b = await Edit.find(id, bookingScope(req));
   if (!b) throw new AppError(404, "NOT_FOUND", "Booking not found.");
-  if (b.cancel !== "0" || !["2", "3"].includes(b.status)) throw new AppError(409, "NOT_EDITABLE", "Only a Booked or Allotted booking can be edited.");
+  if (b.cancel !== "0" || !["2", "3", "5"].includes(b.status)) throw new AppError(409, "NOT_EDITABLE", "Only a Booked, Allotted or duty-slip-received booking can be edited.");
   return b;
 }
 

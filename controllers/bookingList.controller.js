@@ -42,10 +42,11 @@ const sendVehicle = async (req, res) => ok(res, await Service.sendConfirmation(r
 const slipReceived = async (req, res) => ok(res, await Service.slipReceived(req, idOf(req.params.id)));
 const undispatch = async (req, res) => ok(res, await Service.undispatch(req, idOf(req.params.id)));
 const dispatch = async (req, res) => ok(res, await Service.dispatch(req, idOf(req.params.id)));
+const guestSuggestions = async (req, res) => ok(res, await Service.guestSuggestions(req, idOf(req.params.id), req.query.q));
 const addGuest = async (req, res) => ok(res, await Service.addGuest(req, idOf(req.params.id)), 201);
 const removeGuest = async (req, res) => ok(res, await Service.removeGuest(req, idOf(req.params.id), idOf(req.params.guestId, "guest")));
 const clone = async (req, res) => ok(res, await Service.clone(req, idOf(req.params.id)), 201);
 const printDutySlip = async (req, res) => ok(res, await Service.printed(req, idOf(req.params.id), "dutySlip"));
 const printPlacard = async (req, res) => ok(res, await Service.printed(req, idOf(req.params.id), "placard"));
 
-module.exports = { download, editGet, editPrice, editSave, formOptions, list, view, setLabels, setRemarks, cancel, dispatch, undispatch, slipReceived, confirmationOptions, sendConfirmation, detailsOptions, sendDetails, vehicleOptions, sendVehicle, unconfirm, confirm, allotOptions, allotSupplierDetails, allotOwn, allotSupplier, allotClear, allotPartsOptions, allotParts, addGuest, removeGuest, clone, printDutySlip, printPlacard };
+module.exports = { download, editGet, editPrice, editSave, formOptions, list, view, setLabels, setRemarks, cancel, dispatch, undispatch, slipReceived, confirmationOptions, sendConfirmation, detailsOptions, sendDetails, vehicleOptions, sendVehicle, unconfirm, confirm, allotOptions, allotSupplierDetails, allotOwn, allotSupplier, allotClear, allotPartsOptions, allotParts, addGuest, guestSuggestions, removeGuest, clone, printDutySlip, printPlacard };

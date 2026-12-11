@@ -1,0 +1,27 @@
+const router = require("express").Router();
+const ctrl = require("../controllers/purchaseDuty.controller");
+const authenticate = require("../middleware/authenticate");
+const csrfProtection = require("../middleware/csrf");
+const { permit } = require("../middleware/requirePermission");
+const requireScope = require("../middleware/requireScope");
+const uploadFiles = require("../middleware/uploadPurchaseDutyFiles");
+
+// A valid session and a chosen scope; each route names the operation of the "purchase-duty-slips" page it needs.
+const PAGE = "purchase-duty-slips";
+router.use(authenticate, requireScope);
+
+router.get("/options", permit(PAGE, "view"), ctrl.options);
+router.get("/", permit(PAGE, "view"), ctrl.list);
+router.get("/:id", permit(PAGE, "view"), ctrl.view);
+router.get("/:id/files", permit(PAGE, "view"), ctrl.files);
+router.get("/:id/file/:kind", permit(PAGE, "view"), ctrl.file);
+router.get("/:id/slip", permit(PAGE, "view"), ctrl.slip);
+router.post("/:id/remove-unbilled", csrfProtection, permit(PAGE, "edit"), ctrl.reopen);
+router.get("/:id/close", permit(PAGE, "edit"), ctrl.closeForm);
+router.post("/:id/close/price", csrfProtection, permit(PAGE, "edit"), ctrl.closePrice);
+router.post("/:id/close", permit(PAGE, "edit"), csrfProtection, uploadFiles, ctrl.close);
+router.get("/:id/edit", permit(PAGE, "edit"), ctrl.editForm);
+router.post("/:id/edit/price", csrfProtection, permit(PAGE, "edit"), ctrl.editPrice);
+router.post("/:id/edit", permit(PAGE, "edit"), csrfProtection, uploadFiles, ctrl.edit);
+
+module.exports = router;

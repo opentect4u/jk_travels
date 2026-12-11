@@ -1,4 +1,4 @@
-const { f_select, f_insert } = require("./MasterModule");
+const { f_select, f_insert, f_delete } = require("./MasterModule");
 
 /** Close sales duty (td_booking_sales + td_booking_sales_billing_item). All SQL goes through f_select / f_insert. */
 
@@ -7,6 +7,7 @@ const extras = async (id, tx) =>
   (await f_select(
     `bd.sales_bill_type AS "salesBillType", COALESCE(bd.total_pv, 0)::float AS "purchaseValue", bd.vendor_details_id AS "vendorId", bd.company_details_id AS "branchId",
      EXISTS (SELECT 1 FROM public.td_booking_sales s WHERE s.booking_details_id = bd.booking_details_id) AS "alreadyClosed",
+     (SELECT btrim(sv.vendor_name) FROM public.md_vendor_details sv WHERE sv.vendor_details_id = bd.vendor_details_id) AS "supplierName",
      bd.next_move_km AS "nextMoveKm", bd.next_move_hr AS "nextMoveHr", bd.next_move AS "nextMove", (SELECT btrim(ci.city) FROM public.md_city ci WHERE ci.city_id = bd.city_id) AS "cityName",
      (SELECT COALESCE(json_agg(json_build_object('name', p.name, 'mobile', COALESCE(p.contact_no, '')) ORDER BY p.booking_passengers_details_id), '[]'::json) FROM public.td_booking_passengers_details p WHERE p.booking_details_id = bd.booking_details_id) AS "guestList",
      btrim(vt.vehicle_type) AS "vehicleType", btrim(dt.duty_type_details) AS "dutyType", dt.duty_type_category_id AS "categoryId",
@@ -19,8 +20,9 @@ const extras = async (id, tx) =>
 /** The usage of a page of bookings (the saved duty slip, if any): usage_day / hr / min / km of td_booking_sales plus the purchase and sales value of the booking. */
 const usageOf = async (ids, tx) =>
   ids.length === 0 ? [] : (await f_select(
-    `bd.booking_details_id AS id, COALESCE(bd.total_pv, 0)::float AS pv, COALESCE(bd.total_sales_value, 0)::float AS sv,
-     s.booking_details_id IS NOT NULL AS saved, COALESCE(s.usage_day, 0)::float AS "usageDay", COALESCE(s.usage_hr, 0)::int AS hr, COALESCE(s.usage_min, 0)::int AS min, COALESCE(s.usage_km, 0)::float AS km`,
+    `bd.booking_details_id AS id, bd.sales_bill_type AS "billType", COALESCE(bd.total_pv, 0)::float AS pv, COALESCE(bd.total_sales_value, 0)::float AS sv,
+     s.booking_details_id IS NOT NULL AS saved, COALESCE(s.scanned_duty_slip, '') <> '' AS "hasSlip",
+     (COALESCE(s.scanned_duty_slip, '') <> '' OR COALESCE(s.parking_attachment, '') <> '' OR COALESCE(s.toll_tax_attachment, '') <> '' OR EXISTS (SELECT 1 FROM public.td_booking_sales_billing_item i WHERE i.booking_details_id = bd.booking_details_id AND COALESCE(i.attachment, '') <> '')) AS "hasFiles", COALESCE(s.usage_day, 0)::float AS "usageDay", COALESCE(s.usage_hr, 0)::int AS hr, COALESCE(s.usage_min, 0)::int AS min, COALESCE(s.usage_km, 0)::float AS km`,
     `public.td_booking_details bd LEFT JOIN LATERAL (SELECT * FROM public.td_booking_sales x WHERE x.booking_details_id = bd.booking_details_id ORDER BY x.booking_sales_id DESC LIMIT 1) s ON true`,
     "bd.booking_details_id = ANY($1::int[])", "", [ids], tx)).rows;
 
@@ -63,4 +65,23 @@ const insertBillingItem = (salesId, bookingId, branchId, item, tx) =>
 const markClosed = (id, billType, total, tx) =>
   f_insert("public.td_booking_details", "sales_bill_type = $1, total_sales_value = $2", "", "booking_details_id = $3", 1, [billType, total, id], tx);
 
-module.exports = { usageOf, extras, billingPattern, billingItems, insertSales, insertBillingItem, markClosed };
+/** The saved duty slip of a booking (latest td_booking_sales row) with its extra billing items; null when there is none. */
+const savedOf = async (id, tx) => {
+  const row = (await f_select(
+    `s.booking_sales_id AS id, to_char(s.start_date, 'YYYY-MM-DD') AS "startDate", to_char(s.end_date, 'YYYY-MM-DD') AS "endDate", s.start_time AS "startTimeId", s.end_time AS "endTimeId",
+     s.garage_out_km::float AS "garageOutKm", s.garage_in_km::float AS "garageInKm", s.parking_amount::float AS parking, s.parking_attachment AS "parkingFile", s.toll_tax::float AS toll, s.toll_tax_attachment AS "tollFile",
+     s.releasing_place AS "releasingPlace", s.remarks, s.scanned_duty_slip AS "slipFile", s.vehicle_type_id AS "vehicleTypeId", s.duty_type_details_id AS "dutyTypeId", s.usage_day AS "usageDay", s.usage_hr AS "usageHr", s.usage_min AS "usageMin", s.usage_km::float AS "usageKm", s.add_value::float AS "addValue", s.discount::float AS discount, s.last_day_wave AS "lastDayWave", s.booking_sales_invoice_id AS "invoiceId"`,
+    "public.td_booking_sales s", "s.booking_details_id = $1", "ORDER BY s.booking_sales_id DESC LIMIT 1", [id], tx)).rows[0];
+  if (!row) return null;
+  const items = (await f_select("i.booking_sales_billing_item_id AS id, i.billing_item_id AS \"billingItemId\", i.amount::float AS amount, i.attachment AS file, btrim(b.billing_item) AS label",
+    "public.td_booking_sales_billing_item i LEFT JOIN public.md_billing_item b ON b.billing_item_id = i.billing_item_id", "i.booking_details_id = $1", "ORDER BY i.booking_sales_billing_item_id", [id], tx)).rows;
+  return { ...row, items };
+};
+
+/** Drop the saved duty slip (before a corrected one is written in the same transaction). */
+const removeSales = async (id, tx) => {
+  await f_delete("public.td_booking_sales_billing_item", "booking_details_id = $1", [id], tx);
+  await f_delete("public.td_booking_sales", "booking_details_id = $1", [id], tx);
+};
+
+module.exports = { savedOf, removeSales, usageOf, extras, billingPattern, billingItems, insertSales, insertBillingItem, markClosed };

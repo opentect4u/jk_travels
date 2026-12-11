@@ -20,13 +20,15 @@ const employeeOf = (req) => req.auth.user.employeeId ?? 0;
 const defaultFrame = () => { const to = today(); return { from: addDays(to, -(D.defaultDays - 1)), to }; };
 
 async function list(req) {
+  const stage = { unbilled: D.unbilledBillType, billed: D.billedBillType }[str(req.query.billing)] ?? D.receivedBillType;
+  const types = str(req.query.billing) === "all" ? [D.receivedBillType, D.unbilledBillType, D.billedBillType] : stage;
   const d = defaultFrame();
   const query = { ...req.query, from: str(req.query.from) || d.from, to: str(req.query.to) || d.to };
-  const page = await BookingList.listWith(req, query, { statuses: [U.slipReceivedStatus], salesBillType: D.receivedBillType }, { sort: "date", dir: "desc" });
+  const page = await BookingList.listWith(req, query, { statuses: [U.slipReceivedStatus], salesBillType: types }, { sort: "date", dir: "desc" });
   const by = new Map((await Close.usageOf(page.rows.map((r) => r.id))).map((u) => [u.id, u]));
   const rows = page.rows.map((r) => {
     const u = by.get(r.id);
-    return { ...r, usage: { days: u?.usageDay ?? 0, hr: u?.hr ?? 0, min: u?.min ?? 0, km: u?.km ?? 0, pv: u?.pv ?? 0, sv: u?.sv ?? 0, saved: u?.saved ?? false } };
+    return { ...r, usage: { days: u?.usageDay ?? 0, hr: u?.hr ?? 0, min: u?.min ?? 0, km: u?.km ?? 0, pv: u?.pv ?? 0, sv: u?.sv ?? 0, saved: u?.saved ?? false, billType: u?.billType ?? "", hasSlip: u?.hasSlip ?? false, hasFiles: u?.hasFiles ?? false } };
   });
   return { ...page, rows };
 }

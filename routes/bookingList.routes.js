@@ -38,6 +38,7 @@ router.post("/:id/undispatch", csrfProtection, permit(PAGE, "dispatch"), ctrl.un
 router.post("/:id/slip-received", csrfProtection, permit(PAGE, "dispatch"), ctrl.slipReceived);
 router.post("/:id/unconfirm", csrfProtection, permit(PAGE, "confirm"), ctrl.unconfirm);
 router.post("/:id/confirm", csrfProtection, permit(PAGE, "confirm"), ctrl.confirm);
+router.get("/:id/guest-suggestions", permit(PAGE, "details"), ctrl.guestSuggestions);
 router.post("/:id/guests", csrfProtection, permit(PAGE, "details"), ctrl.addGuest);
 router.delete("/:id/guests/:guestId", csrfProtection, permit(PAGE, "details"), ctrl.removeGuest);
 router.post("/:id/clone", csrfProtection, permit(PAGE, "clone"), ctrl.clone);

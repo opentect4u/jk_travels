@@ -250,6 +250,7 @@ module.exports = {
     defaultDays: 30, // the frame to begin with: the last 30 days
     receivedBillType: "1", // td_booking_details.sales_bill_type of a booking whose slip is received and which is not billed yet
     unbilledBillType: "2", // the duty is closed (sales value known) but not invoiced yet
+    billedBillType: "3", // invoiced
     /** Close duty: the attachments (parking, toll, scanned duty slip, extra billing items) are stored under uploads/sales-duties. */
     maxBillingItems: 10, // extra billing items on one duty
     maxKm: 9_999_999_999, maxAmount: 9_999_999, // limits of the km / amount fields
@@ -263,7 +264,27 @@ module.exports = {
         ...Array.from({ length: 10 }, (_, n) => [`item${n}`, `Billing item ${n + 1} attachment`]),
       ].map(([k, label]) => [k, { folder: "files", group: "file", maxBytes: 1024 * 1024, label }])),
     },
-    activity: { closed: "Booking sales close" },
+    activity: { closed: "Booking sales close", edited: "Booking sales close edited", reopened: "Sales duty removed from unbilled" },
+  },
+
+  /** Operations > Purchase - Duties: the same stages as the sales side, for bookings that run on a supplier's car (booking_car_type 2). */
+  purchaseDuties: {
+    defaultDays: 30,
+    receivedBillType: "1", // td_booking_details.purchase_bill_type: slip received, not closed yet
+    unbilledBillType: "2", // the duty is closed (purchase value known) but not invoiced yet
+    billedBillType: "3", // invoiced
+    supplierCarType: "2", // td_booking_details.booking_car_type of a booking on a supplier's car
+    maxBillingItems: 10, maxKm: 9_999_999_999, maxAmount: 9_999_999,
+    maxLength: { releasingPlace: 250, remarks: 250 },
+    closeUpload: {
+      dir: "uploads/purchase-duties",
+      groups: { file: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] },
+      kinds: Object.fromEntries([
+        ["parking", "Parking attachment"], ["toll", "Toll tax attachment"], ["slip", "Scanned duty slip"],
+        ...Array.from({ length: 10 }, (_, n) => [`item${n}`, `Billing item ${n + 1} attachment`]),
+      ].map(([k, label]) => [k, { folder: "files", group: "file", maxBytes: 1024 * 1024, label }])),
+    },
+    activity: { closed: "Purchase duty close", edited: "Purchase duty close edited", reopened: "Purchase duty removed from unbilled" },
   },
 
   /** Upcoming bookings screen (Booking > Bookings > Upcoming): the booked / allotted bookings inside a date frame, with row actions. */

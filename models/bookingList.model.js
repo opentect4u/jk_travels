@@ -92,7 +92,9 @@ const list = async (scope, f, q, { soon, tz }, tx, opts = {}) => {
   // f.statuses null = the "All" tab (every status); the Cancelled tab asks for status 8 itself, so only the other tabs hide cancel-flagged rows
   if (f.statuses) where.push(`bd.status = ANY(${add(f.statuses)}::text[])`);
   if (f.statuses && !f.statuses.includes("8")) where.push(`COALESCE(bd.cancel, '0') = '0'`);
-  if (f.salesBillType) where.push(`bd.sales_bill_type = ${add(f.salesBillType)}`);
+  if (f.purchaseBillType) where.push(`bd.purchase_bill_type = ANY(${add([].concat(f.purchaseBillType))}::text[])`);
+  if (f.carType) where.push(`bd.booking_car_type = ${add(f.carType)} AND bd.vendor_details_id > 0`); // a supplier's car: the supplier is known
+  if (f.salesBillType) where.push(`bd.sales_bill_type = ANY(${add([].concat(f.salesBillType))}::text[])`);
   // every filter takes several values (any of them matches); the filters together all have to match
   const anyOf = (column, ids) => { if (ids.length) where.push(`${column} = ANY(${add(ids)}::int[])`); };
   anyOf("bd.company_customer_details_id", f.customerIds);

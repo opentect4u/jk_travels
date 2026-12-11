@@ -89,7 +89,7 @@ async function writable(req, id) {
   return b;
 }
 const openOnly = (b) => {
-  if (!U.statuses.some((s) => s.value === b.status) || b.cancel !== "0") throw new AppError(409, "BOOKING_CLOSED", "This booking is cancelled or already dispatched, so it can no longer be changed.");
+  if (!(U.statuses.some((s) => s.value === b.status) || b.status === U.slipReceivedStatus) || b.cancel !== "0") throw new AppError(409, "BOOKING_CLOSED", "This booking is cancelled or already dispatched, so it can no longer be changed.");
 };
 
 const view = (req, id) => visible(req, id);
@@ -207,6 +207,14 @@ async function addGuest(req, id) {
     await Booking.insertActivity(b.id, `${U.activity.guestAdded}: ${g.name}`.slice(0, 250), employeeOf(req), tx);
   });
   return { id: b.id };
+}
+
+/** Saved guests of this booking's customer + division matching what is typed (the same list the New Booking screen suggests). */
+async function guestSuggestions(req, id, q) {
+  const b = await visible(req, id);
+  const division = await Booking.findDivision(b.divisionId, scopeFilter(req, "d.company_details_id"));
+  if (!division) throw new AppError(404, "NOT_FOUND", "Booking not found.");
+  return { rows: await Booking.searchGuests(division, String(q ?? "").trim().slice(0, 100), B.suggestLimit.guest) };
 }
 
 async function removeGuest(req, id, guestRowId) {
@@ -430,4 +438,4 @@ async function printed(req, id, kind) {
   return { id: b.id };
 }
 
-module.exports = { scopeOf: bookingScope, listWith, download, list, formOptions, view, setLabels, setRemarks, cancel, dispatch, undispatch, slipReceived, setConfirmed, addGuest, removeGuest, clone, printed, confirmationOptions, sendConfirmation, detailsOptions, sendDetails };
+module.exports = { scopeOf: bookingScope, listWith, download, list, formOptions, view, setLabels, setRemarks, cancel, dispatch, undispatch, slipReceived, setConfirmed, addGuest, guestSuggestions, removeGuest, clone, printed, confirmationOptions, sendConfirmation, detailsOptions, sendDetails };

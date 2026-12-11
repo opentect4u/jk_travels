@@ -47,6 +47,7 @@ const CATALOG = [
   { group: "Booking", sections: [{ section: "Bookings", pages: [
     page("bookings", "Bookings (new booking)", ["view", "add"]),
     page("sales-duty-slips", "Sales - Duties (duty slip received list, close duty)", ["view", "edit", "cancel"]),
+    page("purchase-duty-slips", "Purchase - Duties (duty slip received list, close duty, edit duty slip)", ["view", "edit"]),
     page("group-bookings", "Group booking (create a group, upload its bookings from Excel, edit it, cancel or add / remove its bookings)", ["view", "add", "edit", "cancel"]),
     page("upcoming-bookings", "Upcoming bookings (list, view booking and row actions)", ["view", "labels", "remarks", "dutyslip", "placard", "clone", "details", "cancel", "confirm", "allot", "dispatch", "notify", "edit", "export"]),
   ] }] },
