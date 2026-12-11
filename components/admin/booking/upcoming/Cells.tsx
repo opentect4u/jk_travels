@@ -102,7 +102,7 @@ export function StatusCell({ r, onAllot, onParts, onDispatch, onSlip }: { r: Upc
 }
 
 // ---- 1. booking --------------------------------------------------------------------------------------------------------------------
-export function BookingCell({ r }: { r: UpcomingRow }) {
+export function BookingCell({ r, trigger }: { r: UpcomingRow; trigger?: React.ReactNode }) {
   return (
     <HoverCard label={`Booking ${r.bookingNo}`} className="space-y-1.5" card={
       <>
@@ -118,18 +118,22 @@ export function BookingCell({ r }: { r: UpcomingRow }) {
           <CardRow label="Bill to">{BILL_TO[r.billTo] ?? r.billTo}</CardRow>
         </dl>
       </>}>
+      {trigger ?? (
+        <>
       <p className="break-all font-mono text-[13px] font-bold leading-tight text-slate-900">{r.bookingNo}</p>
       <div className="flex flex-wrap gap-1 empty:hidden">
         {r.billTo === "2" && <Tag tone="bg-rose-100 text-rose-700">Personal</Tag>}
         {r.groupName && <Tag tone="bg-violet-100 text-violet-700" title={r.groupName}>{r.groupName}</Tag>}
       </div>
       <LabelChips labels={r.labels} />
+        </>
+      )}
     </HoverCard>
   );
 }
 
 // ---- 2. date & time ----------------------------------------------------------------------------------------------------------------
-export function DateCell({ r }: { r: UpcomingRow }) {
+export function DateCell({ r, trigger }: { r: UpcomingRow; trigger?: React.ReactNode }) {
   const same = r.startDate === r.endDate;
   const garage = garageStart(r);
   return (
@@ -141,17 +145,22 @@ export function DateCell({ r }: { r: UpcomingRow }) {
           <CardRow label="End date" always>{showDate(r.endDate)}</CardRow>
           <CardRow label="Garage start" always>{garage ? `${garage}${r.garageBefore ? ` (${r.garageBefore} min before reporting)` : ""}` : null}</CardRow>
           <CardRow label="Reporting time" always>{r.reportingTime}</CardRow>
+          <CardRow label="Est. drop time" always>{r.dropTime}</CardRow>
         </dl>
       </>}>
+      {trigger ?? (
+        <>
       <p className="flex items-center gap-1.5 font-semibold leading-tight text-slate-900"><CalendarClock className="size-3.5 shrink-0 text-slate-400" aria-hidden />{same ? showDate(r.startDate) : `${showDate(r.startDate)} to ${showDate(r.endDate)}`}</p>
       <p className="text-xs text-slate-600">Garage <b className="font-semibold text-slate-900">{garage ?? "—"}</b> · Reports <b className="font-semibold text-slate-900">{r.reportingTime ?? "—"}</b></p>
       <AlertBadge row={r} />
+        </>
+      )}
     </HoverCard>
   );
 }
 
 // ---- 3. customer -------------------------------------------------------------------------------------------------------------------
-export function CustomerCell({ r, showBranch }: { r: UpcomingRow; showBranch: boolean }) {
+export function CustomerCell({ r, showBranch, trigger }: { r: UpcomingRow; showBranch: boolean; trigger?: React.ReactNode }) {
   return (
     <HoverCard label={`Customer ${r.customer}`} className="space-y-0.5" card={
       <>
@@ -162,6 +171,7 @@ export function CustomerCell({ r, showBranch }: { r: UpcomingRow; showBranch: bo
           {showBranch && <CardRow label="Branch">{r.branch}</CardRow>}
           <CardRow label="Booked by" always>{r.personName}</CardRow>
           <CardRow label="Phone">{r.personPhone ? <PhoneLink phone={r.personPhone} /> : null}</CardRow>
+          <CardRow label="Email">{r.personEmail}</CardRow>
           <CardRow label="ID">{r.personExternalId}</CardRow>
         </dl>
         <Notified>
@@ -169,15 +179,19 @@ export function CustomerCell({ r, showBranch }: { r: UpcomingRow; showBranch: bo
           <SentLine kind="details" label="Vehicle & driver details" sent={r.sentDetailsBookedBy} updated={r.detailsUpdatedBookedBy} />
         </Notified>
       </>}>
+      {trigger ?? (
+        <>
       <p className="truncate font-semibold text-slate-900">{r.customer}</p>
       <p className="truncate text-xs text-slate-600">{r.division}{showBranch && r.branch ? ` · ${r.branch}` : ""}</p>
       <p className="flex items-center gap-1.5 text-xs text-slate-500"><CustomerTicks confirm={r.sentConfirmBookedBy} details={r.sentDetailsBookedBy} updated={r.detailsUpdatedBookedBy} /><span className="min-w-0 truncate">Booked by <span className="font-medium text-slate-700">{r.personName}</span></span></p>
+        </>
+      )}
     </HoverCard>
   );
 }
 
 // ---- 4. guest ----------------------------------------------------------------------------------------------------------------------
-export function GuestCell({ r }: { r: UpcomingRow }) {
+export function GuestCell({ r, trigger }: { r: UpcomingRow; trigger?: React.ReactNode }) {
   const first = r.guests[0];
   return (
     <HoverCard label="Guests" className="space-y-0.5" card={
@@ -189,6 +203,7 @@ export function GuestCell({ r }: { r: UpcomingRow }) {
             <dl key={g.id} className="rounded-xl bg-slate-50 px-3 py-1.5">
               <CardRow label="Guest name" always>{g.name}</CardRow>
               <CardRow label="Phone">{g.phone ? <PhoneLink phone={g.phone} /> : null}</CardRow>
+              <CardRow label="Email">{g.email}</CardRow>
               <CardRow label="ID">{g.externalId}</CardRow>
             </dl>
           ))}
@@ -198,18 +213,22 @@ export function GuestCell({ r }: { r: UpcomingRow }) {
           <SentLine kind="details" label="Vehicle & driver details" sent={r.sentDetailsGuest} updated={r.detailsUpdatedGuest} />
         </Notified>
       </>}>
+      {trigger ?? (
+        <>
       {first ? (
         <>
           <p className="flex items-center gap-1.5 font-medium text-slate-900"><CustomerTicks confirm={r.sentConfirmGuest} details={r.sentDetailsGuest} updated={r.detailsUpdatedGuest} /><span className="truncate">{first.name}</span>{r.guestCount > 1 && <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[11px] font-bold text-slate-600">+{r.guestCount - 1}</span>}</p>
           <p className="truncate text-xs">{first.phone ? <PhoneLink phone={first.phone} /> : <Dash />}</p>
         </>
       ) : <Dash />}
+        </>
+      )}
     </HoverCard>
   );
 }
 
 // ---- 5. vehicle --------------------------------------------------------------------------------------------------------------------
-export function VehicleCell({ r }: { r: UpcomingRow }) {
+export function VehicleCell({ r, trigger }: { r: UpcomingRow; trigger?: React.ReactNode }) {
   return (
     <HoverCard label="Vehicle" className="space-y-0.5" card={
       <>
@@ -218,22 +237,29 @@ export function VehicleCell({ r }: { r: UpcomingRow }) {
           <CardRow label="Vehicle number" mono always>{r.carNo}</CardRow>
           <CardRow label="Vehicle type" always>{r.vehicleType}</CardRow>
           <CardRow label="Duty type" always>{r.duty}</CardRow>
+          <CardRow label="Allotted type">{r.carNo ? r.allotVehicleType : null}</CardRow>
           <CardRow label="Supplier">{r.carNo ? (r.supplier ?? "Own car") : r.supplier}</CardRow>
+          <CardRow label="Owner">{r.supplierOwner}</CardRow>
+          <CardRow label="Contact">{r.supplierPhone ? <PhoneLink phone={r.supplierPhone} /> : null}</CardRow>
         </dl>
         {r.supplier && <Notified><SentLine kind="supplier" label="Guest details to supplier" sent={r.sentSupplier} /></Notified>}
       </>}>
+      {trigger ?? (
+        <>
       <div className="flex items-center gap-1.5">
         {r.sentSupplier && <SentTick kind="supplier" title="Guest details sent to the supplier" />}
         {r.carNo ? <p className="break-all font-mono text-[13px] font-bold leading-tight text-slate-900">{r.carNo}</p> : <Muted>Not allotted</Muted>}
       </div>
       <p className="truncate text-xs font-medium text-slate-700">{r.vehicleType ?? "—"}</p>
       <p className="truncate text-xs text-slate-500">{r.duty ?? "—"}</p>
+        </>
+      )}
     </HoverCard>
   );
 }
 
 // ---- 6. driver ---------------------------------------------------------------------------------------------------------------------
-export function DriverCell({ r }: { r: UpcomingRow }) {
+export function DriverCell({ r, trigger }: { r: UpcomingRow; trigger?: React.ReactNode }) {
   if (!r.driverName && !r.driverPhone) return <Muted>Not allotted</Muted>;
   return (
     <HoverCard label="Driver" className="space-y-0.5" card={
@@ -247,14 +273,18 @@ export function DriverCell({ r }: { r: UpcomingRow }) {
         </dl>
         <Notified><SentLine kind="supplier" label="Guest details to driver" sent={r.sentDriver} /></Notified>
       </>}>
+      {trigger ?? (
+        <>
       <p className="flex items-center gap-1.5 font-medium text-slate-900">{r.sentDriver && <SentTick kind="supplier" title="Guest details sent to the driver" />}<span className="min-w-0 truncate">{r.driverName ?? "—"}</span></p>
       <p className="truncate text-xs">{r.driverPhone ? <PhoneLink phone={r.driverPhone} /> : <Dash />}</p>
+        </>
+      )}
     </HoverCard>
   );
 }
 
 // ---- 7. location -------------------------------------------------------------------------------------------------------------------
-export function LocationCell({ r }: { r: UpcomingRow }) {
+export function LocationCell({ r, trigger }: { r: UpcomingRow; trigger?: React.ReactNode }) {
   return (
     <HoverCard label="Location" className="space-y-0.5" card={
       <>
@@ -266,14 +296,18 @@ export function LocationCell({ r }: { r: UpcomingRow }) {
           <CardRow label="Flight / train">{r.flightTrainNumber}</CardRow>
         </dl>
       </>}>
+      {trigger ?? (
+        <>
       <p className="line-clamp-2 break-words font-medium leading-snug text-slate-900">{r.reportingAddress || <span className="text-slate-400">{r.city ?? "—"}</span>}</p>
       {r.dropAddress && <p className="truncate text-xs text-slate-500">Drop: {r.dropAddress}</p>}
+        </>
+      )}
     </HoverCard>
   );
 }
 
 // ---- 8. remarks --------------------------------------------------------------------------------------------------------------------
-export function RemarksCell({ r }: { r: UpcomingRow }) {
+export function RemarksCell({ r, trigger }: { r: UpcomingRow; trigger?: React.ReactNode }) {
   return (
     <HoverCard label="Remarks" className="space-y-0.5" card={
       <>
@@ -285,7 +319,11 @@ export function RemarksCell({ r }: { r: UpcomingRow }) {
           <CardRow label="Labels" always>{r.labels.length ? <LabelChips labels={r.labels} max={20} /> : null}</CardRow>
         </dl>
       </>}>
+      {trigger ?? (
+        <>
       {r.remarks ? <p className="line-clamp-2 break-words text-slate-800">{r.remarks}</p> : <Dash />}
+        </>
+      )}
     </HoverCard>
   );
 }
@@ -294,8 +332,8 @@ export function RemarksCell({ r }: { r: UpcomingRow }) {
 const W = "text-xs leading-snug text-slate-800";
 /** One line that ends in "…" when too long; the whole text shows on hover (title). */
 const Ell = ({ children, label, className }: { children: string | null | undefined; label?: string; className?: string }) =>
-  children ? <p className={cn("truncate", W, className)} title={label ? `${label}: ${children}` : children}>{label ? <span className="text-slate-400">{label}: </span> : null}{children}</p> : null;
-const Wrap = ({ text, lines = "line-clamp-2", className }: { text: string | null | undefined; lines?: string; className?: string }) => (text ? <p className={cn(W, "break-words", lines, className)} title={text}>{text}</p> : <Dash />);
+  children ? <span className={cn("block truncate", W, className)}>{label ? <span className="text-slate-400">{label}: </span> : null}{children}</span> : null;
+const Wrap = ({ text, lines = "line-clamp-2", className }: { text: string | null | undefined; lines?: string; className?: string }) => (text ? <p className={cn(W, "break-words", lines, className)}>{text}</p> : <Dash />);
 const Ph = ({ p }: { p: string | null | undefined }) => (p ? <PhoneLink phone={p} className="max-w-full truncate text-xs" /> : null);
 
 /**
@@ -303,8 +341,21 @@ const Ph = ({ p }: { p: string | null | undefined }) => (p ? <PhoneLink phone={p
  * the columns that replace it. The booking number, start and drop dates, customer name, guest name and vehicle number are never cut (they wrap); everything else
  * ends in "…" and shows in full on hover. Shared by Upcoming and the Duties lists.
  */
-function wide<T extends UpcomingRow>(): Record<string, Column<T>[]> {
-  const col = (key: string, header: string, cell: (r: T) => React.ReactNode, extra: Partial<Column<T>> = {}): Column<T> => ({ key: `w-${key}`, header, cell, showFrom: "2xl", ...extra });
+function wide<T extends UpcomingRow>(showBranch: boolean): Record<string, Column<T>[]> {
+  // every cell opens the same hover card as the merged cell it comes from, so the popup always has the whole record
+  const card = (key: string, r: T, node: React.ReactNode): React.ReactNode => {
+    switch (key) {
+      case "booking": return <BookingCell r={r} trigger={node} />;
+      case "start": case "drop": return <DateCell r={r} trigger={node} />;
+      case "customer": return <CustomerCell r={r} showBranch={showBranch} trigger={node} />;
+      case "guest": return <GuestCell r={r} trigger={node} />;
+      case "driver": return r.driverName || r.driverPhone ? <DriverCell r={r} trigger={node} /> : node;
+      case "city": case "pickup": case "dropAddress": return <LocationCell r={r} trigger={node} />;
+      case "billTo": case "remarks": case "jk": return <RemarksCell r={r} trigger={node} />;
+      default: return <VehicleCell r={r} trigger={node} />; // vehicle type, vehicle no., supplier, duty type
+    }
+  };
+  const col = (key: string, header: string, cell: (r: T) => React.ReactNode, extra: Partial<Column<T>> = {}): Column<T> => ({ key: `w-${key}`, header, cell: (r) => card(key, r, cell(r)), showFrom: "2xl", ...extra });
   return {
     bookingNo: [
       col("booking", "Booking no.", (r) => (
@@ -339,7 +390,7 @@ function wide<T extends UpcomingRow>(): Record<string, Column<T>[]> {
         if (!g) return <Dash />;
         return (
           <div className="space-y-0.5">
-            <p className="flex items-center gap-1.5"><CustomerTicks confirm={r.sentConfirmGuest} details={r.sentDetailsGuest} updated={r.detailsUpdatedGuest} /><span className="min-w-0 break-words text-xs font-semibold leading-snug text-slate-900" title={r.guests.map((x) => x.name).join(", ")}>{g.name}</span>{r.guestCount > 1 && <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[11px] font-bold text-slate-600">+{r.guestCount - 1}</span>}</p>
+            <p className="flex items-center gap-1.5"><CustomerTicks confirm={r.sentConfirmGuest} details={r.sentDetailsGuest} updated={r.detailsUpdatedGuest} /><span className="min-w-0 break-words text-xs font-semibold leading-snug text-slate-900">{g.name}</span>{r.guestCount > 1 && <span className="shrink-0 rounded-full bg-slate-100 px-1.5 text-[11px] font-bold text-slate-600">+{r.guestCount - 1}</span>}</p>
             <Ph p={g.phone} /><Ell label="Email">{g.email}</Ell><Ell label="ID">{g.externalId}</Ell>
           </div>);
       }, { width: "w-[11%]" }),
@@ -362,7 +413,7 @@ function wide<T extends UpcomingRow>(): Record<string, Column<T>[]> {
     location: [
       col("city", "City", (r) => <Wrap text={r.city} />, { sortable: true, sortKey: "city", width: "w-[4.5%]" }),
       col("pickup", "Reporting address", (r) => <Wrap text={r.reportingAddress} />, { width: "w-[7%]" }),
-      col("drop", "Drop address", (r) => <Wrap text={r.dropAddress} />, { width: "w-[6.5%]" }),
+      col("dropAddress", "Drop address", (r) => <Wrap text={r.dropAddress} />, { width: "w-[6.5%]" }),
     ],
     remarks: [
       col("billTo", "Bill to", (r) => <Wrap text={BILL_TO[r.billTo] ?? r.billTo} />, { width: "w-[4.5%]" }),
@@ -373,7 +424,7 @@ function wide<T extends UpcomingRow>(): Record<string, Column<T>[]> {
 }
 
 /** `columns` with each merged booking column followed by its split columns (shown from 2xl up, where the merged one is hidden). */
-export function splitWide<T extends UpcomingRow>(columns: Column<T>[]): Column<T>[] {
-  const extra = wide<T>();
+export function splitWide<T extends UpcomingRow>(columns: Column<T>[], showBranch = false): Column<T>[] {
+  const extra = wide<T>(showBranch);
   return columns.flatMap((c) => (extra[c.key] ? [{ ...c, hideFrom: "2xl" as const }, ...extra[c.key]] : [c]));
 }
