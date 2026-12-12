@@ -24,6 +24,7 @@ const PAGE_OF_PATH: [RegExp, string][] = [
   [/^\/admin\/booking\/group(\/|$)/, "group-bookings"],
   [/^\/admin\/operations\/sales-duties(\/|$)/, "sales-duty-slips"],
   [/^\/admin\/operations\/purchase-duties(\/|$)/, "purchase-duty-slips"],
+  [/^\/admin\/operations\/sales-invoice\/new(\/|$)/, "sales-invoices"],
   [/^\/admin\/booking\/list\/(upcoming|booked|allotted|dispatched|cancelled|all)(\/|$)/, "upcoming-bookings"],
   [/^\/admin\/master\/companies(\/|$)/, "companies"],
   [/^\/admin\/master\/employees(\/|$)/, "employees"],

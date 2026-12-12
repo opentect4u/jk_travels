@@ -92,7 +92,7 @@ export const adminMenu: MenuGroup[] = [
     wide: true,
     sections: [
       { label: "Sales – Duties", links: duties("/admin/operations/sales-duties").map((l) => (/\/(received|unbilled|billed|all)$/.test(l.href) ? { ...l, perm: "sales-duty-slips" } : l)) },
-      { label: "Sales – Invoice", links: invoices("/admin/operations/sales-invoice", "Sales") },
+      { label: "Sales – Invoice", links: invoices("/admin/operations/sales-invoice", "Sales").map((l) => (l.href.endsWith("/sales-invoice/new") ? { ...l, perm: "sales-invoices" } : l)) },
       { label: "Sales – Receipts", links: payments("/admin/operations/sales-receipts", "Add Sales Receipt", "Receipts") },
       { label: "Sales – Settlement", links: settlements("/admin/operations/sales-settlement", "Sales") },
       { label: "Purchase – Duties", links: duties("/admin/operations/purchase-duties").map((l) => (/\/(received|unbilled|billed|all)$/.test(l.href) ? { ...l, perm: "purchase-duty-slips" } : l)) },
