@@ -267,6 +267,23 @@ module.exports = {
     activity: { closed: "Booking sales close", edited: "Booking sales close edited", reopened: "Sales duty removed from unbilled" },
   },
 
+  /** Operations > Sales - Invoice > Add Sales Invoice. */
+  salesInvoices: {
+    billingFrom: [
+      { value: "1", code: "JKT", label: "From JK Travels - JKT" },
+      { value: "2", code: "JKE", label: "From JK Enterprise - JKE" },
+    ],
+    defaultDays: 30, // the date frame the filters begin with
+    maxRows: 300, // bookings shown by one search
+    maxBookings: 100, // bookings on one invoice
+    maxExtraRows: 40, // custom rows, taxes, discounts ... on one invoice
+    maxAmount: 99_999_999, maxQty: 9_999_999, maxPercent: 100,
+    maxLength: { description: 250, poNumber: 100, notes: 500 },
+    numberDigits: 9, // JKT + 2627 + 000004085
+    gstPresets: [{ key: "gst", label: "CGST 9% + SGST 9%", taxes: [["CGST", 9], ["SGST", 9]] }, { key: "igst", label: "IGST 18%", taxes: [["IGST", 18]] }],
+    activity: { created: "Sales invoice created" },
+  },
+
   /** Operations > Purchase - Duties: the same stages as the sales side, for bookings that run on a supplier's car (booking_car_type 2). */
   purchaseDuties: {
     defaultDays: 30,
