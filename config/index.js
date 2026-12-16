@@ -270,8 +270,19 @@ module.exports = {
   /** Operations > Sales - Invoice > Add Sales Invoice. */
   salesInvoices: {
     billingFrom: [
-      { value: "1", code: "JKT", label: "From JK Travels - JKT" },
-      { value: "2", code: "JKE", label: "From JK Enterprise - JKE" },
+      // `company` is printed on the invoice (letterhead, GST / PAN / SAC, bank, signature). Fill in whatever is still empty; empty lines are simply not printed.
+      {
+        value: "1", code: "JKT", label: "From JK Travels - JKT",
+        company: {
+          name: "JK Travels", address: "203 Jodhpur Gardens, Kolkata - 700 045", phones: "9230623062 / 9831445511 / 9831445577", email: "bookings@jktravelsindia.com",
+          gstin: "19AQWPM9540P1ZJ", pan: "AQWPM9540P", sac: "996412", note: "This Invoice is under reverse charge mechanism. Recipient of the Service will pay the amount under RCM.",
+          bank: { name: "HDFC BANK", branch: "Jodhpur Park", type: "Current", holder: "JK Travels", number: "50200037906932", ifsc: "HDFC0002675" },
+        },
+      },
+      {
+        value: "2", code: "JKE", label: "From JK Enterprise - JKE",
+        company: { name: "JK Enterprise", address: "", phones: "", email: "", gstin: "", pan: "", sac: "996412", note: "", bank: { name: "", branch: "", type: "", holder: "", number: "", ifsc: "" } },
+      },
     ],
     defaultDays: 30, // the date frame the filters begin with
     maxRows: 300, // bookings shown by one search
@@ -281,7 +292,49 @@ module.exports = {
     maxLength: { description: 250, poNumber: 100, notes: 500 },
     numberDigits: 9, // JKT + 2627 + 000004085
     gstPresets: [{ key: "gst", label: "CGST 9% + SGST 9%", taxes: [["CGST", 9], ["SGST", 9]] }, { key: "igst", label: "IGST 18%", taxes: [["IGST", 18]] }],
-    activity: { created: "Sales invoice created" },
+    activity: { created: "Sales invoice created", cancelled: "Sales invoice cancelled", viewed: "Viewed and printed", downloaded: "PDF downloaded", edited: "Invoice edited", bookingAdded: "Added to invoice", bookingTaken: "Taken off invoice", emailed: "Invoice emailed to", attached: "Attachment added:", detached: "Attachment removed:", opened: "Attachment opened:" },
+    /** Supporting files of an invoice: many per invoice, one file per upload request. */
+    attachmentUpload: { dir: "uploads/sales-invoices", groups: { file: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] }, kinds: { file: { folder: "files", group: "file", maxBytes: 2 * 1024 * 1024, label: "Attachment" } } },
+    maxAttachments: 20, // live attachments on one invoice
+    maxTitle: 100,
+    email: { maxRecipients: 5, maxSubject: 150, maxMessage: 1000 },
+  },
+
+  /** Operations > Purchase - Invoice > Add Purchase Invoice: a supplier's bill for closed purchase duties (the supplier's GST / TDS settings come from their address for the city). */
+  purchaseInvoices: {
+    prefix: "PJKT", numberDigits: 8, // PJKT + 2627 + 00000493
+    maxRows: 300, // duties shown by one search
+    maxBookings: 100, // duties on one invoice
+    maxAmount: 99_999_999,
+    homeStateCode: 19, // West Bengal: GST of a supplier in this state is split CGST + SGST, anywhere else IGST
+    maxLength: { supplierInvoiceNo: 50 },
+    attachmentUpload: { dir: "uploads/purchase-invoices", groups: { file: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] }, kinds: { attachment: { folder: "files", group: "file", maxBytes: 1024 * 1024, label: "Supplier invoice" } } },
+    activity: { created: "Purchase invoice created" },
+  },
+
+  /** Operations > Sales - Receipts: money received from a customer (matched with invoices later by a sales settlement). */
+  salesReceipts: {
+    numberDigits: 8, // MJKT + 2627 + 00000301
+    maxAmount: 99_999_999,
+    maxLength: { chqTxnNo: 50, remarks: 500 },
+    // the old payment type / mode master tables are archived, so the lists live here (the ids are the old ones: stored receipts keep their meaning)
+    paymentTypes: [{ value: 1, label: "Advance" }, { value: 2, label: "On Account" }, { value: 3, label: "Invoice Wise" }],
+    paymentModes: [{ value: 1, label: "Cash" }, { value: 2, label: "Cheque" }, { value: 3, label: "NEFT / RTGS" }, { value: 4, label: "UPI" }],
+    cashModeId: 1, // cash has no cheque / transaction number, date or bank
+    attachmentUpload: { dir: "uploads/sales-receipts", groups: { file: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] }, kinds: { attachment: { folder: "files", group: "file", maxBytes: 1024 * 1024, label: "Transaction attachment" } } },
+    activity: { created: "Receipt created", edited: "Receipt edited", cancelled: "Receipt cancelled", viewed: "Viewed and printed", opened: "Attachment opened", downloaded: "PDF downloaded", emailed: "Receipt emailed to" },
+    email: { maxRecipients: 5, maxSubject: 150, maxMessage: 1000 },
+  },
+
+  /** Operations > Sales - Settlement: unsettled receipts + unpaid invoices of one customer, closed with TDS and an adjustment. */
+  salesSettlements: {
+    numberDigits: 8, // SJKT + 2627 + 00000201
+    maxRows: 300, // invoices / receipts offered by one search
+    maxPicked: 100, // invoices (or receipts) in one settlement
+    maxAmount: 99_999_999,
+    maxLength: { remarks: 500 },
+    activity: { created: "Settlement created", cancelled: "Settlement cancelled", viewed: "Viewed and printed", downloaded: "PDF downloaded", emailed: "Settlement emailed to" },
+    email: { maxRecipients: 5, maxSubject: 150, maxMessage: 1000 },
   },
 
   /** Operations > Purchase - Duties: the same stages as the sales side, for bookings that run on a supplier's car (booking_car_type 2). */

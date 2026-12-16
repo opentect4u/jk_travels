@@ -1,0 +1,29 @@
+const Service = require("../services/salesSettlement.service");
+const { badRequest } = require("../utils/errors");
+const { ok } = require("../utils/response");
+
+const idOf = (raw) => {
+  const id = Number(raw);
+  if (!Number.isInteger(id) || id <= 0) throw badRequest("VALIDATION_ERROR", "Invalid settlement.");
+  return id;
+};
+
+/** GET /:id/pdf : the settlement statement as a PDF download. */
+async function pdf(req, res) {
+  const { buffer, name } = await Service.pdf(req, idOf(req.params.id));
+  res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${name}"`, "Content-Length": buffer.length, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store" });
+  res.end(buffer);
+}
+
+module.exports = {
+  pdf,
+  emailDefaults: async (req, res) => ok(res, await Service.emailDefaults(req, idOf(req.params.id))),
+  email: async (req, res) => ok(res, await Service.email(req, idOf(req.params.id))),
+  options: async (req, res) => ok(res, await Service.options(req)),
+  candidates: async (req, res) => ok(res, await Service.candidates(req)),
+  list: async (req, res) => ok(res, await Service.list(req)),
+  view: async (req, res) => ok(res, await Service.view(req, idOf(req.params.id))),
+  activity: async (req, res) => ok(res, await Service.activity(req, idOf(req.params.id))),
+  create: async (req, res) => ok(res, await Service.create(req), 201),
+  cancel: async (req, res) => ok(res, await Service.cancel(req, idOf(req.params.id))),
+};

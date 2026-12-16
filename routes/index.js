@@ -23,6 +23,9 @@ router.use("/group-bookings", require("./groupBooking.routes"));
 router.use("/sales-duties", require("./salesDuty.routes"));
 router.use("/purchase-duties", require("./purchaseDuty.routes"));
 router.use("/sales-invoices", require("./salesInvoice.routes"));
+router.use("/sales-receipts", require("./salesReceipt.routes"));
+router.use("/sales-settlements", require("./salesSettlement.routes"));
+router.use("/purchase-invoices", require("./purchaseInvoice.routes"));
 // next modules plug in here
 
 module.exports = router;
