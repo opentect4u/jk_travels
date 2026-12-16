@@ -5,13 +5,15 @@ import { Building2, RotateCcw, Search } from "lucide-react";
 import { FormField, SearchableSelect } from "@/components/admin/form/controls";
 import { DateRangePicker } from "@/components/admin/form/DateRangePicker";
 import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
-import { type Filters, type InvoiceOptions, useInvoiceDivision } from "@/lib/admin/salesInvoices";
+import { type Filters, type InvoiceOptions, cityChoices, useInvoiceDivision } from "@/lib/admin/salesInvoices";
 
 type Errors = Record<string, string>;
 
 /** Step 1: which closed, unbilled duties to bill. Nothing is listed until the four required filters are chosen and Search is pressed. */
-export function InvoiceFilters({ options, value, onChange, errors, onSearch, onReset, busy }: {
+export function InvoiceFilters({ options, value, onChange, errors, onSearch, onReset, busy, locked = false }: {
   options: InvoiceOptions; value: Filters; onChange: (f: Filters) => void; errors: Errors; onSearch: () => void; onReset: () => void; busy: boolean;
+  /** Editing an invoice: its billing company, customer, division and city cannot change; only the dates, group and guest narrow the list. */
+  locked?: boolean;
 }) {
   const divisionId = value.divisionId ? Number(value.divisionId) : null;
   const lists = useInvoiceDivision(divisionId);
@@ -23,10 +25,11 @@ export function InvoiceFilters({ options, value, onChange, errors, onSearch, onR
   }, [options.divisions]);
   const divisions = useMemo(() => options.divisions.filter((d) => String(d.customerId) === value.customerId).map((d) => ({ value: String(d.id), label: d.name })), [options.divisions, value.customerId]);
 
+  const cityList = useMemo(() => cityChoices(options, value.customerId, value.divisionId), [options, value.customerId, value.divisionId]);
   const set = (patch: Partial<Filters>) => onChange({ ...value, ...patch });
   const pickCustomer = (customerId: string) => {
     const mine = options.divisions.filter((d) => String(d.customerId) === customerId);
-    set({ customerId, divisionId: mine.length === 1 ? String(mine[0].id) : "", groupId: "", guestId: "" });
+    set({ customerId, divisionId: mine.length === 1 ? String(mine[0].id) : "", cityId: "", groupId: "", guestId: "" });
   };
 
   return (
@@ -34,22 +37,22 @@ export function InvoiceFilters({ options, value, onChange, errors, onSearch, onR
       <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand"><Building2 className="size-[18px]" /></span>
         <div>
-          <h2 className="text-base font-bold text-slate-900">1. Find the duties to bill</h2>
-          <p className="text-xs text-slate-500">Only closed duties that are not billed yet are listed. Fields marked * are needed to search.</p>
+          <h2 className="text-base font-bold text-slate-900">{locked ? "Find more duties to add" : "1. Find the duties to bill"}</h2>
+          <p className="text-xs text-slate-500">{locked ? "The customer, division and city of this invoice are fixed. Change the dates, group or guest to find other duties; the bookings already on the invoice always stay in the list." : "Only closed duties that are not billed yet are listed. Fields marked * are needed to search."}</p>
         </div>
       </header>
       <div className="grid gap-x-4 gap-y-4 p-5 sm:grid-cols-2 xl:grid-cols-4">
         <FormField label="Billing from" required error={errors.billingFrom}>
-          {(a) => <SearchableSelect {...a} name="billingFrom" value={value.billingFrom} onChange={(v) => set({ billingFrom: v })} options={options.billingFrom.map((b) => ({ value: b.value, label: b.label }))} placeholder="Choose billing company" error={errors.billingFrom} />}
+          {(a) => <SearchableSelect {...a} name="billingFrom" value={value.billingFrom} onChange={(v) => set({ billingFrom: v })} options={options.billingFrom.map((b) => ({ value: b.value, label: b.label }))} disabled={locked} placeholder="Choose billing company" error={errors.billingFrom} />}
         </FormField>
         <FormField label="Customer" required error={errors.customerId}>
-          {(a) => <SearchableSelect {...a} name="customerId" value={value.customerId} onChange={pickCustomer} options={customers} placeholder="Choose customer" error={errors.customerId} />}
+          {(a) => <SearchableSelect {...a} name="customerId" value={value.customerId} onChange={pickCustomer} options={customers} disabled={locked} placeholder="Choose customer" error={errors.customerId} />}
         </FormField>
         <FormField label="Division" required error={errors.divisionId}>
-          {(a) => <SearchableSelect {...a} name="divisionId" value={value.divisionId} onChange={(v) => set({ divisionId: v, groupId: "", guestId: "" })} options={divisions} disabled={!value.customerId} placeholder={value.customerId ? "Choose division" : "Choose a customer first"} error={errors.divisionId} />}
+          {(a) => <SearchableSelect {...a} name="divisionId" value={value.divisionId} onChange={(v) => set({ divisionId: v, cityId: "", groupId: "", guestId: "" })} options={divisions} disabled={locked || !value.customerId} placeholder={value.customerId ? "Choose division" : "Choose a customer first"} error={errors.divisionId} />}
         </FormField>
         <FormField label="City" required error={errors.cityId}>
-          {(a) => <SearchableSelect {...a} name="cityId" value={value.cityId} onChange={(v) => set({ cityId: v })} options={options.cities.map((c) => ({ value: String(c.id), label: c.label }))} placeholder="Choose city" error={errors.cityId} />}
+          {(a) => <SearchableSelect {...a} name="cityId" value={value.cityId} onChange={(v) => set({ cityId: v })} options={cityList} disabled={locked || !value.divisionId} placeholder={value.divisionId ? (cityList.length ? "Choose city" : "No city on the division's addresses") : "Choose a division first"} error={errors.cityId} />}
         </FormField>
         <FormField label="Group">
           {(a) => <SearchableSelect {...a} name="groupId" value={value.groupId} onChange={(v) => set({ groupId: v })} options={[{ value: "", label: "All groups" }, ...(lists.data?.groups ?? []).map((g) => ({ value: String(g.id), label: g.label }))]} disabled={!value.divisionId} placeholder="All groups" />}

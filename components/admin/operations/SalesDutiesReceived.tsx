@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { encodeId } from "@/lib/utils/idToken";
-import { Ban, ClipboardCheck, Eye, FileSearch, ListX, MessageSquareText, Printer, UsersRound, FileText, Paperclip, Pencil, Loader2, TriangleAlert, Undo2 } from "lucide-react";
+import { Ban, ClipboardCheck, Eye, FileSearch, ListX, MessageSquareText, Printer, UsersRound, FileText, Paperclip, Pencil, Loader2, TriangleAlert, Undo2, Receipt } from "lucide-react";
 import { ServerDataTable, type Column } from "@/components/admin/table/ServerDataTable";
 import { ActionMenu, type ActionItem } from "@/components/admin/ui/ActionMenu";
 import { Modal } from "@/components/admin/ui/Modal";
@@ -16,12 +16,13 @@ import { BookingView } from "@/components/admin/booking/upcoming/BookingView";
 import { splitWide, BookingCell, CustomerCell, DateCell, DriverCell, GuestCell, LocationCell, RemarksCell, VehicleCell } from "@/components/admin/booking/upcoming/Cells";
 import { FilterBar, blankFilters, filtersToExtra, frameProblem } from "@/components/admin/booking/upcoming/FilterBar";
 import { useKeptFilters } from "@/components/admin/booking/upcoming/FiltersKeeper";
+import { InvoiceView } from "@/components/admin/operations/invoice/InvoiceView";
 import { cn } from "@/lib/utils/cn";
 import { errorText } from "@/components/admin/booking/upcoming/shared";
 import { dutyBase, openDutyFile, useCancelReceived, useDutyFiles, useRemoveUnbilled, useSalesDutyOptions, type DutySide } from "@/lib/admin/salesDuties";
 import type { UpcomingOptions, UpcomingRow } from "@/lib/admin/upcomingBookings";
 
-type Row = UpcomingRow & { usage: { days: number; hr: number; min: number; km: number; pv: number; sv: number; saved: boolean; billType: string; hasSlip: boolean; hasFiles: boolean } };
+type Row = UpcomingRow & { usage: { days: number; hr: number; min: number; km: number; pv: number; sv: number; saved: boolean; billType: string; hasSlip: boolean; hasFiles: boolean; invoiceNo?: string | null; invoiceId?: number | null } };
 const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** What the duty slip says: days, hours, km and the purchase / sales value (zeros until the duty slip is entered). */
@@ -38,6 +39,22 @@ function UsageCell({ r }: { r: Row }) {
   );
 }
 
+const STATUS: Record<string, { label: string; tone: string }> = {
+  "1": { label: "Duty slip received", tone: "bg-amber-50 text-amber-800 ring-amber-200" },
+  "2": { label: "Unbilled", tone: "bg-sky-50 text-sky-800 ring-sky-200" },
+  "3": { label: "Billed", tone: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
+};
+/** Where the duty is now: slip received, closed and unbilled, or billed (with the invoice number on the sales side). */
+function StatusCell({ r }: { r: Row }) {
+  const s = STATUS[r.usage.billType] ?? { label: "—", tone: "bg-slate-100 text-slate-600 ring-slate-200" };
+  return (
+    <div className="space-y-1">
+      <span className={cn("inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ring-1", s.tone)}>{s.label}</span>
+      {r.usage.invoiceNo && <p className="break-all font-mono text-[11px] text-slate-600">{r.usage.invoiceNo}</p>}
+    </div>
+  );
+}
+
 export type Stage = "received" | "unbilled" | "billed" | "all";
 const textFor = (side: DutySide): Record<Stage, { title: string; description: string; emptyTitle: string; emptyWith: string }> => { const Side = side === "sales" ? "Sales" : "Purchase"; return {
   received: { title: `${Side} duties: duty slip received`, description: "Bookings whose signed duty slip is back and that are not billed yet. The trips of the last 30 days are shown to begin with.", emptyTitle: "No duty slip received", emptyWith: "with a received duty slip" },
@@ -45,7 +62,7 @@ const textFor = (side: DutySide): Record<Stage, { title: string; description: st
   all: { title: `${Side} duties: all`, description: "Every booking whose duty slip is received, closed or billed. The trips of the last 30 days are shown to begin with.", emptyTitle: "No duty", emptyWith: "with a duty slip" },
   billed: { title: `${Side} duties: billed`, description: "Duties that are invoiced. The trips of the last 30 days are shown to begin with.", emptyTitle: "No billed duty", emptyWith: "with a billed duty" },
 }; };
-type Action = "files" | "view" | "undo" | "close" | "edit" | "guests" | "remarks" | "dutyslip" | "editBooking" | "cancelBooking" | "viewSlip" | "removeUnbilled";
+type Action = "files" | "view" | "undo" | "close" | "edit" | "guests" | "remarks" | "dutyslip" | "editBooking" | "cancelBooking" | "viewSlip" | "removeUnbilled" | "invoice";
 
 const menu = (r: Row, open: (a: Action, r: Row) => void, stage: Stage, side: DutySide): ActionItem[] => {
   const items = baseMenu(r, open, stage, side);
@@ -54,7 +71,9 @@ const menu = (r: Row, open: (a: Action, r: Row) => void, stage: Stage, side: Dut
   return items.at(-1)?.danger ? [...items.slice(0, -1), file, items.at(-1)!] : [...items, file];
 };
 const baseMenu = (r: Row, open: (a: Action, r: Row) => void, stage: Stage, side: DutySide): ActionItem[] => stage === "all" ? baseMenu(r, open, ({ "1": "received", "2": "unbilled", "3": "billed" } as Record<string, Stage>)[r.usage.billType] ?? "billed", side) : stage === "billed" ? [
-  { label: "View booking", icon: <Eye className="size-4" />, onSelect: () => open("view", r), perm: { page: `${side}-duty-slips`, op: "view" } },
+  { label: "View booking details", icon: <Eye className="size-4" />, onSelect: () => open("view", r), perm: { page: `${side}-duty-slips`, op: "view" } },
+  { label: "View duty slip", icon: <FileSearch className="size-4" />, onSelect: () => open("viewSlip", r), perm: { page: `${side}-duty-slips`, op: "view" } },
+  ...(side === "sales" && r.usage.invoiceId ? [{ label: "Sales invoice view & print", icon: <Receipt className="size-4" />, onSelect: () => open("invoice", r), perm: { page: "sales-invoices", op: "view" } } as ActionItem] : []),
 ] : stage === "unbilled" ? [
   { label: "View booking details", icon: <Eye className="size-4" />, onSelect: () => open("view", r), perm: { page: `${side}-duty-slips`, op: "view" } },
   { label: "Add / remove guests", icon: <UsersRound className="size-4" />, onSelect: () => open("guests", r), perm: { page: "upcoming-bookings", op: "details" } },
@@ -82,6 +101,7 @@ const columnsFor = (open: (a: Action, r: UpcomingRow) => void, showBranch: boole
   { key: "driver", header: "Driver", hideBelow: "xl", width: "w-[10%]", cell: (r) => <DriverCell r={r} /> },
   { key: "location", header: "Location", sortable: true, sortKey: "city", hideBelow: "xl", width: "w-[11%]", cell: (r) => <LocationCell r={r} /> },
   { key: "remarks", header: "Remarks", hideBelow: "xl", width: "w-[10%]", cell: (r) => <RemarksCell r={r} /> },
+  { key: "status", header: "Status", width: "w-[9%]", cell: (r) => <StatusCell r={r} /> },
   { key: "actions", header: <span className="sr-only sm:not-sr-only">Action</span>, align: "right", width: "w-28 sm:w-32", cell: (r) => <div className="flex justify-end"><ActionMenu items={menu(r, open, stage, side)} label="Action" ariaLabel={`Actions for booking ${r.bookingNo}`} /></div> },
 ];
 
@@ -124,6 +144,7 @@ function Screen({ options, stage, side }: { options: UpcomingOptions; stage: Sta
       {dialog?.action === "remarks" && <RemarksDialog row={dialog.row} options={options} onClose={close} />}
       {dialog?.action === "dutyslip" && <DutySlipDialog row={dialog.row} options={options} onClose={close} />}
       {dialog?.action === "cancelBooking" && <CancelDialog row={dialog.row} options={options} onClose={close} />}
+      <InvoiceView invoiceId={dialog?.action === "invoice" ? ((dialog.row as Row).usage.invoiceId ?? null) : null} onClose={close} />
       {dialog?.action === "viewSlip" && <FilledDutySlipDialog row={dialog.row} side={side} onClose={close} />}
       {dialog?.action === "removeUnbilled" && <RemoveUnbilledDialog row={dialog.row} side={side} onClose={close} />}
       {dialog?.action === "files" && <FilesDialog row={dialog.row} onClose={close} side={side} />}

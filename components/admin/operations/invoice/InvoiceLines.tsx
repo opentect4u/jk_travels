@@ -54,13 +54,30 @@ export function AddRowBar({ onAdd, onAddBooking, presets, disabled }: { onAdd: (
   );
 }
 
+/** The first guest is shown; with more guests the user can pick another one, or type any name. */
+function GuestPick({ options, value, onChange, error }: { options: string[]; value: string; onChange: (v: string) => void; error?: string }) {
+  const [typing, setTyping] = useState(false);
+  if (options.length <= 1 && !typing) return <span className="inline-flex flex-wrap items-center gap-2">{value}<button type="button" onClick={() => setTyping(true)} className="text-xs font-semibold text-brand hover:underline">Edit</button></span>;
+  const known = options.includes(value);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-2">
+      {!typing && <select aria-label="Guest name on the invoice" value={known ? value : "__other"} onChange={(e) => { if (e.target.value === "__other") setTyping(true); else onChange(e.target.value); }} className="h-8 max-w-full rounded-lg border border-slate-300 bg-white px-2 text-sm">
+        {options.map((o) => <option key={o} value={o}>{o}</option>)}<option value="__other">Other name…</option>
+      </select>}
+      {(typing || !known) && <input aria-label="Guest name" autoFocus={typing} value={value} onChange={(e) => onChange(e.target.value)} className={cn("h-8 w-72 max-w-full rounded-lg border bg-white px-2 text-sm outline-none focus:border-brand", error ? "border-red-400" : "border-slate-300")} />}
+      {options.length > 1 && <span className="rounded bg-slate-100 px-1.5 text-[11px] font-semibold text-slate-600">{options.length} guests</span>}
+      {error && <span role="alert" className="text-xs text-red-600">{error}</span>}
+    </span>
+  );
+}
+
 // ---- one booking: its rows under one SR number --------------------------------------------------------------------------------------------
 const Detail = ({ label, children }: { label: string; children: ReactNode }) => (
   <div className="flex gap-2 text-sm leading-6"><dt className="w-24 shrink-0 font-bold text-slate-800">{label}</dt><dd className="min-w-0 text-slate-800"><span className="mr-2 text-slate-400">:</span>{children}</dd></div>
 );
 
-function BookingRows({ sr, b, edits, onEdit, taxable, onTaxable, onRemove, canRemove, errors }: {
-  sr: number; b: BookingBlock; edits: Edits; onEdit: (id: number, key: string, patch: RowEdit) => void; taxable: boolean; onTaxable: (v: boolean) => void; onRemove: () => void; canRemove: boolean; errors: Errors;
+function BookingRows({ guestName, onGuest, sr, b, edits, onEdit, onRemove, canRemove, errors }: {
+  guestName: string; onGuest: (v: string) => void; sr: number; b: BookingBlock; edits: Edits; onEdit: (id: number, key: string, patch: RowEdit) => void; onRemove: () => void; canRemove: boolean; errors: Errors;
 }) {
   const d = b.detail;
   const total = blockTotal(b, edits);
@@ -74,14 +91,13 @@ function BookingRows({ sr, b, edits, onEdit, taxable, onTaxable, onRemove, canRe
         <td className="px-3 py-4">
           <dl>
             <Detail label="Booking ID"><span className="font-bold">{d.bookingNo}</span></Detail>
-            <Detail label="Guest Name">{d.guests}</Detail>
+            <Detail label="Guest Name"><GuestPick options={d.guestOptions} value={guestName || d.guests} onChange={onGuest} error={errors[`guest.${b.id}`]} /></Detail>
             <Detail label="Date">{d.date}</Detail>
             <Detail label="Vehicle No"><span>{d.vehicleNo || "—"}</span><span className="mx-2 text-slate-300">|</span><b>Vehicle Type</b><span className="mx-2 text-slate-400">:</span>{d.vehicleType || "—"}</Detail>
             <Detail label="Duty Type">{d.dutyType || "—"}<span className="mx-2 text-slate-300">|</span><b>City</b><span className="mx-2 text-slate-400">:</span>{d.city || "—"}</Detail>
             <Detail label="Total Usage">{d.usage}</Detail>
           </dl>
           <div className="mt-2 flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => onTaxable(!taxable)} title="Click to change" className={cn("rounded-md px-2 py-0.5 text-[11px] font-bold", taxable ? "bg-slate-200 text-slate-600" : "bg-amber-100 text-amber-800")}>{taxable ? "Taxable" : "Not taxable"}</button>
             {!b.matchesDuty && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200" title={`Duty slip total ₹${inr(b.dutyTotal)}, rows add up to ₹${inr(b.rowsTotal)}`}>Differs from the duty slip total</span>}
             {editedAny && <span className="rounded-md bg-brand/10 px-2 py-0.5 text-[11px] font-semibold text-brand">Edited on this invoice</span>}
             {canRemove && <button type="button" onClick={onRemove} className="ml-auto inline-flex items-center gap-1 text-xs font-semibold text-red-600 hover:underline"><X className="size-3.5" /> Remove booking</button>}
@@ -144,8 +160,9 @@ function ExtraRow({ x, amount, onChange, onDelete, error, maxDesc }: { x: Extra;
 }
 
 /** The table of the invoice: SR. / Description / Rate / Qty / Amount, one SR per booking with all its rows, then the rows the user added. */
-export function InvoiceLines({ blocks, edits, onEdit, taxable, onTaxable, onRemoveBooking, extras, amounts, onExtra, onDeleteExtra, errors, maxDesc }: {
-  blocks: BookingBlock[]; edits: Edits; onEdit: (id: number, key: string, patch: RowEdit) => void; taxable: Record<number, boolean>; onTaxable: (id: number, v: boolean) => void; onRemoveBooking: (id: number) => void;
+export function InvoiceLines({ guestNames, onGuest, blocks, edits, onEdit, onRemoveBooking, extras, amounts, onExtra, onDeleteExtra, errors, maxDesc }: {
+  guestNames: Record<number, string>; onGuest: (id: number, v: string) => void;
+  blocks: BookingBlock[]; edits: Edits; onEdit: (id: number, key: string, patch: RowEdit) => void; onRemoveBooking: (id: number) => void;
   extras: Extra[]; amounts: Map<string, number>; onExtra: (uid: string, patch: Partial<Extra>) => void; onDeleteExtra: (uid: string) => void; errors: Errors; maxDesc: number;
 }) {
   return (
@@ -157,7 +174,7 @@ export function InvoiceLines({ blocks, edits, onEdit, taxable, onTaxable, onRemo
           </tr>
         </thead>
         {blocks.map((b, i) => (
-          <BookingRows key={b.id} sr={i + 1} b={b} edits={edits} onEdit={onEdit} taxable={taxable[b.id] ?? true} onTaxable={(v) => onTaxable(b.id, v)} onRemove={() => onRemoveBooking(b.id)} canRemove={blocks.length > 1} errors={errors} />
+          <BookingRows key={b.id} guestName={guestNames[b.id] ?? ""} onGuest={(v) => onGuest(b.id, v)} sr={i + 1} b={b} edits={edits} onEdit={onEdit} onRemove={() => onRemoveBooking(b.id)} canRemove={blocks.length > 1} errors={errors} />
         ))}
         {extras.length > 0 && (
           <tbody className="bg-slate-50/50">

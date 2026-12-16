@@ -56,7 +56,7 @@ const invoices = (base: string, noun: string): MenuLink[] =>
 const payments = (base: string, add: string, noun: string): MenuLink[] =>
   list(base, [["new", add], ["unsettled", `Unsettled ${noun}`], ["settled", `Settled ${noun}`], ["cancelled", `Cancelled ${noun}`], ["all", `All ${noun}`]]);
 const settlements = (base: string, noun: string): MenuLink[] =>
-  list(base, [["new", `Create ${noun} Settlement`], ["all", `All ${noun} Settlements`]]);
+  list(base, [["new", `Create ${noun} Settlement`], ["settled", `Settled ${noun} Settlements`], ["cancelled", `Cancelled ${noun} Settlements`], ["all", `All ${noun} Settlements`]]);
 
 export const adminMenu: MenuGroup[] = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard, href: HOME_HREF },
@@ -92,11 +92,11 @@ export const adminMenu: MenuGroup[] = [
     wide: true,
     sections: [
       { label: "Sales – Duties", links: duties("/admin/operations/sales-duties").map((l) => (/\/(received|unbilled|billed|all)$/.test(l.href) ? { ...l, perm: "sales-duty-slips" } : l)) },
-      { label: "Sales – Invoice", links: invoices("/admin/operations/sales-invoice", "Sales").map((l) => (l.href.endsWith("/sales-invoice/new") ? { ...l, perm: "sales-invoices" } : l)) },
-      { label: "Sales – Receipts", links: payments("/admin/operations/sales-receipts", "Add Sales Receipt", "Receipts") },
-      { label: "Sales – Settlement", links: settlements("/admin/operations/sales-settlement", "Sales") },
+      { label: "Sales – Invoice", links: invoices("/admin/operations/sales-invoice", "Sales").map((l) => ({ ...l, perm: "sales-invoices" })) },
+      { label: "Sales – Receipts", links: payments("/admin/operations/sales-receipts", "Add Sales Receipt", "Receipts").map((l) => ({ ...l, perm: "sales-receipts" })) },
+      { label: "Sales – Settlement", links: settlements("/admin/operations/sales-settlement", "Sales").map((l) => ({ ...l, perm: "sales-settlements" })) },
       { label: "Purchase – Duties", links: duties("/admin/operations/purchase-duties").map((l) => (/\/(received|unbilled|billed|all)$/.test(l.href) ? { ...l, perm: "purchase-duty-slips" } : l)) },
-      { label: "Purchase – Invoice", links: invoices("/admin/operations/purchase-invoice", "Purchase") },
+      { label: "Purchase – Invoice", links: invoices("/admin/operations/purchase-invoice", "Purchase").map((l) => (l.href.endsWith("/new") ? { ...l, perm: "purchase-invoices" } : l)) },
       { label: "Purchase – Payment", links: payments("/admin/operations/purchase-payment", "Add Purchase Payment", "Payments") },
       { label: "Purchase – Settlement", links: settlements("/admin/operations/purchase-settlement", "Purchase") },
     ],

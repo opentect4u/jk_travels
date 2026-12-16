@@ -4,7 +4,7 @@ import { ArrowDown, ArrowUp, ArrowUpDown, Inbox, Loader2, RotateCw, Search, Tria
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { adminTable } from "@/config/admin-table";
 import { ApiError } from "@/lib/api/client";
-import { useServerTable } from "@/lib/admin/useServerTable";
+import { useServerTable, type ListResponse } from "@/lib/admin/useServerTable";
 import { cn } from "@/lib/utils/cn";
 import { PageNav, Pagination, RowsInfo } from "./Pagination";
 
@@ -54,6 +54,8 @@ interface Props<T> {
   rowClassName?: (row: T) => string | undefined;
   /** Tighter cell padding, for tables with many columns. */
   dense?: boolean;
+  /** A closing row under the rows of the page (e.g. totals): receives the whole response, so it may use fields the endpoint adds. Return a <tr>. */
+  footer?: (data: ListResponse<T> & Record<string, unknown>) => ReactNode;
 }
 
 const visible = (c: { hideBelow?: keyof typeof hideClass; hideFrom?: "2xl"; showFrom?: "2xl" }) =>
@@ -65,7 +67,7 @@ const alignClass = { left: "text-left", center: "text-center", right: "text-righ
  * THE data table of the admin portal. A page only describes its columns and names the endpoint; paging, sorting, search,
  * loading and error states, and the URL state all live here. Rows come from the backend one page at a time.
  */
-export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaultSort, defaultDir, searchPlaceholder = "Search…", toolbar, emptyTitle = "No records found", emptyHint, enabled = true, disabledMessage = "This list is not connected to the backend yet.", transformRows, extra, refetchSeconds, rowClassName, dense }: Props<T>) {
+export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaultSort, defaultDir, searchPlaceholder = "Search…", toolbar, emptyTitle = "No records found", emptyHint, enabled = true, disabledMessage = "This list is not connected to the backend yet.", transformRows, extra, refetchSeconds, rowClassName, dense, footer }: Props<T>) {
   const { params, update, query, data, isInitialLoading, isRefreshing } = useServerTable<T>({ queryKey, endpoint, defaultSort, defaultDir, enabled, transformRows, extra, refetchSeconds });
 
   // search box: typing is instant, the request is sent after a short pause
@@ -185,6 +187,7 @@ export function ServerDataTable<T>({ queryKey, endpoint, columns, rowKey, defaul
               ))
             )}
           </tbody>
+          {footer && enabled && data && rows.length > 0 && <tfoot className="border-t-2 border-slate-200 bg-slate-50">{footer(data as ListResponse<T> & Record<string, unknown>)}</tfoot>}
         </table>
       </div>
 
