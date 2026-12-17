@@ -49,12 +49,17 @@ const STATUS: Record<string, { label: string; tone: string }> = {
 function StatusCell({ r, side, onClose }: { r: Row; side: DutySide; onClose: () => void }) {
   const can = useCan();
   const s = STATUS[r.usage.billType] ?? { label: "—", tone: "bg-slate-100 text-slate-600 ring-slate-200" };
-  // the duty is not closed yet: the status itself is the way to close it (same as Action > Close duty)
+  // the duty is not closed yet: the status is also the way to close it (same as Action > Close duty)
   const closable = r.usage.billType === "1" && can(`${side}-duty-slips`, "edit");
   return (
     <div className="space-y-1">
       {closable
-        ? <button type="button" onClick={onClose} title="Close this duty" className="inline-block rounded-full bg-brand px-2.5 py-0.5 text-xs font-bold text-white shadow-sm ring-1 ring-brand hover:bg-brand/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Close Duty</button>
+        ? (
+          // the status shows as it is; on hover (or keyboard focus) the same pill turns into "Close Duty" (same as Action > Close duty)
+          <button type="button" onClick={onClose} title="Close this duty" aria-label={`${s.label} - close this duty`} className="group inline-grid rounded-full text-xs font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">
+            <span className={cn("col-start-1 row-start-1 rounded-full px-2.5 py-0.5 ring-1 transition-opacity group-hover:opacity-0 group-focus-visible:opacity-0", s.tone)}>{s.label}</span>
+            <span aria-hidden className="col-start-1 row-start-1 rounded-full bg-brand px-2.5 py-0.5 text-center text-white opacity-0 shadow-sm ring-1 ring-brand transition-opacity group-hover:opacity-100 group-focus-visible:opacity-100">Close Duty</span>
+          </button>)
         : <span className={cn("inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ring-1", s.tone)}>{s.label}</span>}
       {r.usage.invoiceNo && <p className="break-all font-mono text-[11px] text-slate-600">{r.usage.invoiceNo}</p>}
     </div>
