@@ -51,8 +51,26 @@ body {
 }
 .menu-in { animation: menu-in 0.16s ease-out; }
 
+/* ---------- Toasts (top centre) ---------- */
+@keyframes toast-in {
+  0% { opacity: 0; transform: translateY(-28px) scale(0.94); }
+  60% { opacity: 1; transform: translateY(4px) scale(1.01); }
+  100% { opacity: 1; transform: none; }
+}
+@keyframes toast-out {
+  from { opacity: 1; transform: none; }
+  to { opacity: 0; transform: translateY(-16px) scale(0.96); }
+}
+@keyframes toast-bar {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.toast-in { animation: toast-in 0.42s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.toast-out { animation: toast-out 0.2s ease-in forwards; }
+.toast-bar { animation-name: toast-bar; animation-timing-function: linear; animation-fill-mode: forwards; }
+
 @media (prefers-reduced-motion: reduce) {
-  .menu-in { animation: none; }
+  .menu-in, .toast-in, .toast-out { animation: none; }
   .auth-float, .auth-drift, .auth-dash, .auth-ring, .auth-shake { animation: none; }
   .auth-route g { display: none; }
   .auth-rise { animation-duration: 0.01s; }

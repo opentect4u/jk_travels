@@ -88,7 +88,7 @@ function Form({ row, data, kind, onClose, onSkipAll }: { row: Target; data: Conf
         </section>
 
         <section>
-          <SectionTitle action={<CopyTextButton text={data.message} />}>Message</SectionTitle>
+          <SectionTitle>Message</SectionTitle>
           <div className="rounded-2xl rounded-tl-sm bg-brand/5 p-4 ring-1 ring-brand/15"><pre className="whitespace-pre-wrap font-sans text-[13px] leading-relaxed text-slate-800">{data.message}</pre></div>
         </section>
         {save.isError && !Object.keys(errors).length && <p role="alert" className="rounded-xl bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200">{errorText(save.error)}</p>}
@@ -96,6 +96,7 @@ function Form({ row, data, kind, onClose, onSkipAll }: { row: Target; data: Conf
       <Footer>
         {onSkipAll && <button type="button" className={btnOutline} onClick={onSkipAll}>Skip the rest</button>}
         <button type="button" className={btnDanger} onClick={onClose}>{onSkipAll ? "Skip this one" : "Close"}</button>
+        <CopyTextButton text={data.message} />
         <button type="button" className={btnPrimary} disabled={save.isPending || unconfirmed || chosen === 0} onClick={submit}>{save.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <Send className="size-4" aria-hidden />}Send to {chosen} {chosen === 1 ? "person" : "people"}</button>
       </Footer>
     </>

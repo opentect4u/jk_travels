@@ -13,6 +13,9 @@ export interface EditableBooking {
   minHr: number; minKm: number; basicRate: number; extraHrRate: number; extraKmRate: number;
   overTimePerHour: number; outstationAllowance: number; outstationOvernightAllowance: number; sundayAllowance: number; earlyStartAllowance: number; earlyStartTime: string | null;
   nightAllowance: number; nightAllowanceTime: string | null; extraDutyAllowance: number; driverDailyAllowance: number;
+  customerId: number; labelIds: number[]; person: { name: string; phone: string; email: string; externalId: string };
+  /** The guest lines of the booking; `id` = the guest master row (0 = none), `rowId` = this booking's line. */
+  guestRows: { rowId: number; id: number; name: string; phone: string; email: string; externalId: string }[];
 }
 export interface EditOptions {
   reportingTimes: IdLabel[]; dropTimes: IdLabel[]; garageTimes: IdLabel[]; cities: IdLabel[]; vehicleTypes: IdLabel[]; dutyTypes: (IdLabel & { categoryId: number; minHr: number; minKm: number })[];

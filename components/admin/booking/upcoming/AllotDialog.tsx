@@ -5,7 +5,7 @@ import { Building2, CheckCircle2, ChevronDown, Loader2, Search, TriangleAlert, T
 import { FormField, SearchableMultiSelect, SearchableSelect, inputClass } from "@/components/admin/form/controls";
 import { Modal } from "@/components/admin/ui/Modal";
 import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
-import { useAllotOptions, useAllotOwn, useClearAllotment, useSetSupplierParts, useSupplierParts, useAllotSupplier, useSupplierDetails, type AllotOptions, type AllotVehicle, type SupplierAllotBody, type SupplierDetails, type SupplierParts, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
+import { useAllotOptions, useAllotOwn, useClearAllotment, useSetSupplierParts, useSupplierParts, useAllotSupplier, useSupplierDetails, type AllotDriver, type AllotOptions, type AllotVehicle, type SupplierAllotBody, type SupplierDetails, type SupplierParts, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
 import { cn } from "@/lib/utils/cn";
 import { StatusPill, errorText, fieldErrors, showDate } from "./shared";
 
@@ -51,11 +51,10 @@ function Summary({ row }: { row: UpcomingRow }) {
   const garage = row.dispatchAt?.slice(11) ?? null;
   const guestNames = row.guests.map((g) => g.name).filter(Boolean).join(", ");
   const guests = row.guests.map((g) => [g.name, g.phone && `(${g.phone})`].filter(Boolean).join(" ")).join(", ");
-  const garageOut = row.dispatchAt ? `${showDate(row.dispatchAt.slice(0, 10))} ${row.dispatchAt.slice(11)}` : "";
   const startTime = [row.startDate && showDate(row.startDate), row.reportingTime].filter(Boolean).join(" ");
   const head: [string, string][] = [
     ["Customer", row.customer], ["Division", row.division], ["Guest name", guestNames],
-    ["Reporting address", row.reportingAddress], ["Start time", startTime], ["Garage-out time", garageOut],
+    ["Start time", startTime], ["Vehicle type", row.vehicleType ?? ""], ["City", row.city ?? ""],
   ];
   const rows: [string, React.ReactNode, string, React.ReactNode][] = [
     ["Booking No", <b key="n" className="font-mono">{row.bookingNo}</b>, "Status", <StatusPill key="s" status={row.status} unconfirmed={row.bookingType === "2"} />],
@@ -116,6 +115,55 @@ function useReveal(key: unknown) {
 }
 
 // ---- own vehicles --------------------------------------------------------------------------------------------------------------------
+const BADGE = { available: "bg-emerald-100 text-emerald-700", assigned: "bg-sky-100 text-sky-800", busy: "bg-red-100 text-red-700", selected: "bg-brand text-white" } as const;
+/** A status pill of fixed width: the status on the first line, the booking it relates to (when any) on the second, so rows stay aligned. */
+function StatusBadge({ tone, note, title }: { tone: keyof typeof BADGE; note?: string; title?: string }) {
+  return (
+    <span title={title} className={cn("inline-flex w-full flex-col items-center rounded-xl px-2 py-1 text-center text-xs font-bold leading-tight", BADGE[tone])}>
+      {tone[0].toUpperCase() + tone.slice(1)}
+      {note && <span className="text-[10px] font-semibold opacity-80">{note}</span>}
+    </span>
+  );
+}
+
+/** The branch's drivers as a table with a status each: Selected (chosen now), Assigned (allotted to another booking in these dates), Busy (dispatched on one) or Available. */
+function DriverTable({ drivers, vehicle, selectedId, onSelect, error }: { drivers: AllotDriver[]; vehicle: AllotVehicle; selectedId: string; onSelect: (id: string) => void; error?: string }) {
+  const [q, setQ] = useState("");
+  const list = drivers.filter((d) => !q.trim() || `${d.name} ${d.phone} ${d.vehicles ?? ""}`.toLowerCase().includes(q.trim().toLowerCase()));
+  return (
+    <div className="space-y-2">
+      <div className="flex items-center justify-between gap-3">
+        <p className="text-sm font-semibold text-slate-800">Driver <span className="text-red-600">*</span></p>
+        <div className="relative w-56"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search drivers" aria-label="Search drivers" className={cn(inputClass(), "h-9 pl-9")} /></div>
+      </div>
+      <div className="max-h-56 overflow-y-auto rounded-xl bg-white ring-1 ring-slate-200">
+        <div className="sticky top-0 grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.2fr)_7.5rem] gap-3 border-b border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span>Driver</span><span>Contact number</span><span>Assigned vehicle</span><span>Status</span></div>
+        {list.length === 0 ? <p className="p-6 text-center text-sm text-slate-500">No driver matches.</p> : (
+          <ul role="listbox" aria-label="Drivers" className="divide-y divide-slate-100">
+            {list.map((d) => {
+              const sel = String(d.id) === selectedId, current = d.id === vehicle.driverId;
+              return (
+                <li key={d.id}>
+                  <button type="button" role="option" aria-selected={sel} onClick={() => onSelect(String(d.id))}
+                    className={cn("grid w-full grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.2fr)_7.5rem] items-center gap-3 px-3.5 py-2.5 text-left text-sm transition-colors", sel ? "bg-brand/10" : "hover:bg-slate-50")}>
+                    <span className="truncate font-medium text-slate-900">{d.name}</span>
+                    <span className="text-slate-600">{d.phone}</span>
+                    <span className="min-w-0 truncate">{d.vehicles ? <span className="font-mono text-[13px] text-slate-700" title={current ? "Regular driver of this vehicle" : undefined}>{d.vehicles}{current ? " (this)" : ""}</span> : <span className="text-slate-400">—</span>}</span>
+                    <span className="flex">
+                      {sel ? <StatusBadge tone="selected" /> : d.busyWith ? <StatusBadge tone={d.busyStatus === "4" ? "busy" : "assigned"} note={d.busyWith.slice(-6)} title={`${d.busyStatus === "4" ? "Dispatched" : "Allotted"} on booking ${d.busyWith} on overlapping dates`} /> : d.onThis ? <StatusBadge tone="assigned" note="this booking" title="Allotted to this booking now" /> : <StatusBadge tone="available" />}
+                    </span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
+      {error && <p className="text-xs font-medium text-red-600" role="alert">{error}</p>}
+    </div>
+  );
+}
+
 function OwnTab({ row, data, onClose, onDone, re }: { row: UpcomingRow; data: AllotOptions; onClose: () => void; onDone: () => void; re: boolean }) {
   const types = useMemo(() => {
     const seen = new Map<number, string>();
@@ -151,11 +199,11 @@ function OwnTab({ row, data, onClose, onDone, re }: { row: UpcomingRow; data: Al
               {shown.map((v) => (
                 <li key={v.id}>
                   <button type="button" role="option" aria-selected={v.id === pickedId} onClick={() => pick(v)}
-                    className={cn("grid w-full grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto] items-center gap-3 px-3.5 py-2.5 text-left text-sm transition-colors", v.id === pickedId ? "bg-brand/10" : "hover:bg-slate-50")}>
+                    className={cn("grid w-full grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1.2fr)_7.5rem] items-center gap-3 px-3.5 py-2.5 text-left text-sm transition-colors", v.id === pickedId ? "bg-brand/10" : "hover:bg-slate-50")}>
                     <span className="font-mono text-[13px] font-bold text-slate-900">{v.carNo}</span>
                     <span className="truncate text-slate-600">{v.type ?? "—"}</span>
                     <span className="min-w-0">{v.driverName ? <><span className="block truncate font-medium text-slate-800">{v.driverName}</span><span className="block truncate text-xs text-slate-500">{v.driverPhone}</span></> : <span className="text-xs font-semibold text-red-600">Driver needed</span>}</span>
-                    {v.busyWith ? <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-bold text-amber-800" title={`Already allotted to ${v.busyWith} on overlapping dates`}>Busy · {v.busyWith.slice(-6)}</span> : <span className="rounded-full bg-emerald-100 px-2.5 py-1 text-xs font-bold text-emerald-700">Available</span>}
+                    <StatusBadge {...(v.busyWith ? { tone: v.busyStatus === "4" ? "busy" : "assigned", note: v.busyWith.slice(-6), title: `${v.busyStatus === "4" ? "Dispatched" : "Allotted"} on booking ${v.busyWith} on overlapping dates` } : v.onThis ? { tone: "assigned", note: "this booking", title: "Allotted to this booking now" } : { tone: "available" })} />
                   </button>
                 </li>
               ))}
@@ -167,11 +215,9 @@ function OwnTab({ row, data, onClose, onDone, re }: { row: UpcomingRow; data: Al
           <div ref={next} tabIndex={-1} aria-label="Next step: choose the driver" className="space-y-3 rounded-xl bg-slate-50 p-4 outline-none ring-2 ring-brand/50">
             <p className="text-[11px] font-bold uppercase tracking-wider text-brand">Next step</p>
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-900"><CheckCircle2 className="size-4 text-brand" aria-hidden />Allot <span className="font-mono">{picked.carNo}</span> ({picked.type ?? "—"})</p>
-            <FormField label="Driver" required error={errors.driverId}>
-              {(a) => <SearchableSelect {...a} name="driverId" value={driverId} onChange={setDriverId} options={data.drivers.map((d) => ({ value: String(d.id), label: `${d.name} · ${d.phone}` }))} placeholder="Choose the driver" searchPlaceholder="Search drivers…" error={errors.driverId} />}
-            </FormField>
-            {!picked.driverId && <p className="text-xs text-slate-500">This vehicle has no regular driver yet; the driver you choose becomes its driver.</p>}
-            {picked.busyWith && <p className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span>This vehicle is already allotted to booking <b className="font-mono">{picked.busyWith}</b> on overlapping dates. You can still allot it.</span></p>}
+            <DriverTable drivers={data.drivers} vehicle={picked} selectedId={driverId} onSelect={setDriverId} error={errors.driverId} />
+            <p className="text-xs text-slate-500">{!picked.driverId ? "This vehicle has no regular driver yet; the driver you choose becomes its driver." : driverId && String(picked.driverId) !== driverId ? "The driver you choose replaces the current regular driver of this vehicle in the vehicle master." : "To change the driver, choose another one from the list."}</p>
+            {picked.busyWith && <p className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span>This vehicle is already {picked.busyStatus === "4" ? "dispatched on" : "allotted to"} booking <b className="font-mono">{picked.busyWith}</b> on overlapping dates. You can still allot it.</span></p>}
           </div>
         )}
         <Banner text={save.isError && !errors.driverId && !errors.vehicleId ? errorText(save.error) : null} />
@@ -201,15 +247,17 @@ function usePartsState(vehicleTypeId: number, vehicle0 = "", driver0 = "") {
 type PartsState = ReturnType<typeof usePartsState>;
 
 /** The supplier's vehicle and driver: pick one the supplier has, add a new one, or leave it for later. */
-function PartsFields({ data, options, errors, st }: { data: SupplierDetails; options: UpcomingOptions; errors: Record<string, string>; st: PartsState }) {
+function PartsFields({ data, options, errors, st, required = false }: { data: SupplierDetails; options: UpcomingOptions; errors: Record<string, string>; st: PartsState; required?: boolean }) {
+  const mark = required ? <span className="text-red-600">*</span> : <span className="font-normal text-slate-400">(optional)</span>;
+  const later = required ? [] : [{ value: "", label: "Add later" }];
   const field = (key: string, label: string, el: (a: Record<string, unknown>) => React.ReactNode, required = false) => <FormField label={label} required={required} error={errors[key]}>{el}</FormField>;
   return (
     <>
     <fieldset className="space-y-3 rounded-xl p-4 ring-1 ring-slate-200">
-      <legend className="px-1 text-sm font-bold text-slate-800">Vehicle <span className="font-normal text-slate-400">(optional)</span></legend>
-      <FormField label="Supplier&rsquo;s vehicle" error={errors["vehicle.id"]}>
-        {(a) => <SearchableSelect {...a} name="vehicle" value={st.vehicle} onChange={st.setVehicle} placeholder="Add later" searchPlaceholder="Search vehicles…"
-          options={[{ value: "", label: "Add later" }, ...data.vehicles.map((v) => ({ value: String(v.id), label: `${v.vehicleNo} · ${v.type ?? ""}` })), { value: NEW, label: "+ New vehicle" }]} />}
+      <legend className="px-1 text-sm font-bold text-slate-800">Vehicle {mark}</legend>
+      <FormField label="Supplier&rsquo;s vehicle" required={required} error={errors["vehicle.id"]}>
+        {(a) => <SearchableSelect {...a} name="vehicle" value={st.vehicle} onChange={st.setVehicle} placeholder={required ? "Select the vehicle" : "Add later"} searchPlaceholder="Search vehicles…" error={errors["vehicle.id"]}
+          options={[...later, ...data.vehicles.map((v) => ({ value: String(v.id), label: `${v.vehicleNo} · ${v.type ?? ""}` })), { value: NEW, label: "+ New vehicle" }]} />}
       </FormField>
       {st.vehicle === NEW && (
         <>
@@ -219,10 +267,10 @@ function PartsFields({ data, options, errors, st }: { data: SupplierDetails; opt
       )}
     </fieldset>
     <fieldset className="space-y-3 rounded-xl p-4 ring-1 ring-slate-200">
-      <legend className="px-1 text-sm font-bold text-slate-800">Driver <span className="font-normal text-slate-400">(optional)</span></legend>
-      <FormField label="Supplier&rsquo;s driver" error={errors["driver.id"]}>
-        {(a) => <SearchableSelect {...a} name="driver" value={st.driver} onChange={st.setDriver} placeholder="Add later" searchPlaceholder="Search drivers…"
-          options={[{ value: "", label: "Add later" }, ...data.drivers.map((d) => ({ value: String(d.id), label: `${d.name} · ${d.phone}` })), { value: NEW, label: "+ New driver" }]} />}
+      <legend className="px-1 text-sm font-bold text-slate-800">Driver {mark}</legend>
+      <FormField label="Supplier&rsquo;s driver" required={required} error={errors["driver.id"]}>
+        {(a) => <SearchableSelect {...a} name="driver" value={st.driver} onChange={st.setDriver} placeholder={required ? "Select the driver" : "Add later"} searchPlaceholder="Search drivers…" error={errors["driver.id"]}
+          options={[...later, ...data.drivers.map((d) => ({ value: String(d.id), label: `${d.name} · ${d.phone}` })), { value: NEW, label: "+ New driver" }]} />}
       </FormField>
       {st.driver === NEW && (
         <>
@@ -345,13 +393,13 @@ function PartsForm({ row, options, data, onClose, onDone }: { row: UpcomingRow; 
   return (
     <>
       <div className="min-h-[22rem] space-y-4 p-5">
-        <p className="text-sm text-slate-600">Booking <b className="font-mono">{row.bookingNo}</b> is allotted to <b className="text-slate-900">{data.supplier.name}</b>. Choose its vehicle and driver; a part you leave as it is stays on the booking.</p>
-        <div className="grid gap-4 lg:grid-cols-2"><PartsFields data={data} options={options} errors={errors} st={st} /></div>
+        <p className="text-sm text-slate-600">Booking <b className="font-mono">{row.bookingNo}</b> is allotted to <b className="text-slate-900">{data.supplier.name}</b>. Choose its vehicle and driver; both are required before the booking can be dispatched.</p>
+        <div className="grid gap-4 lg:grid-cols-2"><PartsFields data={data} options={options} errors={errors} st={st} required /></div>
         <Banner text={save.isError && !Object.keys(errors).length ? errorText(save.error) : null} />
       </div>
       <Footer>
         <button type="button" className={btnOutline} onClick={onClose}>Close</button>
-        <button type="button" className={btnPrimary} disabled={save.isPending || (!st.vehicle && !st.driver)} onClick={() => save.mutate({ id: row.id, ...st.body() }, { onSuccess: onDone })}>{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}Save vehicle &amp; driver</button>
+        <button type="button" className={btnPrimary} disabled={save.isPending || !st.vehicle || !st.driver} onClick={() => save.mutate({ id: row.id, ...st.body() }, { onSuccess: onDone })}>{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}Save vehicle &amp; driver</button>
       </Footer>
     </>
   );

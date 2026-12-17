@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { Raleway } from "next/font/google";
+import { Toaster } from "@/components/admin/ui/Toaster";
 import { QueryProvider } from "@/providers/QueryProvider";
 import "@/styles/admin.css";
 
@@ -17,6 +18,7 @@ export default function AdminRootLayout({ children }: LayoutProps<"/admin">) {
       {/* suppressHydrationWarning: browser extensions (e.g. Grammarly) inject attributes into <body> */}
       <body className="antialiased" suppressHydrationWarning>
         <QueryProvider>{children}</QueryProvider>
+        <Toaster />
       </body>
     </html>
   );

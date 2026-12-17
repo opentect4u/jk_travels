@@ -13,8 +13,9 @@ export interface Filters {
   guestNames: string[]; guestPhones: string[];
 }
 
-export const blankFilters = (o: UpcomingOptions): Filters => ({
-  from: o.from, to: o.to, customerIds: [], divisionIds: [], supplierIds: [], groupIds: [], cityIds: [], vehicleTypeIds: [], guestNames: [], guestPhones: [],
+/** `tab` = a booking list tab: it opens with its own dates (Upcoming: today to 3 months ahead; the others: 4 months back to next month). */
+export const blankFilters = (o: UpcomingOptions, tab?: string): Filters => ({
+  from: (tab && o.frames[tab]?.from) || o.from, to: (tab && o.frames[tab]?.to) || o.to, customerIds: [], divisionIds: [], supplierIds: [], groupIds: [], cityIds: [], vehicleTypeIds: [], guestNames: [], guestPhones: [],
 });
 
 /** The request parameters of the filters (lists as "1,2,3"; typed guest names one per line). */

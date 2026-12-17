@@ -2,14 +2,14 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { Fragment, useMemo, useState, type ReactNode } from "react";
-import { Check, ChevronDown, X, Loader2, Plus, SearchX, Trash2 } from "lucide-react";
+import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { Calculator, Check, CircleAlert, ChevronDown, ClipboardList, FileText, Loader2, Lock, MapPinned, Plus, ReceiptText, RotateCcw, SearchX, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
 import { FormField, SearchableSelect, inputClass } from "@/components/admin/form/controls";
 import { useBreadcrumbLabel } from "@/components/admin/layout/BreadcrumbContext";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { btnDanger, btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
 import { ApiError } from "@/lib/api/client";
-import { type BillLine, type DutySide, openDutyFile, useClosePrice, useCloseDuty, useCloseForm, type CloseFields, type CloseForm, type CloseMode, type PriceResult } from "@/lib/admin/salesDuties";
+import { type BillLine, type DutySide, openDutyFile, useClosePrice, useCloseDuty, useCloseForm, useCloseRates, type CloseFields, type CloseForm, type CloseMode, type PriceResult, type RateSet, type RateSource } from "@/lib/admin/salesDuties";
 import { useDecodedId } from "@/lib/admin/useDecodedId";
 import { cn } from "@/lib/utils/cn";
 
@@ -23,10 +23,12 @@ const errorText = (e: unknown) => (e instanceof ApiError ? e.message : e instanc
 const fieldErrors = (e: unknown): Errors => (e instanceof ApiError ? e.fields : {});
 const digits = (s: string) => s.replace(/[^0-9.]/g, "");
 
-type LineState = { n: string; hr: string; min: string; rate: string };
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
+/** One line of the bill as the user corrects it: count x rate (the extra hour line has hours + minutes instead of a count). */
+type LineState = { n: string; hr: string; min: string; rate: string };
 const lineAmount = (key: string, l: LineState) => round2((key === "extraHr" ? Number(l.hr || 0) + Number(l.min || 0) / 60 : Number(l.n || 0)) * Number(l.rate || 0));
-const whole = (s: string) => s.replace(/\D/g, "");
+const whole = (t: string) => t.replace(/\D/g, "");
+const seedLines = (lines: BillLine[]): Record<string, LineState> => Object.fromEntries(lines.map((l) => [l.key, { n: String(l.n ?? 0), hr: String(l.hr ?? 0), min: String(l.min ?? 0), rate: String(l.rate) }]));
 
 interface Item { billingItemId: number; label: string; amount: string; file: File | null; keepId?: number; savedFile?: string }
 
@@ -65,7 +67,7 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
     startDate: sv.startDate, endDate: sv.endDate, startTimeId: String(sv.startTimeId), endTimeId: String(sv.endTimeId), garageOutKm: String(sv.garageOutKm), garageInKm: String(sv.garageInKm), parkingAmount: String(sv.parking), tollAmount: String(sv.toll),
     vehicleTypeId: String(sv.vehicleTypeId), dutyTypeId: String(sv.dutyTypeId), lastDayWave: sv.lastDayWave, releasingPlace: sv.releasingPlace, remarks: sv.remarks,
   } : {
-    startDate: b.startDate, endDate: b.endDate, startTimeId: String(b.reportingTimeId), endTimeId: String(b.dropTimeId), garageOutKm: "", garageInKm: "", parkingAmount: "0", tollAmount: "0",
+    startDate: b.startDate, endDate: b.endDate, startTimeId: String(b.garageStartTimeId ?? b.reportingTimeId), endTimeId: String(b.dropTimeId), garageOutKm: "", garageInKm: "", parkingAmount: "0", tollAmount: "0",
     vehicleTypeId: String(b.vehicleTypeId), dutyTypeId: String(b.dutyTypeId), lastDayWave: "0", releasingPlace: "", remarks: "",
   });
   const [parking, setParking] = useState<File | null>(null);
@@ -74,22 +76,39 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
   const [items, setItems] = useState<Item[]>(() => (sv?.items ?? []).map((i) => ({ billingItemId: i.billingItemId, label: i.label, amount: String(i.amount), file: null, keepId: i.id, savedFile: i.file })));
   const [add, setAdd] = useState({ billingItemId: "", amount: "0", file: null as File | null });
   const [addError, setAddError] = useState<string | null>(null);
-  const [result, setResult] = useState<PriceResult | null>(null); // the bill of exactly what is typed now; any change clears it
-  const [open, setOpen] = useState(false);
   const edit = mode === "edit";
-  // edit only: the lines of the bill as the user corrects them (set by "Get Price Edit"), plus "add extra amount" and "less / discount"
-  const [lines, setLines] = useState<Record<string, LineState>>({});
-  const [addValue, setAddValue] = useState("0");
-  const [discount, setDiscount] = useState("0");
+  // the pricing section: the rates the bill is worked out with. `baseline` = what was last loaded, so a change shows up; `source` says where the fixed ones come from
+  const [fixed, setFixed] = useState({ minHr: data.rates.minHr, minKm: data.rates.minKm, basicRate: data.rates.basicRate });
+  const [rates, setRates] = useState<RateText>(() => toText(data.rates));
+  const [baseline, setBaseline] = useState<RateText>(() => toText(data.rates));
+  const [source, setSource] = useState<RateSource>(data.rateSource);
+  const [ratesNote, setRatesNote] = useState<string | null>(null);
+  const loadRates = useCloseRates(mode, side);
+  const [addValue, setAddValue] = useState(String(sv?.addValue ?? 0)); // "add extra amount" and "less / discount" on the bill
+  const [discount, setDiscount] = useState(String(sv?.discount ?? 0));
+  const [tried, setTried] = useState(false); // Submit was pressed: every missing field is marked
   const [details, setDetails] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
-  const errors: Errors = { ...fieldErrors(price.error), ...fieldErrors(save.error) };
+  const priceErrors = fieldErrors(price.error);
+  const errors: Errors = { ...(tried ? priceErrors : Object.fromEntries(Object.entries(priceErrors).filter(([k]) => k.startsWith("rates.")))), ...fieldErrors(save.error) };
 
-  const set = (patch: Partial<typeof f>) => { setF((s) => ({ ...s, ...patch })); setResult(null); price.reset(); save.reset(); };
+  const set = (patch: Partial<typeof f>) => { setF((s) => ({ ...s, ...patch })); save.reset(); };
   const pickFile = (file: File | null, put: (f: File | null) => void) => {
     if (file && file.size > L.maxFileBytes) { setFileError(`${file.name} is larger than 1 MB.`); return; }
-    setFileError(null); put(file); setResult(null);
+    setFileError(null); put(file);
   };
+
+  /** Loads the rates of a source into the pricing section. "master" = what is saved under customer > division > rate details (the supplier's agreement on the purchase side). */
+  const reload = (vehicleTypeId: string, dutyTypeId: string, src: RateSource) => {
+    setRatesNote(null);
+    loadRates.mutate({ id, vehicleTypeId, dutyTypeId, rateSource: src }, {
+      onSuccess: (r) => { setFixed({ minHr: r.rates.minHr, minKm: r.rates.minKm, basicRate: r.rates.basicRate }); setRates(toText(r.rates)); setBaseline(toText(r.rates)); setSource(r.source); },
+      onError: (e) => setRatesNote(fieldErrors(e).dutyTypeId ?? fieldErrors(e).vehicleTypeId ?? errorText(e)),
+    });
+  };
+  const pickVehicle = (v: string) => { set({ vehicleTypeId: v }); reload(v, f.dutyTypeId, edit ? "saved" : "booking"); };
+  const pickDuty = (v: string) => { set({ dutyTypeId: v }); reload(f.vehicleTypeId, v, edit ? "saved" : "booking"); };
+  const changed = RATE_FIELDS.filter((x) => rates[x.key] !== baseline[x.key] || (x.time && rates[x.time] !== baseline[x.time]));
 
   // what the screen can work out by itself (the server works it out again)
   const days = f.startDate && f.endDate && f.endDate >= f.startDate ? Math.round((Date.parse(f.endDate) - Date.parse(f.startDate)) / 86_400_000) + 1 : 0;
@@ -103,23 +122,52 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
   const usageKm = f.garageInKm !== "" && f.garageOutKm !== "" && km > 0 ? km : 0;
   const totalMin = Math.round(hours * 60);
 
+  // the last day wave only exists for an outstation duty (duty category 2); for any other duty type it is always "No"
+  const isOutstation = o.dutyTypes.find((d) => String(d.id) === f.dutyTypeId)?.categoryId === 2;
+  const lastDayWave = isOutstation ? f.lastDayWave : "0";
+  // the price follows what is typed: every change is priced again (a moment after the last key)
+  const priceFields = useMemo<CloseFields>(() => ({
+    startDate: f.startDate, endDate: f.endDate, startTimeId: f.startTimeId, endTimeId: f.endTimeId, garageOutKm: f.garageOutKm, garageInKm: f.garageInKm, parkingAmount: f.parkingAmount, tollAmount: f.tollAmount,
+    vehicleTypeId: f.vehicleTypeId, dutyTypeId: f.dutyTypeId, lastDayWave, releasingPlace: "", remarks: "",
+    items: items.map((i) => ({ billingItemId: i.billingItemId, amount: i.amount })),
+    rates: JSON.stringify(rates), rateSource: source,
+  }), [f, items, rates, source, lastDayWave]);
+  const priceKey = JSON.stringify(priceFields);
+  const tripReady = f.garageOutKm !== "" && f.garageInKm !== "" && km > 0;
+  const { mutate: runPrice } = price;
+  const [result, setResult] = useState<{ data: PriceResult; key: string } | null>(null);
+  useEffect(() => {
+    if (!tripReady || loadRates.isPending) return;
+    const t = setTimeout(() => runPrice({ id, fields: priceFields }, { onSuccess: (data) => setResult({ data, key: priceKey }), onError: () => setResult(null) }), 450);
+    return () => clearTimeout(t);
+  }, [priceKey, tripReady, loadRates.isPending, id, priceFields, runPrice]);
+  const priced = tripReady ? (result?.data ?? null) : null;
+  // the bill lines: the calculated ones, or what the user typed over them (kept only while the price is the one they were typed on; any new price starts again)
+  const [lineEdit, setLineEdit] = useState<{ key: string; lines: Record<string, LineState> } | null>(null);
+  const seed = useMemo(() => (priced ? seedLines(priced.lines) : {}), [priced]);
+  const linesEdited = Boolean(result && lineEdit && lineEdit.key === result.key);
+  const lines = linesEdited && lineEdit ? lineEdit.lines : seed;
+  const setLine = (key: string, patch: Partial<LineState>) => { if (result) setLineEdit({ key: result.key, lines: { ...lines, [key]: { ...lines[key], ...patch } } }); };
+  const updating = tripReady && (price.isPending || loadRates.isPending || (result?.key !== priceKey && !price.isError));
+  const adjusted = Number(addValue || 0) !== 0 || Number(discount || 0) !== 0;
+
   const fields = (): CloseFields => ({
-    ...f, items: items.map((i) => ({ billingItemId: i.billingItemId, amount: i.amount, ...(i.keepId ? { keepId: i.keepId } : {}) })),
-    ...(edit && result ? { override: JSON.stringify({ lines: Object.fromEntries(Object.entries(lines).map(([k, l]) => [k, { n: l.n, hr: l.hr, min: l.min, rate: l.rate }])), addValue, discount }) } : {}),
+    ...f, lastDayWave, items: items.map((i) => ({ billingItemId: i.billingItemId, amount: i.amount, ...(i.keepId ? { keepId: i.keepId } : {}) })),
+    rates: JSON.stringify(rates), rateSource: source,
+    ...(priced && (adjusted || linesEdited) ? { override: JSON.stringify({ lines: Object.fromEntries(Object.entries(lines).map(([k, l]) => [k, { n: l.n, hr: l.hr, min: l.min, rate: l.rate }])), addValue, discount }) } : {}),
   });
-  const getPrice = () => price.mutate({ id, fields: { ...fields(), override: undefined } }, { onSuccess: (r) => {
-    setResult(r); setOpen(true);
-    setLines(Object.fromEntries(r.lines.map((l: BillLine) => [l.key, { n: String(l.n ?? 0), hr: String(l.hr ?? 0), min: String(l.min ?? 0), rate: String(l.rate) }])));
-    setAddValue(String(sv?.addValue ?? 0)); setDiscount(String(sv?.discount ?? 0));
-  } });
-  const submit = () => save.mutate({ id, fields: fields(), files: { parking, toll, slip, items: items.map((i) => i.file) } }, { onSuccess: () => router.push(UNBILLED_HREF) });
+  const ready = priced !== null && !updating && f.releasingPlace.trim() !== "";
+  const submit = () => {
+    if (!priced || updating || !f.releasingPlace.trim()) { setTried(true); return; }
+    save.mutate({ id, fields: fields(), files: { parking, toll, slip, items: items.map((i) => i.file) } }, { onSuccess: () => router.push(UNBILLED_HREF) });
+  };
 
   const addItem = () => {
     const found = o.billingItems.find((x) => String(x.id) === add.billingItemId);
     if (!found) return setAddError("Select the billing item.");
     if (!(Number(add.amount) > 0)) return setAddError("Enter an amount above 0.");
     if (items.length >= L.maxItems) return setAddError(`At most ${L.maxItems} billing items.`);
-    setAddError(null); setItems([...items, { billingItemId: found.id, label: found.label, amount: add.amount, file: add.file }]); setAdd({ billingItemId: "", amount: "0", file: null }); setResult(null);
+    setAddError(null); setItems([...items, { billingItemId: found.id, label: found.label, amount: add.amount, file: add.file }]); setAdd({ billingItemId: "", amount: "0", file: null });
   };
 
   const viewLink = (kind: string, text = "View saved file") => (
@@ -132,7 +180,6 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
     {saved && !file && <p className="mt-1 text-xs text-slate-500">{viewLink(kind)} · choose a new file only to replace it.</p>}</div>
   );
   const ro = "pointer-events-none bg-slate-50 text-slate-700";
-  const c = result?.calc;
 
   return (
     <>
@@ -140,7 +187,15 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
       <div className="space-y-5">
         <section className="overflow-hidden rounded-2xl ring-1 ring-slate-200">
           <h2><button type="button" aria-expanded={details} onClick={() => setDetails(!details)} className="flex w-full items-center justify-between gap-3 bg-indigo-100 px-5 py-3 text-left text-base font-semibold text-indigo-700 hover:bg-indigo-200/70">
-            <span>{purchase ? "Close purchase duty details" : "Close sales duty details"} – {b.bookingNo}</span><ChevronDown className={cn("size-5 transition-transform", details && "rotate-180")} aria-hidden />
+            <span className="min-w-0 flex-1">
+              <span className="block">{purchase ? "Close purchase duty details" : "Close sales duty details"} – {b.bookingNo}</span>
+              <dl className="mt-2 grid grid-cols-2 gap-x-6 gap-y-2 text-left lg:grid-cols-4">
+                {([["Driver name", b.driverName], ["Vehicle number", b.vehicleNo], ["Customer", b.customer], ["Division", b.division], ["Guest name", dt.guestList.map((g) => g.name).filter(Boolean).join(", ")], ["Start time", dt.startTime], ["Vehicle type", b.vehicleType], ["City", dt.city]] as [string, string][]).map(([l, v]) => (
+                  <span key={l} className="block min-w-0"><dt className="text-xs font-semibold uppercase tracking-wide text-indigo-500">{l}</dt><dd className="break-words text-sm font-semibold text-indigo-900">{v || "—"}</dd></span>
+                ))}
+              </dl>
+            </span>
+            <ChevronDown className={cn("size-5 shrink-0 self-start transition-transform", details && "rotate-180")} aria-hidden />
           </button></h2>
           <div hidden={!details} className="space-y-4 bg-white p-4 text-sm">
             <table className="w-full table-fixed border border-slate-200">
@@ -182,8 +237,11 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
           </div>
         </section>
 
-        <section className="space-y-5 rounded-2xl bg-white p-5 ring-1 ring-slate-200">
-          <div className="grid gap-x-6 gap-y-4 md:grid-cols-3">
+
+        <div className="grid items-start gap-5 xl:grid-cols-2">
+          <div className="min-w-0 space-y-5">
+            <Card icon={<MapPinned className="size-5" aria-hidden />} title="Trip as it ran" hint="Dates, times and kilometres of the duty">
+<div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 2xl:grid-cols-3">
             <FormField label="Start date" required error={errors.startDate}>{(a) => <input {...a} type="date" value={f.startDate} onChange={(e) => set({ startDate: e.target.value })} className={inputClass(errors.startDate)} />}</FormField>
             <FormField label="End date" required error={errors.endDate}>{(a) => <input {...a} type="date" value={f.endDate} min={f.startDate} onChange={(e) => set({ endDate: e.target.value })} className={inputClass(errors.endDate)} />}</FormField>
             <FormField label="Usage day" required>{(a) => <div className="flex"><input {...a} readOnly value={days} className={cn(inputClass(), ro, "rounded-r-none")} /><span className="grid place-items-center rounded-r-xl border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">Day(s)</span></div>}</FormField>
@@ -194,9 +252,45 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
             <FormField label="Garage in KM" required error={errors.garageInKm}>{(a) => <div className="flex"><input {...a} inputMode="decimal" value={f.garageInKm} onChange={(e) => set({ garageInKm: digits(e.target.value) })} className={cn(inputClass(errors.garageInKm), "rounded-r-none")} /><span className="grid place-items-center rounded-r-xl border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">KM</span></div>}</FormField>
             <FormField label="Usage KM" required>{(a) => <div className="flex"><input {...a} readOnly value={usageKm || ""} className={cn(inputClass(), ro, "rounded-r-none")} /><span className="grid place-items-center rounded-r-xl border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">KM</span></div>}</FormField>
           </div>
+            </Card>
 
-          <div>
-            <h3 className="mb-2 text-base font-bold text-slate-900">Billing items</h3>
+            <Card icon={<Calculator className="size-5" aria-hidden />} title="Pricing" hint={<>Rates for <b className="text-slate-700">{o.dutyTypes.find((d) => String(d.id) === f.dutyTypeId)?.label ?? b.dutyType}</b></>}
+              aside={<div className="flex flex-wrap items-center gap-2"><SourceBadge source={source} purchase={purchase} />
+                <button type="button" onClick={() => reload(f.vehicleTypeId, f.dutyTypeId, "master")} disabled={loadRates.isPending} title={purchase ? "Load the rates saved in the supplier's rate agreement" : "Load the rates saved under customer › division › rate details"} className={cn(btnPrimary, "h-9 px-3.5 text-sm")}>{loadRates.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <RotateCcw className="size-4" aria-hidden />}Get price</button></div>}>
+              <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 2xl:grid-cols-3">
+                <FormField label="Vehicle type" required error={errors.vehicleTypeId}>{(a) => <SearchableSelect {...a} name="vehicleTypeId" value={f.vehicleTypeId} onChange={pickVehicle} options={opt(o.vehicleTypes)} />}</FormField>
+                <FormField label="Duty type" required error={errors.dutyTypeId}>{(a) => <SearchableSelect {...a} name="dutyTypeId" value={f.dutyTypeId} onChange={pickDuty} options={opt(o.dutyTypes)} />}</FormField>
+                {!purchase && isOutstation && (<FormField label="Last day wave" required>{(a) => <SearchableSelect {...a} name="lastDayWave" value={f.lastDayWave} onChange={(v) => set({ lastDayWave: v })} options={[{ value: "0", label: "No" }, { value: "1", label: "Yes" }]} />}</FormField>)}
+              </div>
+              {ratesNote && <p role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{ratesNote}</p>}
+
+              <div>
+                <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500"><Lock className="size-3.5" aria-hidden />Fixed by the agreement</p>
+                <div className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
+                  {([["Min. hour", fixed.minHr, "hr"], ["Min. KM", fixed.minKm, "km"], ["Base rate", fixed.basicRate, "₹"]] as [string, number, string][]).map(([label, v, unit]) => (
+                    <div key={label}><span className="mb-1 block text-sm font-semibold text-slate-700">{label}</span>
+                      <div className="flex h-10 items-center justify-between rounded-xl bg-slate-100 px-3.5 text-sm font-semibold tabular-nums text-slate-700 ring-1 ring-slate-200"><span>{unit === "₹" ? `₹ ${inr(v)}` : v}</span><span className="text-xs font-medium text-slate-400">{unit === "₹" ? "locked" : `${unit} · locked`}</span></div></div>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Extra rates <span className="font-medium normal-case tracking-normal text-slate-400">· change them and the bill on the right follows</span></p>
+                  {changed.length > 0 && <button type="button" onClick={() => setRates(baseline)} className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"><RotateCcw className="size-3.5" aria-hidden />{changed.length} changed · reset all</button>}
+                </div>
+                <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                  {RATE_FIELDS.map((x) => (
+                    <RateInput key={x.key} spec={x} value={rates[x.key]} time={x.time ? rates[x.time] : undefined} was={baseline[x.key]} wasTime={x.time ? baseline[x.time] : undefined}
+                      error={errors[`rates.${x.key}`] ?? (x.time ? errors[`rates.${x.time}`] : undefined)}
+                      onChange={(v) => setRates({ ...rates, [x.key]: v })} onTime={x.time ? (v) => setRates({ ...rates, [x.time as RateKey]: v }) : undefined} onReset={() => setRates({ ...rates, [x.key]: baseline[x.key], ...(x.time ? { [x.time]: baseline[x.time] } : {}) })} />
+                  ))}
+                </div>
+              </div>
+            </Card>
+
+            <Card icon={<ReceiptText className="size-5" aria-hidden />} title="Billing items" hint="Parking, toll tax and any other charge">
+<div>
             <div className="overflow-x-auto rounded-xl ring-1 ring-slate-200">
               <table className="w-full min-w-[44rem] text-left text-sm">
                 <thead className="bg-slate-50 text-xs font-bold uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-2.5">Billing item</th><th className="px-4 py-2.5">Amount</th><th className="px-4 py-2.5">Attachment (max 1 MB)</th><th className="w-24 px-4 py-2.5 text-center">Add</th></tr></thead>
@@ -228,140 +322,192 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
             </div>
             {(addError || fileError || errors.items) && <p role="alert" className="mt-2 text-sm font-medium text-red-600">{addError ?? fileError ?? errors.items}</p>}
           </div>
+            </Card>
 
+            <Card icon={<ClipboardList className="size-5" aria-hidden />} title="Release and documents" hint="Where the guest was released and the signed slip">
           <FormField label="Releasing place" required error={errors.releasingPlace} aside={<label className="inline-flex cursor-pointer items-center gap-1.5 text-slate-600"><input type="checkbox" checked={f.releasingPlace !== "" && f.releasingPlace === b.reportingAddress} onChange={(e) => set({ releasingPlace: e.target.checked ? b.reportingAddress : "" })} className="size-4 accent-brand" />Same as reporting address</label>}>
             {(a) => <input {...a} value={f.releasingPlace} maxLength={L.maxLength.releasingPlace} onChange={(e) => set({ releasingPlace: e.target.value })} className={inputClass(errors.releasingPlace)} autoComplete="off" />}
           </FormField>
           <FormField label="Remarks" error={errors.remarks}>{(a) => <textarea {...a} rows={3} value={f.remarks} maxLength={L.maxLength.remarks} onChange={(e) => set({ remarks: e.target.value })} className={cn(inputClass(errors.remarks), "resize-y")} />}</FormField>
-
-          <div className="grid gap-x-6 gap-y-4 md:grid-cols-3">
+              <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 2xl:grid-cols-3">
             <FormField label="Scanned duty slip (max 1 MB)" error={errors.slip}>{(a) => fileInput(a.id, slip, setSlip, "Scanned duty slip", sv?.slipFile, "slip")}</FormField>
-            <FormField label="Vehicle type" required error={errors.vehicleTypeId}>{(a) => <SearchableSelect {...a} name="vehicleTypeId" value={f.vehicleTypeId} onChange={(v) => set({ vehicleTypeId: v })} options={opt(o.vehicleTypes)} />}</FormField>
-            <FormField label="Duty type" required error={errors.dutyTypeId}>{(a) => <SearchableSelect {...a} name="dutyTypeId" value={f.dutyTypeId} onChange={(v) => set({ dutyTypeId: v })} options={opt(o.dutyTypes)} />}</FormField>
-            {!purchase && (<FormField label="Last day wave" required className="md:col-span-1">{(a) => <SearchableSelect {...a} name="lastDayWave" value={f.lastDayWave} onChange={(v) => set({ lastDayWave: v })} options={[{ value: "0", label: "No" }, { value: "1", label: "Yes" }]} />}</FormField>)}
-          </div>
-
-          <div className="flex flex-col items-center gap-2">
-            <button type="button" onClick={getPrice} disabled={price.isPending} className={btnPrimary}>{price.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}{edit ? "Get Price Edit" : "Get Price"}</button>
-            {price.isError && !Object.keys(errors).length && <p role="alert" className="text-sm font-medium text-red-600">{errorText(price.error)}</p>}
-            {Object.keys(errors).length > 0 && <p role="alert" className="text-sm font-medium text-red-600">Please correct the highlighted fields.</p>}
-          </div>
-
-          {c && edit && result && <EditableBill purchase={purchase} vehicle={{ from: b.supplier || "JK Travels", type: b.vehicleType, no: b.vehicleNo }} result={result} lines={lines} setLines={setLines} addValue={addValue} setAddValue={setAddValue} discount={discount} setDiscount={setDiscount} errors={errors} />}
-          {c && !edit && (
-            <section className="overflow-hidden rounded-xl ring-1 ring-slate-200">
-              <h3><button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-3 bg-indigo-100 px-5 py-3 text-left text-sm font-bold text-indigo-700 hover:bg-indigo-200/70">
-                <span>{purchase ? "Purchase" : "Sales"} Value : Rs. {inr(c.total)} ({c.carAmount} + {Math.round(c.extrasAmount * 100) / 100}) <span className="font-semibold text-slate-600">| {purchase ? "Sales" : "Purchase"} Value : Rs. {inr(purchase ? (c.salesValue ?? 0) : c.purchaseValue)} | Profit &amp; Loss : </span><span className={c.profit > 0 ? "text-emerald-700" : "text-red-600"}>{c.profit > 0 ? "+" : ""}{inr(c.profit)}</span></span>
-                <ChevronDown className={cn("size-5 shrink-0 transition-transform", open && "rotate-180")} aria-hidden />
-              </button></h3>
-              <div hidden={!open} className="overflow-x-auto bg-white p-4">
-                <table className="w-full min-w-[32rem] text-sm">
-                  <thead className="text-left text-xs font-bold uppercase tracking-wide text-slate-500"><tr><th className="py-2">Billing description</th><th className="py-2 text-right">Amount</th></tr></thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {([
-                      [`${c.usageDay} day(s) × Rs. ${c.basicRate}`, c.basic],
-                      [`${c.extraKm} km × Rs. ${c.extraKmRate}`, c.extraKmAmount],
-                      [`${c.extraHr.hr} Hrs : ${String(c.extraHr.min).padStart(2, "0")} Min × Rs. ${c.extraHrRate}`, c.extraHrAmount],
-                      [`Outstation allowance: ${c.outstationDays} day(s) × Rs. ${c.outstationRate}`, c.outstationAmount],
-                      [`Outstation overnight allowance: ${c.overnightDays} night(s) × Rs. ${c.overnightRate}`, c.overnightAmount],
-                      [`Sunday allowance: ${c.sundays} × Rs. ${c.sundayRate}`, c.sundayAmount],
-                      [`Early start allowance: ${c.earlyCount} × Rs. ${c.earlyRate}`, c.earlyAmount],
-                      [`Night allowance: ${c.nightCount} night(s) × Rs. ${c.nightRate}`, c.nightAmount],
-                      [`Driver daily allowance: ${c.driverDailyDays} day(s) × Rs. ${c.driverDailyRate}`, c.driverDailyAmount],
-                      ["Parking", c.parking], ["Toll tax", c.toll], ["Other billing items", c.others],
-                    ] as [string, number][]).map(([label, amount]) => <tr key={label}><td className="py-2 text-slate-700">{label}</td><td className="py-2 text-right tabular-nums">{inr(amount)}</td></tr>)}
-                    <tr className="font-bold text-slate-900"><td className="py-2.5">{purchase ? "Total purchase value" : "Total sales value"}</td><td className="py-2.5 text-right tabular-nums">{inr(c.total)}</td></tr>
-                    <tr><td className="py-2 text-slate-600">{purchase ? "Sales value" : "Purchase value"}</td><td className="py-2 text-right tabular-nums">{inr(purchase ? (c.salesValue ?? 0) : c.purchaseValue)}</td></tr>
-                    <tr className="font-bold"><td className="py-2">Profit &amp; Loss</td><td className={cn("py-2 text-right tabular-nums", c.profit > 0 ? "text-emerald-700" : "text-red-600")}>{c.profit > 0 ? "+" : ""}{inr(c.profit)}</td></tr>
-                  </tbody>
-                </table>
               </div>
-            </section>
-          )}
-
-          <div className="flex flex-col items-center gap-2">
-            <button type="button" onClick={submit} disabled={!result || save.isPending || !f.releasingPlace.trim()} title={!result ? "Get the price first" : !f.releasingPlace.trim() ? "Enter the releasing place" : undefined} className={btnPrimary}>{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}Submit</button>
-            {!result && <p className="text-xs text-slate-500">Press {edit ? "Get Price Edit" : "Get Price"} to see the bill. Submit is available once the price matches what is typed.</p>}
-            {save.isError && !Object.keys(errors).length && <p role="alert" className="text-sm font-medium text-red-600">{errorText(save.error)}</p>}
+            </Card>
           </div>
-        </section>
+
+          <PricePanel purchase={purchase} edit={edit} result={priced} updating={updating} tripReady={tripReady} hints={tripReady && price.isError ? (Object.values(priceErrors).length ? Object.values(priceErrors) : [errorText(price.error)]) : []}
+            changedKeys={changed.map((x) => x.key)} baseline={baseline} lines={lines} seed={seed} linesEdited={linesEdited} setLine={setLine} onResetLines={() => setLineEdit(null)} addValue={addValue} setAddValue={setAddValue} discount={discount} setDiscount={setDiscount} overrideErrors={errors}
+            vehicle={{ from: b.supplier || "JK Travels", type: b.vehicleType, no: b.vehicleNo }} fixedRates={fixed}
+            onSubmit={submit} submitting={save.isPending} canSubmit={ready} releasingMissing={f.releasingPlace.trim() === ""} submitError={save.isError && !Object.keys(fieldErrors(save.error)).length ? errorText(save.error) : null} />
+        </div>
       </div>
       <p className="mt-3 text-xs text-slate-400">Dates shown as {showDate(b.startDate)}.</p>
     </>
   );
 }
 
-/** "Get Price Edit": every line of the bill is count x rate and can be corrected; the amounts, the total and the profit / loss follow at once. Laid out as the client's old bill panel. */
-function EditableBill({ purchase, vehicle, result, lines, setLines, addValue, setAddValue, discount, setDiscount, errors }: {
-  purchase: boolean; vehicle: { from: string; type: string; no: string }; result: PriceResult; lines: Record<string, LineState>; setLines: (l: Record<string, LineState>) => void;
-  addValue: string; setAddValue: (v: string) => void; discount: string; setDiscount: (v: string) => void; errors: Errors;
+// ---- the pricing section -------------------------------------------------------------------------------------------------------------------
+type RateKey = keyof RateSet;
+type RateText = Record<RateKey, string>;
+const toText = (r: RateSet): RateText => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, String(v)])) as RateText;
+interface RateSpec { key: RateKey; label: string; unit: string; decimals?: boolean; time?: RateKey; timeLabel?: string }
+/** The rates the user may change (the minimum hours, minimum km and base rate are fixed by the agreement). */
+const RATE_FIELDS: RateSpec[] = [
+  { key: "extraHrRate", label: "Extra hour rate", unit: "per hour" },
+  { key: "extraKmRate", label: "Extra KM rate", unit: "per km", decimals: true },
+];
+
+function Card({ icon, title, hint, aside, children }: { icon: ReactNode; title: string; hint?: ReactNode; aside?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
+      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-gradient-to-r from-slate-50 to-white px-5 py-3.5">
+        <div className="flex min-w-0 items-center gap-3">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand">{icon}</span>
+          <div className="min-w-0"><h2 className="text-base font-bold leading-tight text-slate-900">{title}</h2>{hint && <p className="truncate text-xs text-slate-500">{hint}</p>}</div>
+        </div>
+        {aside}
+      </header>
+      <div className="space-y-5 p-5">{children}</div>
+    </section>
+  );
+}
+
+function SourceBadge({ source, purchase }: { source: RateSource; purchase: boolean }) {
+  const t = source === "master" ? [purchase ? "From the supplier's rate agreement" : "From master rate details", "bg-emerald-50 text-emerald-800 ring-emerald-200"]
+    : source === "saved" ? ["From the saved duty slip", "bg-sky-50 text-sky-800 ring-sky-200"] : ["From the booking", "bg-slate-100 text-slate-700 ring-slate-200"];
+  return <span className={cn("inline-flex h-9 items-center rounded-full px-3 text-xs font-bold ring-1", t[1])}>{t[0]}</span>;
+}
+
+/** One editable rate: the value, the time it applies from where there is one, and what it was when loaded (with a reset) as soon as it is changed. */
+function RateInput({ spec, value, time, was, wasTime, error, onChange, onTime, onReset }: {
+  spec: RateSpec; value: string; time?: string; was: string; wasTime?: string; error?: string; onChange: (v: string) => void; onTime?: (v: string) => void; onReset: () => void;
 }) {
-  const [open, setOpen] = useState(true);
-  const c = result.calc;
-  const fixed = result.fixed;
-  const put = (key: string, patch: Partial<LineState>) => setLines({ ...lines, [key]: { ...lines[key], ...patch } });
-  const amounts = result.lines.map((l) => (lines[l.key] ? lineAmount(l.key, lines[l.key]) : 0));
-  const subtotal = round2(amounts.reduce((t, a) => t + a, 0) + fixed.parking + fixed.toll + fixed.others);
+  const id = useId();
+  const changed = value !== was || (time !== undefined && time !== wasTime);
+  const clean = (s: string) => (spec.decimals ? s.replace(/[^0-9.]/g, "") : s.replace(/\D/g, ""));
+  return (
+    <div className={cn("rounded-xl p-3 ring-1 transition-colors", error ? "bg-red-50/50 ring-red-300" : changed ? "bg-amber-50/70 ring-amber-300" : "bg-slate-50/60 ring-slate-200")}>
+      <label htmlFor={id} className="mb-1.5 flex items-center justify-between gap-2 text-sm font-semibold text-slate-800"><span>{spec.label}</span>
+        {changed && <button type="button" onClick={onReset} title="Back to the loaded value" className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100"><RotateCcw className="size-3" aria-hidden />was {inr(Number(was))}{wasTime && wasTime !== "00:00" ? ` · ${wasTime}` : ""}</button>}
+      </label>
+      <div className="flex gap-2">
+        <div className="flex h-10 min-w-0 flex-1 items-center rounded-xl bg-white ring-1 ring-slate-300 focus-within:ring-2 focus-within:ring-brand/40">
+          <span className="pl-3 text-sm font-semibold text-slate-400">₹</span>
+          <input id={id} inputMode="decimal" value={value} onChange={(e) => onChange(clean(e.target.value))} aria-invalid={Boolean(error)} className="h-full min-w-0 flex-1 bg-transparent px-2 text-right text-sm font-semibold tabular-nums text-slate-900 outline-none" />
+          <span className="pr-3 text-[11px] font-medium text-slate-400">{spec.unit}</span>
+        </div>
+        {onTime && <input type="time" aria-label={`${spec.label}: ${spec.timeLabel}`} title={spec.timeLabel} value={time ?? ""} onChange={(e) => onTime(e.target.value)} className="h-10 w-28 shrink-0 rounded-xl bg-white px-2 text-sm tabular-nums text-slate-800 ring-1 ring-slate-300 outline-none focus:ring-2 focus:ring-brand/40" />}
+      </div>
+      {spec.timeLabel && <p className="mt-1 text-[11px] text-slate-500">{spec.timeLabel} the time on the right</p>}
+      {error && <p role="alert" className="mt-1 text-xs font-medium text-red-600">{error}</p>}
+    </div>
+  );
+}
+
+
+const LINE_RATE_KEY: Record<string, RateKey> = { extraKm: "extraKmRate", extraHr: "extraHrRate" };
+const LINE_LABEL: Record<string, string> = { basic: "Basic Rate", extraKm: "Extra KM", extraHr: "Extra Hour", overTime: "Over Time", outstation: "Outstation Allowance", overnight: "Outstation Overnight Allowance", sunday: "Sunday Allowance", early: "Early Start Allowance", night: "Night Allowance", extraDuty: "Extra Duty Allowance", driverDaily: "Driver Daily Allowance" };
+
+/** The right side: the bill for what is typed on the left. Every line is a count x a rate and both can be corrected; the amounts, the total and the profit / loss follow at once. */
+function PricePanel({ purchase, edit, result, updating, tripReady, hints, changedKeys, baseline, lines, seed, linesEdited, setLine, onResetLines, addValue, setAddValue, discount, setDiscount, overrideErrors, vehicle, fixedRates, onSubmit, submitting, canSubmit, releasingMissing, submitError }: {
+  purchase: boolean; edit: boolean; result: PriceResult | null; updating: boolean; tripReady: boolean; hints: string[]; changedKeys: RateKey[]; baseline: RateText;
+  lines: Record<string, LineState>; seed: Record<string, LineState>; linesEdited: boolean; setLine: (key: string, patch: Partial<LineState>) => void; onResetLines: () => void;
+  addValue: string; setAddValue: (v: string) => void; discount: string; setDiscount: (v: string) => void; overrideErrors: Errors; vehicle: { from: string; type: string; no: string };
+  fixedRates: { minHr: number; minKm: number; basicRate: number }; onSubmit: () => void; submitting: boolean; canSubmit: boolean; releasingMissing: boolean; submitError: string | null;
+}) {
+  const c = result?.calc;
+  const fixed = result?.fixed;
+  const word = purchase ? "Purchase" : "Sales", otherWord = purchase ? "Sales" : "Purchase";
+  const amounts = result ? result.lines.map((l) => (lines[l.key] ? lineAmount(l.key, lines[l.key]) : 0)) : [];
+  const subtotal = c && fixed ? round2(amounts.reduce((t, a) => t + a, 0) + fixed.parking + fixed.toll + fixed.others) : 0;
   const extra = Number(addValue || 0) - Number(discount || 0);
   const total = round2(subtotal + extra);
-  const other = purchase ? (c.salesValue ?? 0) : c.purchaseValue;
-  const profit = round2(purchase ? other - total : total - other);
-  const word = purchase ? "Purchase" : "Sales", otherWord = purchase ? "Sales" : "Purchase";
-  const bad = (key: string) => errors[`override.${key}`];
-  const cell = "border border-slate-300";
-  const input = "h-10 rounded-md border border-slate-300 bg-white px-2 text-right text-sm tabular-nums text-slate-800 focus:border-brand focus:outline-none focus:ring-2 focus:ring-brand/20";
-  // the grey pill of the client's panel: "<count> unit X Rs." with the count typed inside it
-  const pill = "flex h-10 items-center gap-1.5 rounded-md border border-slate-200 bg-slate-100 px-2.5 text-sm text-slate-600";
-  const bare = "w-12 bg-transparent text-right tabular-nums text-slate-800 outline-none focus:rounded focus:bg-white focus:ring-2 focus:ring-brand/30";
+  const other = c ? (purchase ? (c.salesValue ?? 0) : c.purchaseValue) : 0;
+  const profit = c ? round2(purchase ? other - total : total - other) : 0;
+  const hrs = result ? Math.floor(result.usageHours) : 0, mins = result ? Math.round((result.usageHours - hrs) * 60) : 0;
+  const bad = (key: string) => overrideErrors[`override.${key}`];
+  const box = "h-10 rounded-lg bg-white px-2 text-right text-sm font-semibold tabular-nums text-slate-900 ring-1 ring-slate-300 outline-none focus:ring-2 focus:ring-brand/40";
+  const pill = "flex h-10 items-center gap-1.5 rounded-lg bg-slate-100 px-2.5 text-sm text-slate-600 ring-1 ring-slate-200";
+  const bare = "w-11 rounded bg-transparent text-right font-semibold tabular-nums text-slate-900 outline-none focus:bg-white focus:ring-2 focus:ring-brand/30";
+  const differs = (key: string, field: keyof LineState) => lines[key] !== undefined && seed[key] !== undefined && lines[key][field] !== seed[key][field];
   const mark = (key: string, amount: number) => (["basic", "extraKm", "extraHr"].includes(key) ? (amount > 0 ? <Check className="size-4 text-emerald-600" aria-hidden /> : <X className="size-4 text-red-500" aria-hidden />) : null);
-  const foot = (label: ReactNode, value: ReactNode, tone = "") => <tr className="bg-slate-100"><td colSpan={2} className={cn(cell, "px-5 py-3 text-right font-bold", tone || "text-slate-700")}>{label}</td><td className={cn(cell, "px-5 py-3 text-right font-bold tabular-nums", tone || "text-slate-700")}>{value}</td></tr>;
   return (
-    <section className="overflow-hidden rounded-xl ring-1 ring-slate-200">
-      <h3><button type="button" aria-expanded={open} onClick={() => setOpen(!open)} className="flex w-full items-center justify-between gap-3 bg-indigo-100 px-5 py-3.5 text-left text-sm font-semibold text-slate-700 hover:bg-indigo-200/70">
-        <span><b className="text-indigo-700">{word} Value : Rs. {inr(total)} ({inr(subtotal)} {extra < 0 ? "−" : "+"} {inr(Math.abs(extra))})</b> | {otherWord} Value : Rs. {inr(other)} | Profit &amp; Loss : <b className={profit >= 0 ? "text-emerald-700" : "text-red-600"}>{profit > 0 ? "+" : ""}{inr(profit)}</b></span>
-        <ChevronDown className={cn("size-5 shrink-0 transition-transform", open && "rotate-180")} aria-hidden />
-      </button></h3>
-      <div hidden={!open} className="overflow-x-auto bg-white p-3 sm:p-4">
-        <table className="w-full min-w-[46rem] border-collapse border border-slate-300 text-sm">
-          <thead className="bg-slate-100 text-slate-800"><tr><th className={cn(cell, "w-[34%] px-4 py-3.5 text-center font-bold")}>Billing Description</th><th className={cn(cell, "px-4 py-3.5 text-center font-bold")}>Amount Description</th><th className={cn(cell, "w-[22%] px-4 py-3.5 text-center font-bold")}>Amount</th></tr></thead>
-          <tbody>
+    <aside aria-label="Price details" className="overflow-hidden rounded-2xl bg-white shadow-lg shadow-slate-900/5 ring-1 ring-slate-200 xl:sticky xl:top-24 xl:max-h-[calc(100dvh-7rem)] xl:overflow-y-auto">
+      <div className="bg-gradient-to-br from-slate-900 to-slate-700 px-5 py-4 text-white">
+        <div className="flex items-center justify-between gap-2"><p className="text-xs font-bold uppercase tracking-wider text-slate-300">Price details</p>
+          {updating && <span className="inline-flex items-center gap-1.5 rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-semibold"><Loader2 className="size-3 animate-spin" aria-hidden />Updating…</span>}</div>
+        <div className="mt-1 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
+          <div><p className="text-xs text-slate-300">Total {word.toLowerCase()} value</p>
+            <p className={cn("text-3xl font-extrabold tabular-nums tracking-tight transition-opacity", (updating || !c) && "opacity-60")}>{c ? `₹ ${inr(total)}` : "₹ —"}</p></div>
+          {c && <p className={cn("text-right text-xs font-semibold", profit >= 0 ? "text-emerald-300" : "text-red-300")}>{otherWord} ₹ {inr(other)}<br />Profit &amp; loss {profit > 0 ? "+" : ""}{inr(profit)}</p>}
+        </div>
+        {result && <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold">{[`${result.usageDay} day(s)`, `${hrs}h ${String(mins).padStart(2, "0")}m`, `${inr(result.usageKm)} km`].map((t) => <span key={t} className="rounded-full bg-white/15 px-2.5 py-0.5">{t}</span>)}</div>}
+      </div>
+
+      {!c || !fixed ? (
+        <div className="space-y-3 p-5 text-sm text-slate-600">
+          <p className="flex items-start gap-2.5 rounded-xl bg-slate-50 p-3.5 ring-1 ring-slate-200"><Calculator className="mt-0.5 size-4 shrink-0 text-slate-400" aria-hidden /><span>{!tripReady ? "Enter the garage out and garage in km on the left. The bill appears here; the count and the rate of every line can then be corrected." : updating ? "Working out the price…" : "The price could not be worked out yet."}</span></p>
+          {hints.length > 0 && <ul className="space-y-1.5">{hints.slice(0, 5).map((h) => <li key={h} className="flex items-start gap-2 text-xs font-medium text-red-700"><CircleAlert className="mt-0.5 size-3.5 shrink-0" aria-hidden />{h}</li>)}</ul>}
+        </div>
+      ) : (
+        <div className={cn("transition-opacity", updating && "opacity-60")}>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 bg-slate-50 px-5 py-2.5">
+            <p className="text-xs text-slate-500">Change the <b className="text-slate-700">count</b> or the <b className="text-slate-700">rate</b> of any line. Changing the trip or the pricing works the bill out again.</p>
+            {linesEdited && <button type="button" onClick={onResetLines} className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"><RotateCcw className="size-3.5" aria-hidden />Back to calculated</button>}
+          </div>
+          <ul className="divide-y divide-slate-100">
             {result.lines.map((l, n) => {
               const st = lines[l.key];
               if (!st) return null;
-              const rate = <input aria-label={`${l.label} rate`} inputMode="decimal" value={st.rate} onChange={(e) => put(l.key, { rate: digits(e.target.value) })} className={cn(input, "w-28")} />;
+              const rk = LINE_RATE_KEY[l.key];
+              const flag = (field: keyof LineState) => (differs(l.key, field) ? "ring-amber-400 bg-amber-50" : "");
+              const rate = <label className="flex items-center gap-1.5"><span className="text-sm text-slate-500">₹</span><input aria-label={`${LINE_LABEL[l.key] ?? l.label} rate`} inputMode="decimal" value={st.rate} onChange={(e) => setLine(l.key, { rate: digits(e.target.value) })} className={cn(box, "w-24", flag("rate"))} /></label>;
               return (
-                <tr key={l.key}>
-                  <td className={cn(cell, "px-4 py-4 align-top text-slate-700")}>{l.label}{bad(l.key) && <p role="alert" className="mt-1 text-xs text-red-600">{bad(l.key)}</p>}</td>
-                  <td className={cn(cell, "px-4 py-3")}>
-                    <div className="flex flex-wrap items-center justify-center gap-2">
-                      {l.key === "basic" ? (
-                        <><input aria-label={`${l.label} count`} inputMode="numeric" value={st.n} onChange={(e) => put(l.key, { n: whole(e.target.value) })} className={cn(input, "w-20")} /><span className={pill}>{l.unit} <b className="text-slate-900">X</b> Rs.</span>{rate}</>
-                      ) : l.key === "extraHr" ? (
-                        <><span className={pill}><input aria-label={`${l.label} hours`} inputMode="numeric" value={st.hr} onChange={(e) => put(l.key, { hr: whole(e.target.value) })} className={cn(bare, "w-9")} />Hrs. :<input aria-label={`${l.label} minutes`} inputMode="numeric" value={st.min} onChange={(e) => put(l.key, { min: whole(e.target.value) })} className={cn(bare, "w-9")} />Min. <b className="text-slate-900">X</b> Rs.</span>{rate}</>
-                      ) : (
-                        <><span className={pill}><input aria-label={`${l.label} count`} inputMode="numeric" value={st.n} onChange={(e) => put(l.key, { n: whole(e.target.value) })} className={bare} />{l.unit} <b className="text-slate-900">X</b> Rs.</span>{rate}</>
-                      )}
-                    </div>
-                  </td>
-                  <td className={cn(cell, "px-5 py-4 align-top text-right tabular-nums text-slate-700")}><span className="inline-flex items-center justify-end gap-2.5">{mark(l.key, amounts[n])}{inr(amounts[n])}</span></td>
-                </tr>
+                <li key={l.key} className="px-5 py-3">
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-sm font-semibold text-slate-800">{LINE_LABEL[l.key] ?? l.label}
+                      {rk && changedKeys.includes(rk) && <span title={`The rate was ${inr(Number(baseline[rk]))} when loaded`} className="ml-2 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-800">rate changed</span>}</p>
+                    <p className="inline-flex shrink-0 items-center gap-2 text-sm font-semibold tabular-nums text-slate-900">{mark(l.key, amounts[n])}{inr(amounts[n])}</p>
+                  </div>
+                  <div className="mt-2 flex flex-wrap items-center gap-2">
+                    {l.key === "extraHr" ? (
+                      <span className={cn(pill, differs(l.key, "hr") || differs(l.key, "min") ? "ring-amber-400 bg-amber-50" : "")}><input aria-label="Extra hour: hours" inputMode="numeric" value={st.hr} onChange={(e) => setLine(l.key, { hr: whole(e.target.value) })} className={bare} />Hrs :<input aria-label="Extra hour: minutes" inputMode="numeric" value={st.min} onChange={(e) => setLine(l.key, { min: whole(e.target.value) })} className={bare} />Min <b className="text-slate-900">X</b></span>
+                    ) : (
+                      <span className={cn(pill, flag("n"))}><input aria-label={`${LINE_LABEL[l.key] ?? l.label} count`} inputMode="numeric" value={st.n} onChange={(e) => setLine(l.key, { n: whole(e.target.value) })} className={bare} />{l.unit} <b className="text-slate-900">X</b></span>
+                    )}
+                    {rate}
+                  </div>
+                  {bad(l.key) && <p role="alert" className="mt-1 text-xs text-red-600">{bad(l.key)}</p>}
+                </li>
               );
             })}
-            {([["Parking", fixed.parking], ["Toll Tax", fixed.toll], ["Others Billing Item", fixed.others]] as [string, number][]).map(([label, amount]) => (
-              <tr key={label}><td className={cn(cell, "px-4 py-3 text-slate-700")}>{label}</td><td className={cell} /><td className={cn(cell, "px-5 py-3 text-right tabular-nums text-slate-700")}>{inr(amount)}</td></tr>
+            {([["Parking", fixed.parking], ["Toll tax", fixed.toll], ["Other billing items", fixed.others]] as [string, number][]).map(([label, amount]) => (
+              <li key={label} className="flex items-center justify-between px-5 py-2.5 text-sm"><span className="text-slate-700">{label}</span><span className="font-semibold tabular-nums text-slate-900">{inr(amount)}</span></li>
             ))}
-          </tbody>
-          <tfoot>
-            {foot(`${word} Value`, inr(subtotal))}
-            <tr className="bg-slate-100"><td colSpan={2} className={cn(cell, "px-5 py-2.5 text-right font-bold text-slate-700")}>Add Extra Amount</td><td className={cn(cell, "px-5 py-2.5 text-right")}><input aria-label="Add extra amount" inputMode="decimal" value={addValue} onChange={(e) => setAddValue(digits(e.target.value))} className={cn(input, "w-32 border-slate-800 bg-white")} />{bad("addValue") && <p role="alert" className="mt-1 text-xs text-red-600">{bad("addValue")}</p>}</td></tr>
-            <tr className="bg-slate-100"><td colSpan={2} className={cn(cell, "px-5 py-2.5 text-right font-bold text-slate-700")}>Less / Discount</td><td className={cn(cell, "px-5 py-2.5 text-right")}><input aria-label="Less or discount" inputMode="decimal" value={discount} onChange={(e) => setDiscount(digits(e.target.value))} className={cn(input, "w-32 border-slate-800 bg-white")} />{bad("discount") && <p role="alert" className="mt-1 text-xs text-red-600">{bad("discount")}</p>}</td></tr>
-            {foot(`Total ${purchase ? "Purchase" : "Sale"} Value`, inr(total), "text-indigo-600")}
-            {foot(`Total ${otherWord} Value`, inr(other))}
-            {foot("Total Profit & Loss", `${profit > 0 ? "+" : ""}${inr(profit)}`, profit >= 0 ? "text-emerald-700" : "text-red-600")}
-            <tr><td colSpan={3} className={cn(cell, "px-4 py-3.5 font-bold text-slate-800")}>Vehicle From : {vehicle.from} | Vehicle Type : {vehicle.type || "—"} | Vehicle No : {vehicle.no || "—"}</td></tr>
-          </tfoot>
-        </table>
+          </ul>
+          <dl className="space-y-2 border-t border-slate-200 bg-slate-50 px-5 py-3.5 text-sm">
+            <div className="flex justify-between"><dt className="font-semibold text-slate-600">{word} value</dt><dd className="font-bold tabular-nums text-slate-900">{inr(subtotal)}</dd></div>
+            <div className="flex items-center justify-between gap-3"><dt className="font-semibold text-slate-600">Add extra amount</dt><dd><input aria-label="Add extra amount" inputMode="decimal" value={addValue} onChange={(e) => setAddValue(digits(e.target.value))} className={cn(box, "w-32")} /></dd></div>
+            {bad("addValue") && <p role="alert" className="text-right text-xs text-red-600">{bad("addValue")}</p>}
+            <div className="flex items-center justify-between gap-3"><dt className="font-semibold text-slate-600">Less / discount</dt><dd><input aria-label="Less or discount" inputMode="decimal" value={discount} onChange={(e) => setDiscount(digits(e.target.value))} className={cn(box, "w-32")} /></dd></div>
+            {bad("discount") && <p role="alert" className="text-right text-xs text-red-600">{bad("discount")}</p>}
+            <div className="flex items-baseline justify-between border-t border-slate-200 pt-2.5"><dt className="font-bold text-slate-900">Total {word.toLowerCase()} value</dt><dd className="text-lg font-extrabold tabular-nums text-brand">₹ {inr(total)}</dd></div>
+          </dl>
+          <div className="grid grid-cols-2 gap-3 border-t border-slate-100 p-5 text-sm">
+            <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200"><p className="text-xs font-semibold text-slate-500">Total {otherWord.toLowerCase()} value</p><p className="font-bold tabular-nums text-slate-900">₹ {inr(other)}</p></div>
+            <div className={cn("rounded-xl p-3 ring-1", profit >= 0 ? "bg-emerald-50 ring-emerald-200" : "bg-red-50 ring-red-200")}>
+              <p className={cn("flex items-center gap-1 text-xs font-semibold", profit >= 0 ? "text-emerald-700" : "text-red-600")}>{profit >= 0 ? <TrendingUp className="size-3.5" aria-hidden /> : <TrendingDown className="size-3.5" aria-hidden />}Total profit &amp; loss</p>
+              <p className={cn("font-bold tabular-nums", profit >= 0 ? "text-emerald-700" : "text-red-600")}>{profit > 0 ? "+" : ""}{inr(profit)}</p></div>
+          </div>
+          <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500"><FileText className="mr-1.5 inline size-3.5 align-text-bottom" aria-hidden />Vehicle from {vehicle.from} · {vehicle.type || "—"} · {vehicle.no || "—"} · Min. {fixedRates.minHr} hr / {fixedRates.minKm} km</p>
+        </div>
+      )}
+
+      <div className="space-y-2 border-t border-slate-200 bg-white p-5">
+        <button type="button" onClick={onSubmit} disabled={submitting} className={cn(btnPrimary, "w-full", !canSubmit && "opacity-60")}>{submitting && <Loader2 className="size-4 animate-spin" aria-hidden />}{edit ? "Save changes" : "Submit"}</button>
+        {!canSubmit && !submitting && <p className="text-center text-xs text-slate-500">{!c ? "Waiting for a price" : updating ? "Waiting for the price to update" : releasingMissing ? "Enter the releasing place to submit" : ""}</p>}
+        {submitError && <p role="alert" className="text-center text-sm font-medium text-red-600">{submitError}</p>}
       </div>
-    </section>
+    </aside>
   );
 }

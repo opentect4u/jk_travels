@@ -260,7 +260,7 @@ export function VehicleCell({ r, trigger }: { r: UpcomingRow; trigger?: React.Re
 
 // ---- 6. driver ---------------------------------------------------------------------------------------------------------------------
 export function DriverCell({ r, trigger }: { r: UpcomingRow; trigger?: React.ReactNode }) {
-  if (!r.driverName && !r.driverPhone) return <Muted>Not allotted</Muted>;
+  if (!r.driverName && !r.driverPhone && !r.supplier) return <Muted>Not allotted</Muted>;
   return (
     <HoverCard label="Driver" className="space-y-0.5" card={
       <>
@@ -275,8 +275,9 @@ export function DriverCell({ r, trigger }: { r: UpcomingRow; trigger?: React.Rea
       </>}>
       {trigger ?? (
         <>
-      <p className="flex items-center gap-1.5 font-medium text-slate-900">{r.sentDriver && <SentTick kind="supplier" title="Guest details sent to the driver" />}<span className="min-w-0 truncate">{r.driverName ?? "—"}</span></p>
-      <p className="truncate text-xs">{r.driverPhone ? <PhoneLink phone={r.driverPhone} /> : <Dash />}</p>
+      <p className="flex items-center gap-1.5 font-medium text-slate-900">{r.sentDriver && <SentTick kind="supplier" title="Guest details sent to the driver" />}<span className="min-w-0 truncate">{r.driverName ?? <span className="text-xs italic text-slate-400">Driver not set</span>}</span></p>
+      {r.driverPhone && <p className="truncate text-xs"><PhoneLink phone={r.driverPhone} /></p>}
+      <p className="truncate text-xs text-slate-500">Supplier: <span className="font-medium text-slate-700">{r.supplier ?? (r.carNo ? "Own car" : "—")}</span></p>
         </>
       )}
     </HoverCard>
@@ -298,7 +299,8 @@ export function LocationCell({ r, trigger }: { r: UpcomingRow; trigger?: React.R
       </>}>
       {trigger ?? (
         <>
-      <p className="line-clamp-2 break-words font-medium leading-snug text-slate-900">{r.reportingAddress || <span className="text-slate-400">{r.city ?? "—"}</span>}</p>
+      <p className="truncate font-semibold leading-snug text-slate-900">{r.city ?? "—"}</p>
+      {r.reportingAddress && <p className="line-clamp-2 break-words text-xs leading-snug text-slate-600">{r.reportingAddress}</p>}
       {r.dropAddress && <p className="truncate text-xs text-slate-500">Drop: {r.dropAddress}</p>}
         </>
       )}

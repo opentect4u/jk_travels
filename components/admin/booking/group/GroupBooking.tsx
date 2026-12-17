@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
-import { AlertTriangle, ArrowLeft, ArrowRight, Building2, CheckCircle2, ChevronDown, FileSpreadsheet, FileUp, Layers, Loader2, RotateCcw, Save, Upload, XCircle } from "lucide-react";
+import { AlertTriangle, ArrowRight, Building2, CheckCircle2, ChevronDown, FileSpreadsheet, FileUp, Layers, List, Loader2, Plus, RefreshCw, RotateCcw, Save, Upload, UserRound, Users, XCircle } from "lucide-react";
 import { FormField, SearchableSelect, inputClass } from "@/components/admin/form/controls";
+import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
+import { useCan } from "@/lib/admin/permissions";
 import { ApiError } from "@/lib/api/client";
 import { fetchPeople, useBookingFormOptions, type BookingFormOptions } from "@/lib/admin/bookings";
 import { fetchGroup, templateUrl, useCreateGroup, usePreviewSheet, useUploadRows, type Group, type PreviewResult, type PreviewRow, type UploadResult } from "@/lib/admin/groupBookings";
@@ -20,17 +22,40 @@ const fieldErrors = (e: unknown): Record<string, string> => (e instanceof ApiErr
 /** Group booking: 1) a group (customer, division, group name, remarks, booking person), 2) the Excel sheet of its bookings, 3) check every row, 4) upload the approved ones. */
 export function GroupBooking() {
   const options = useBookingFormOptions();
+  const can = useCan();
   const [group, setGroup] = useState<Group | null>(null);
+  const [mode, setMode] = useState<"list" | "new">("list");
+  const [round, setRound] = useState(0); // Refresh starts the "new group" form over
+  const title = "Group booking", description = "Create a group for an event, download the Excel sheet, fill it in, check every row and upload the bookings.";
   if (!options.data) {
-    return options.isError
-      ? <div role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 ring-1 ring-amber-200">Could not load the form. Reload the page to try again.</div>
-      : <div className="space-y-5" aria-busy aria-label="Loading">{[0, 1].map((i) => <div key={i} className="h-48 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" />)}</div>;
+    return (
+      <>
+        <PageHeader title={title} description={description} />
+        {options.isError
+          ? <div role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 ring-1 ring-amber-200">Could not load the form. Reload the page to try again.</div>
+          : <div className="space-y-5" aria-busy aria-label="Loading">{[0, 1].map((i) => <div key={i} className="h-48 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" />)}</div>}
+      </>
+    );
   }
+  // the page header: the text on the left, the buttons of the screen on the right
+  const actions = group ? undefined : mode === "list"
+    ? (can("group-bookings", "add") ? <button type="button" onClick={() => setMode("new")} className={btnPrimary}><Plus className="size-4" aria-hidden />Create new group</button> : undefined)
+    : (
+      <div className="flex shrink-0 items-center gap-2">
+        <button type="button" onClick={() => setMode("list")} className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50"><List className="size-4" aria-hidden /> All group</button>
+        <button type="button" onClick={() => setRound((r) => r + 1)} title="Clear the form and start again" className="inline-flex h-10 items-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-red-700"><RefreshCw className="size-4" aria-hidden /> Refresh</button>
+      </div>
+    );
   return (
-    <div className="space-y-5">
-      {group ? <GroupSummary group={group} onChange={() => setGroup(null)} /> : <ChooseGroup opts={options.data} onPick={setGroup} />}
-      {group && <SheetSection key={group.id} group={group} onUploaded={() => void fetchGroup(group.id).then(setGroup)} />}
-    </div>
+    <>
+      <PageHeader title={title} description={description} actions={actions} />
+      <div className="space-y-5">
+        {group ? <GroupSummary group={group} onChange={() => { setGroup(null); setMode("list"); }} />
+          : mode === "new" ? <NewGroup key={round} opts={options.data} onCreated={setGroup} />
+          : <GroupTable opts={options.data} onOpen={setGroup} />}
+        {group && <SheetSection key={group.id} group={group} onUploaded={() => void fetchGroup(group.id).then(setGroup)} />}
+      </div>
+    </>
   );
 }
 
@@ -59,16 +84,6 @@ function GroupSummary({ group, onChange }: { group: Group; onChange: () => void 
   );
 }
 
-function ChooseGroup({ opts, onPick }: { opts: BookingFormOptions; onPick: (g: Group) => void }) {
-  const [mode, setMode] = useState<"list" | "new">("list");
-  return mode === "new" ? (
-    <>
-      <button type="button" onClick={() => setMode("list")} className="inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline"><ArrowLeft className="size-4" aria-hidden />Back to the groups</button>
-      <NewGroup opts={opts} onCreated={onPick} />
-    </>
-  ) : <GroupTable opts={opts} onCreate={() => setMode("new")} onOpen={onPick} />;
-}
-
 function NewGroup({ opts, onCreated }: { opts: BookingFormOptions; onCreated: (g: Group) => void }) {
   const create = useCreateGroup();
   const [f, setF] = useState({ customerId: "", divisionId: "", groupName: "", remarks: "" });
@@ -92,22 +107,32 @@ function NewGroup({ opts, onCreated }: { opts: BookingFormOptions; onCreated: (g
   };
   return (
     <form onSubmit={submit} noValidate className="space-y-5">
-      <Card icon={<Building2 className="size-4" />} title="Customer, group and booking person">
-        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-3 p-4 md:grid-cols-2 xl:grid-cols-12">
-          <FormField label="Customer" required error={errors.customerId} className="xl:col-span-6">
-            {(a) => <SearchableSelect {...a} name="customerId" value={f.customerId} onChange={(v) => setF({ ...f, customerId: v, divisionId: "" })} options={customers} placeholder="Select customer" searchPlaceholder="Search customer…" />}
+      <Card icon={<Building2 className="size-4" />} title="Customer and division">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-3 p-4 md:grid-cols-2">
+          <FormField label="Customer" required error={errors.customerId}>
+            {(a) => <SearchableSelect {...a} name="customerId" autoFocus value={f.customerId} onChange={(v) => setF({ ...f, customerId: v, divisionId: "" })} options={customers} placeholder="Select customer" searchPlaceholder="Search customer…" />}
           </FormField>
-          <FormField label="Division" required error={errors.divisionId} className="xl:col-span-6">
+          <FormField label="Division" required error={errors.divisionId}>
             {(a) => <SearchableSelect {...a} name="divisionId" value={f.divisionId} onChange={(v) => setF({ ...f, divisionId: v })} options={divisionOptions} disabled={!f.customerId} placeholder={f.customerId ? "Select division" : "Select the customer first"} searchPlaceholder="Search division…" />}
           </FormField>
-          <FormField label="Group name" required error={errors.groupName} className="xl:col-span-12">
+        </div>
+      </Card>
+
+      <Card icon={<UserRound className="size-4" />} title="Booking person's details">
+        <div className="p-4">
+          <ContactFields prefix="person" contact={person} errors={errors} options={opts} noun="person" disabled={!ready}
+            load={(q) => fetchPeople(f.divisionId, q)} onChange={(p) => setPerson((x) => ({ ...x, ...p }))} onPhoneBlur={() => undefined} />
+        </div>
+      </Card>
+
+      <Card icon={<Users className="size-4" />} title="Group name and remarks">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-3 p-4 md:grid-cols-2">
+          <FormField label="Group name" required error={errors.groupName}>
             {(a) => <input {...a} name="groupName" value={f.groupName} maxLength={100} onChange={(e) => setF({ ...f, groupName: e.target.value })} className={inputClass(errors.groupName)} placeholder="e.g. Sales Conference 2027" autoComplete="off" />}
           </FormField>
-          <FormField label="Remarks" error={errors.remarks} className="xl:col-span-12" aside={<span className="text-slate-400">{f.remarks.length}/250</span>}>
-            {(a) => <textarea {...a} name="remarks" rows={2} value={f.remarks} maxLength={250} onChange={(e) => setF({ ...f, remarks: e.target.value })} className={cn(inputClass(errors.remarks), "resize-y")} placeholder="Optional notes about this group" />}
+          <FormField label="Remarks" error={errors.remarks} aside={<span className="text-slate-400">{f.remarks.length}/250</span>}>
+            {(a) => <input {...a} name="remarks" value={f.remarks} maxLength={250} onChange={(e) => setF({ ...f, remarks: e.target.value })} className={inputClass(errors.remarks)} placeholder="Optional notes about this group" autoComplete="off" />}
           </FormField>
-          <ContactFields className="md:col-span-2 xl:col-span-12" prefix="person" contact={person} errors={errors} options={opts} noun="person" disabled={!ready}
-            load={(q) => fetchPeople(f.divisionId, q)} onChange={(p) => setPerson((x) => ({ ...x, ...p }))} onPhoneBlur={() => undefined} />
         </div>
       </Card>
       {create.isError && !Object.keys(errors).length && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200">{errorText(create.error)}</p>}

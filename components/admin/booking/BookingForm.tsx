@@ -2,9 +2,10 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
-import { AlertTriangle, CalendarClock, CircleAlert, FileUp, Loader2, MapPin, Plus, Save, Trash2, Users, Building2, Search } from "lucide-react";
+import { AlertTriangle, CalendarClock, CircleAlert, FileUp, Loader2, MapPin, Plus, Save, Trash2, Users, Building2, Search, Lock, Wrench, RefreshCw } from "lucide-react";
 import { FormField, SearchableMultiSelect, SearchableSelect, matchHour, inputClass } from "@/components/admin/form/controls";
 import { Modal } from "@/components/admin/ui/Modal";
+import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { ApiError } from "@/lib/api/client";
 import { fetchGuests, fetchPeople, fetchPrice, checkPhone, useCheckDuplicate, type DuplicateBooking, useBookingFormOptions, useCreateBooking, useGuestAddresses, useRateOptions, useUploadBookingDocument, type BookingFormOptions, type CreatedBookings, type PriceResult } from "@/lib/admin/bookings";
 import { cn } from "@/lib/utils/cn";
@@ -16,6 +17,7 @@ import { ConfirmationDialog } from "./upcoming/Confirmation";
 import { useCan } from "@/lib/admin/permissions";
 import { decodeId } from "@/lib/utils/idToken";
 import { fetchGroup, type Group } from "@/lib/admin/groupBookings";
+import { useSaveBookingEdit, type EditableBooking } from "@/lib/admin/bookingEdit";
 
 type Errors = Record<string, string>;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
@@ -44,10 +46,12 @@ const ZERO_RATES: Record<RateKey, string> = { minHr: "0", minKm: "0", basicRate:
 const RATE = /^\d+(\.\d{1,2})?$/;
 const addDays = (s: string, n: number) => new Date(Date.parse(`${s}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const showDate = (s: string) => s.split("-").reverse().join("-");
+const ALLOWANCES = [["overTimePerHour", "Overtime per hour"], ["outstationAllowance", "Outstation allowance"], ["outstationOvernightAllowance", "Outstation overnight allowance"], ["sundayAllowance", "Sunday allowance"],
+  ["earlyStartAllowance", "Early start allowance"], ["nightAllowance", "Night allowance"], ["extraDutyAllowance", "Extra duty allowance"], ["driverDailyAllowance", "Driver daily allowance"]] as const;
 const asOptions = (list: { id: number; label: string }[] | undefined) => (list ?? []).map((x) => ({ value: String(x.id), label: x.label }));
 
 /** The whole screen: fill it in, save, then see the booking number(s) while the documents upload. */
-export function BookingForm({ groupToken }: { groupToken?: string }) {
+export function BookingForm({ groupToken, edit, backHref, header }: { groupToken?: string; /** Edit Booking: the saved booking; the page opens filled in, saves with PUT and keeps the customer, division and booked by fixed. */ edit?: EditableBooking; backHref?: string; /** The page title + text shown on the left of the Upcoming / Refresh buttons. */ header?: { title: string; description?: string } }) {
   const options = useBookingFormOptions();
   const opts = options.data;
   const [round, setRound] = useState(0); // "Add another booking" starts over with a fresh form
@@ -60,17 +64,19 @@ export function BookingForm({ groupToken }: { groupToken?: string }) {
     return () => { live = false; };
   }, [groupToken]);
   const waiting = Boolean(groupToken) && group === null;
-  if (group === "bad") return <div role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 ring-1 ring-amber-200">This group could not be opened. Go back to the groups and try again.</div>;
-  return opts && !waiting ? <BookingFormBody key={round} opts={opts} group={group} onAnother={() => setRound((r) => r + 1)} /> : (
-    options.isError
+  const head = header ? <PageHeader title={header.title} description={header.description} /> : null;
+  if (group === "bad") return <>{head}<div role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 ring-1 ring-amber-200">This group could not be opened. Go back to the groups and try again.</div></>;
+  return opts && !waiting ? <BookingFormBody key={round} opts={opts} group={group} header={header} edit={edit ?? null} backHref={backHref ?? "/admin/booking/list/upcoming"} onAnother={() => setRound((r) => r + 1)} /> : (
+    <>{head}{options.isError
       ? <div role="alert" className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-800 ring-1 ring-amber-200">Could not load the booking form. Reload the page to try again.</div>
-      : <div className="space-y-5" aria-busy aria-label="Loading">{[0, 1, 2].map((i) => <div key={i} className="h-48 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" />)}</div>
+      : <div className="space-y-5" aria-busy aria-label="Loading">{[0, 1, 2].map((i) => <div key={i} className="h-48 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" />)}</div>}</>
   );
 }
 
-function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions; group: Group | null; onAnother: () => void }) {
+function BookingFormBody({ opts, group, header, edit, backHref, onAnother }: { opts: BookingFormOptions; group: Group | null; header?: { title: string; description?: string }; edit: EditableBooking | null; backHref: string; onAnother: () => void }) {
   const router = useRouter();
   const create = useCreateBooking();
+  const saveEdit = useSaveBookingEdit(edit?.id ?? 0);
   const upload = useUploadBookingDocument();
   const formRef = useRef<HTMLFormElement>(null);
   const byKeyboard = useRef(false);
@@ -88,14 +94,26 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
     el.scrollIntoView({ block: "center", behavior: "smooth" });
   };
 
-  const [f, setF] = useState<FormState>(() => ({ ...BLANK, ...(group ? { customerId: String(group.customerId), divisionId: String(group.divisionId) } : {}), billTo: opts.billTo[0]?.value ?? "", bookingType: opts.bookingTypes[0]?.value ?? "" })) // defaults: Company / Customer, Confirmed booking;
-  const [person, setPerson] = useState<Contact>(() => (group ? { ...blankContact(), id: group.personId || null, name: group.personName, phone: group.personPhone, email: group.personEmail, externalId: group.personExternalId, confirmedPhone: group.personPhone, savedPhone: group.personPhone, savedEmail: group.personEmail } : blankContact()));
-  const [guests, setGuests] = useState<Contact[]>(() => [blankContact()]);
+  const [f, setF] = useState<FormState>(() => edit ? ({
+    customerId: String(edit.customerId), divisionId: String(edit.divisionId), startDate: edit.startDate, endDate: edit.endDate, reportingTimeId: String(edit.reportingTimeId), dropTimeId: String(edit.dropTimeId), garageBeforeId: String(edit.garageBeforeId),
+    cityId: String(edit.cityId), vehicleTypeId: String(edit.vehicleTypeId), dutyTypeId: String(edit.dutyTypeId), billTo: edit.billTo, bookingType: edit.bookingType,
+    reportingAddress: edit.reportingAddress ?? "", dropAddress: edit.dropAddress ?? "", sameAddress: false, flightTrainNumber: edit.flightTrainNumber ?? "", labelIds: edit.labelIds.map(String), remarks: edit.remarks ?? "", operatorNotes: edit.operatorNotes ?? "",
+  }) : ({ ...BLANK, ...(group ? { customerId: String(group.customerId), divisionId: String(group.divisionId) } : {}), billTo: opts.billTo[0]?.value ?? "", bookingType: opts.bookingTypes[0]?.value ?? "" })); // defaults: Company / Customer, Confirmed booking
+  const [person, setPerson] = useState<Contact>(() => (edit ? { ...blankContact(), name: edit.person.name, phone: edit.person.phone, email: edit.person.email, externalId: edit.person.externalId } : group ? { ...blankContact(), id: group.personId || null, name: group.personName, phone: group.personPhone, email: group.personEmail, externalId: group.personExternalId, confirmedPhone: group.personPhone, savedPhone: group.personPhone, savedEmail: group.personEmail } : blankContact()));
+  const [guests, setGuests] = useState<Contact[]>(() => (edit && edit.guestRows.length
+    ? edit.guestRows.map((g) => ({ ...blankContact(), rowId: g.rowId, id: g.id || null, name: g.name, phone: g.phone, email: g.email, externalId: g.externalId, confirmedPhone: g.phone, savedPhone: g.phone, savedEmail: g.email }))
+    : [blankContact()]));
+  const [allow, setAllow] = useState<Record<string, string>>(() => (edit
+    ? { ...Object.fromEntries(ALLOWANCES.map(([k]) => [k, String(edit[k])])), earlyStartTime: edit.earlyStartTime ?? "06:00", nightAllowanceTime: edit.nightAllowanceTime ?? "22:00" }
+    : {}));
   const [files, setFiles] = useState<File[]>([]);
   const [errors, setErrors] = useState<Errors>({});
   const [formError, setFormError] = useState<string | null>(null);
-  const [price, setPrice] = useState<{ key: string; data: PriceResult } | null>(null);
-  const [rateText, setRateText] = useState<Record<RateKey, string>>(ZERO_RATES); // what the rate boxes show (the user may type over the fetched values)
+  // Edit Booking starts with the saved rates as the "fetched" price, so they can be changed at once; changing city, vehicle type or duty type asks for Get Price again
+  const [price, setPrice] = useState<{ key: string; data: PriceResult } | null>(() => (edit
+    ? { key: [String(edit.divisionId), "", String(edit.cityId), String(edit.vehicleTypeId), String(edit.dutyTypeId)].join("|"), data: { found: edit.basicRate > 0, minHr: edit.minHr, minKm: edit.minKm, basicRate: edit.basicRate, extraHrRate: edit.extraHrRate, extraKmRate: edit.extraKmRate } }
+    : null));
+  const [rateText, setRateText] = useState<Record<RateKey, string>>(() => (edit ? { minHr: String(edit.minHr), minKm: String(edit.minKm), basicRate: String(edit.basicRate), extraHrRate: String(edit.extraHrRate), extraKmRate: String(edit.extraKmRate) } : ZERO_RATES)); // what the rate boxes show (the user may type over the fetched values)
   const [priceBusy, setPriceBusy] = useState(false);
   const [priceError, setPriceError] = useState<string | null>(null);
   const [clash, setClash] = useState<Clash | null>(null);
@@ -115,14 +133,21 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
   const customers = useMemo(() => {
     const seen = new Map<number, { value: string; label: string }>();
     for (const d of opts.divisions) if (!seen.has(d.customerId)) seen.set(d.customerId, { value: String(d.customerId), label: `${d.customerName}${opts.showBranch && d.branchName ? ` · ${d.branchName}` : ""}` });
+    if (edit && !seen.has(edit.customerId)) seen.set(edit.customerId, { value: String(edit.customerId), label: edit.customer });
     return [...seen.values()];
-  }, [opts]);
-  const divisionOptions = useMemo(() => opts.divisions.filter((d) => String(d.customerId) === f.customerId).map((d) => ({ value: String(d.id), label: d.name })), [opts, f.customerId]);
-  const division = opts.divisions.find((d) => String(d.id) === f.divisionId) ?? null;
+  }, [opts, edit]);
+  const divisionOptions = useMemo(() => {
+    const list = opts.divisions.filter((d) => String(d.customerId) === f.customerId).map((d) => ({ value: String(d.id), label: d.name }));
+    return edit && !list.some((d) => d.value === String(edit.divisionId)) ? [...list, { value: String(edit.divisionId), label: edit.division }] : list;
+  }, [opts, f.customerId, edit]);
+  // a booking's own division is always usable on its edit page, even when it is no longer in the list of divisions to book for
+  const division = opts.divisions.find((d) => String(d.id) === f.divisionId) ?? (edit ? { id: edit.divisionId, name: edit.division, customerId: edit.customerId, customerName: edit.customer, branchId: 0, branchName: null } : null);
   const peopleReady = Boolean(division);
   const addresses = useGuestAddresses(f.divisionId, guests.flatMap((g) => (g.id !== null ? [g.id] : []))); // previous addresses of the picked (saved) guests
 
-  const startOk = DATE.test(f.startDate) && f.startDate >= opts.startDate.min && f.startDate <= opts.startDate.max;
+  // an old booking can start outside the window for NEW bookings: its date window includes its own saved date
+  const dateMin = edit && edit.startDate < opts.startDate.min ? edit.startDate : opts.startDate.min, dateMax = edit && edit.startDate > opts.startDate.max ? edit.startDate : opts.startDate.max;
+  const startOk = DATE.test(f.startDate) && f.startDate >= dateMin && f.startDate <= dateMax;
   const rates = useRateOptions(f.divisionId, startOk ? f.startDate : "");
   const tree = rates.data;
   // city, vehicle type and duty type are every active master value: they do not depend on the customer, division or date
@@ -130,8 +155,11 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
   // duty types: only those marked Applicable in the division's rate agreement for the chosen city + vehicle type (on the start date)
   const dutyOptions = useMemo(() => {
     const duties = tree?.cities.find((c) => String(c.id) === cityId)?.vehicles.find((v) => String(v.id) === vehicleTypeId)?.duties ?? [];
-    return duties.map((d) => ({ value: String(d.id), label: d.name }));
-  }, [tree, cityId, vehicleTypeId]);
+    const list = duties.map((d) => ({ value: String(d.id), label: d.name }));
+    // the saved duty type stays on offer while the city and vehicle type are the saved ones, even when the agreement has no applicable rate for it
+    const own = edit && cityId === String(edit.cityId) && vehicleTypeId === String(edit.vehicleTypeId) ? opts.dutyTypes.find((d) => d.id === edit.dutyTypeId) : undefined;
+    return own && !list.some((d) => d.value === String(own.id)) ? [...list, { value: String(own.id), label: own.label }] : list;
+  }, [tree, cityId, vehicleTypeId, edit, opts.dutyTypes]);
   const dutyTypeId = dutyOptions.some((d) => d.value === f.dutyTypeId) ? f.dutyTypeId : "";
   const dutyNode = opts.dutyTypes.find((d) => String(d.id) === dutyTypeId); // the master record: its Min Hr / Min KM are the ones used
   const dropTimeId = f.dropTimeId || (opts.defaultDropTimeId ? String(opts.defaultDropTimeId) : "");
@@ -139,14 +167,14 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
   const dispatchCityId = cityId; // the dispatch centre is the booking city (there is no separate field any more)
   const dropAddress = f.sameAddress ? f.reportingAddress : f.dropAddress;
 
-  const priceKey = [f.divisionId, f.startDate, cityId, vehicleTypeId, dutyTypeId].join("|");
+  const priceKey = [f.divisionId, edit ? "" : f.startDate, cityId, vehicleTypeId, dutyTypeId].join("|"); // editing: moving the dates keeps the booking's rates
   const priceShown = price && price.key === priceKey ? price.data : null;
   const isMin = (k: RateKey) => k === "minHr" || k === "minKm";
   const rateEditable = (k: RateKey) => Boolean(priceShown) && !isMin(k); // Min Hr / Min KM are always read-only: they come from the duty type master
   const rateValue = (k: RateKey) => (isMin(k) ? String(dutyNode?.[k as "minHr" | "minKm"] ?? 0) : rateText[k]);
   const canPrice = Boolean(f.divisionId && startOk && cityId && vehicleTypeId && dutyTypeId);
   const span = dayCount(f.startDate, f.endDate);
-  const splitting = Boolean(dutyNode && opts.onePerDayCategoryIds.includes(dutyNode.categoryId) && span > 1);
+  const splitting = !edit && Boolean(dutyNode && opts.onePerDayCategoryIds.includes(dutyNode.categoryId) && span > 1);
 
   function changeDivision(divisionId: string) {
     set({ divisionId }, "customerId", "price");
@@ -228,11 +256,13 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
       else if (!(c.id !== null && c.phone.trim() === c.savedPhone) && !phoneRe.test(c.phone.trim())) e[`${key}.phone`] = `Enter ${opts.phoneDigits.min}-${opts.phoneDigits.max} digits (numbers only).`;
       if (c.email.trim() && !(c.id !== null && c.email.trim() === c.savedEmail) && !EMAIL.test(c.email.trim())) e[`${key}.email`] = "Enter a valid email address.";
     };
-    if (!f.customerId) e.customerId = "Select the customer.";
-    if (!f.divisionId) e.divisionId = "Select the division.";
-    contact(person, "person", true);
+    if (!edit) {
+      if (!f.customerId) e.customerId = "Select the customer.";
+      if (!f.divisionId) e.divisionId = "Select the division.";
+      contact(person, "person", true);
+    }
     guests.forEach((g, i) => contact(g, `guests.${i}`, false));
-    if (!startOk) e.startDate = DATE.test(f.startDate) ? `The start date must be between ${showDate(opts.startDate.min)} and ${showDate(opts.startDate.max)}.` : "Choose the start date.";
+    if (!startOk) e.startDate = DATE.test(f.startDate) ? `The start date must be between ${showDate(dateMin)} and ${showDate(dateMax)}.` : "Choose the start date.";
     if (!DATE.test(f.endDate)) e.endDate = "Choose the end date.";
     else if (DATE.test(f.startDate) && f.endDate < f.startDate) e.endDate = "The end date cannot be before the start date.";
     else if (span > opts.maxDays) e.endDate = `The end date can be at most ${opts.maxDays - 1} days after the start date.`;
@@ -278,22 +308,39 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
 
   async function onSubmit(ev: FormEvent) {
     ev.preventDefault();
-    if (create.isPending) return;
+    if (create.isPending || saveEdit.isPending) return;
     setFormError(null);
     const e = validate();
     setErrors(e);
     if (Object.keys(e).length) return focusFirst(e);
-    if (!(await phoneIsFine("person", person))) return;
+    if (!edit && !(await phoneIsFine("person", person))) return;
     for (const g of guests) if (!(await phoneIsFine("guest", g))) return;
     // the same customer, division, guest (name + phone), dates and city as an earlier booking: ask before saving it again
     const confirmed = dupConfirmed.current; dupConfirmed.current = false;
-    if (!confirmed) {
+    if (!confirmed && !edit) {
       try {
         const same = await checkDuplicate({ divisionId: f.divisionId, startDate: f.startDate, endDate: f.endDate, cityId, dutyTypeId, guests: guests.map((g) => ({ name: g.name.trim(), phone: g.phone.trim() })) });
         if (same.length) { setDup(same); return; }
       } catch { /* the check is only a help: a failed one does not stop the save */ }
     }
     const contactBody = (c: Contact) => ({ id: c.id, name: c.name.trim(), phone: c.phone.trim(), email: c.email.trim(), externalId: c.externalId.trim() });
+    if (edit) {
+      try {
+        await saveEdit.mutateAsync({
+          startDate: f.startDate, endDate: f.endDate, reportingTimeId: f.reportingTimeId, dropTimeId, garageBeforeId: f.garageBeforeId, cityId, vehicleTypeId, dutyTypeId, billTo: f.billTo, bookingType: f.bookingType,
+          reportingAddress: f.reportingAddress.trim(), dropAddress: dropAddress.trim(), flightTrainNumber: f.flightTrainNumber.trim(), remarks: f.remarks.trim(), operatorNotes: f.operatorNotes.trim(), labelIds: f.labelIds,
+          guests: guests.map((g) => ({ ...contactBody(g), rowId: g.rowId ?? 0 })), rates: Object.fromEntries(RATE_KEYS.map((k) => [k, Number(rateValue(k))])), allowances: allow,
+        });
+        router.push(`${backHref}?saved=updated`);
+      } catch (err) {
+        if (err instanceof ApiError && Object.keys(err.fields).length) {
+          const fields: Errors = {};
+          for (const [k, v] of Object.entries(err.fields)) { if (k.startsWith("rates.")) fields.price = v as string; else fields[k] = v as string; }
+          setErrors(fields); focusFirst(fields); setFormError("Please correct the highlighted fields.");
+        } else setFormError(err instanceof Error ? err.message : "Could not save the booking. Please try again.");
+      }
+      return;
+    }
     try {
       const result = await create.mutateAsync({
         ...(group ? { groupId: group.id } : {}), divisionId: f.divisionId, customerId: f.customerId, person: contactBody(person), guests: guests.map(contactBody),
@@ -321,6 +368,7 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
     if (keep) { dupConfirmed.current = true; formRef.current?.requestSubmit(); } else onAnother();
   }
 
+  const busy = create.isPending || saveEdit.isPending;
   const nextPerson = () => { setQueue(queue.slice(1)); if (queue.length <= 1) setPhase("land"); };
   const skipAll = () => { setQueue([]); setPhase("land"); };
   const uploadsFailed = Boolean(done?.uploads.some((u) => u.status === "failed"));
@@ -332,6 +380,7 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
   if (done) {
     return (
       <>
+      {header && <PageHeader title={header.title} description={header.description} />}
       {phase === "popup" && queue[0] && <ConfirmationDialog key={queue[0].id} row={queue[0]} onClose={nextPerson} progress={done.result.bookings.length > 1 ? `${done.result.bookings.length - queue.length + 1} of ${done.result.bookings.length}` : undefined} onSkipAll={done.result.bookings.length > 1 ? skipAll : undefined} />}
       <BookingDone result={done.result} uploads={done.uploads} busy={done.busy} onAnother={onAnother} onHome={() => router.push(group ? "/admin/booking/group" : "/admin/dashboard")}
         onRetry={() => runUploads(done.result, done.uploads.map((u) => (u.status === "failed" ? { ...u, status: "waiting" as const } : u)))} />
@@ -354,18 +403,27 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
 
   return (
     <form ref={formRef} onSubmit={onSubmit} onKeyDownCapture={(e) => { if (e.key === "Tab") byKeyboard.current = true; }} onMouseDownCapture={() => { byKeyboard.current = false; }} onFocus={centreFocused} noValidate className="space-y-3 pb-20">
+      {header && (
+        <PageHeader title={header.title} description={group ? `Group: ${group.groupName} · ${group.customer} · ${group.division}` : header.description} actions={!edit && (
+          <div className="flex shrink-0 items-center gap-2">
+            <button type="button" onClick={() => router.push("/admin/booking/list/upcoming")} disabled={busy} className="inline-flex h-9 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-60"><CalendarClock className="size-4" aria-hidden /> Upcoming</button>
+            <button type="button" onClick={onAnother} disabled={busy} title="Clear the form and start again" className="inline-flex h-9 items-center gap-2 rounded-xl bg-red-600 px-4 text-sm font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-60"><RefreshCw className="size-4" aria-hidden /> Refresh</button>
+          </div>
+        )} />
+      )}
       {formError && <div role="alert" className="flex items-start gap-3 rounded-xl bg-red-50 px-4 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200"><CircleAlert className="mt-0.5 size-5 shrink-0" /> {formError}</div>}
 
       {/* One column, top to bottom, in the order the data is entered: Tab always moves to the next field. */}
-      {group && <p role="status" className="flex items-start gap-2.5 rounded-xl bg-indigo-50 px-4 py-3 text-sm text-indigo-900 ring-1 ring-indigo-200"><Users className="mt-0.5 size-4 shrink-0" aria-hidden /><span>This booking will be added to the group <b>{group.groupName}</b>. The customer and division are the group&rsquo;s.</span></p>}
-      <Card icon={<Building2 className="size-4" />} title="Customer and booking person">
+      {group && <p role="status" className="flex items-start gap-2.5 rounded-xl bg-indigo-50 px-4 py-3 text-sm text-indigo-900 ring-1 ring-indigo-200"><Users className="mt-0.5 size-4 shrink-0" aria-hidden /><span>This booking will be added to the group <b>{group.groupName}</b>. The customer, division and booked-by details are the group&rsquo;s and cannot be changed here.</span></p>}
+      {edit && <p role="status" className="flex items-start gap-2.5 rounded-xl bg-slate-50 px-4 py-3 text-sm text-slate-700 ring-1 ring-slate-200"><Lock className="mt-0.5 size-4 shrink-0 text-slate-500" aria-hidden /><span>Editing booking <b>{edit.bookingNo}</b>. The customer, division and booking person are fixed and cannot be changed here.</span></p>}
+      <Card icon={edit ? <Lock className="size-4" /> : <Building2 className="size-4" />} title={group ? "Customer, division and booking person (from the group)" : "Customer and booking person"}>
         <FormField label="Customer" required error={errors.customerId} className="md:col-span-1 xl:col-span-6">
-          {(a) => <SearchableSelect {...a} {...ctl("customerId")} autoFocus value={f.customerId} onChange={changeCustomer} options={customers} disabled={Boolean(group)} placeholder="Select customer" searchPlaceholder="Search customer…" />}
+          {(a) => <SearchableSelect {...a} {...ctl("customerId")} autoFocus={!edit} value={f.customerId} onChange={changeCustomer} options={customers} disabled={Boolean(group) || Boolean(edit)} placeholder="Select customer" searchPlaceholder="Search customer…" />}
         </FormField>
         <FormField label="Division" required error={errors.divisionId} className="md:col-span-1 xl:col-span-6">
-          {(a) => <SearchableSelect {...a} {...ctl("divisionId")} value={f.divisionId} onChange={changeDivision} options={divisionOptions} disabled={!f.customerId || Boolean(group)} placeholder={f.customerId ? "Select division" : "Select the customer first"} searchPlaceholder="Search division…" />}
+          {(a) => <SearchableSelect {...a} {...ctl("divisionId")} value={f.divisionId} onChange={changeDivision} options={divisionOptions} disabled={!f.customerId || Boolean(group) || Boolean(edit)} placeholder={f.customerId ? "Select division" : "Select the customer first"} searchPlaceholder="Search division…" />}
         </FormField>
-        <ContactFields className="md:col-span-2 xl:col-span-12" prefix="person" contact={person} errors={errors} options={opts} noun="person" disabled={!peopleReady}
+        <ContactFields className="md:col-span-2 xl:col-span-12" prefix="person" contact={person} errors={errors} options={opts} noun="person" disabled={!peopleReady || Boolean(edit) || Boolean(group)}
           load={(q) => fetchPeople(f.divisionId, q)} onChange={(p) => patchContact("person", person.key, p)} onPhoneBlur={() => void phoneIsFine("person", person)} />
       </Card>
 
@@ -385,10 +443,10 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
         {/* the five date / time fields share one line on wide screens */}
         <div className="grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-3 md:col-span-2 md:grid-cols-2 xl:col-span-12 xl:grid-cols-5">
           <FormField label="Start date" required error={errors.startDate}>
-            {(a) => <input {...a} name="startDate" type="date" value={f.startDate} min={opts.startDate.min} max={opts.startDate.max} onChange={(e) => changeStart(e.target.value)} className={inputClass(errors.startDate)} />}
+            {(a) => <input {...a} name="startDate" type="date" value={f.startDate} min={dateMin} max={dateMax} onChange={(e) => changeStart(e.target.value)} className={inputClass(errors.startDate)} />}
           </FormField>
           <FormField label="End date" required error={errors.endDate} aside={splitting ? <span className="text-amber-600">{span} bookings, one per day</span> : null}>
-            {(a) => <input {...a} name="endDate" type="date" value={f.endDate} min={f.startDate || opts.startDate.min} max={maxEnd || undefined} onChange={(e) => set({ endDate: e.target.value })} className={inputClass(errors.endDate)} />}
+            {(a) => <input {...a} name="endDate" type="date" value={f.endDate} min={f.startDate || dateMin} max={maxEnd || undefined} onChange={(e) => set({ endDate: e.target.value })} className={inputClass(errors.endDate)} />}
           </FormField>
           <FormField label="Reporting time" required error={errors.reportingTimeId}>
             {(a) => <SearchableSelect {...a} {...ctl("reportingTimeId")} value={f.reportingTimeId} onChange={(v) => set({ reportingTimeId: v })} options={asOptions(opts.reportingTimes)} placeholder="Select time" matches={matchHour} searchPlaceholder="Search hour (e.g. 14)…" />}
@@ -440,6 +498,22 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
         </div>
       </Card>
 
+      {edit && (
+        <Card icon={<Wrench className="size-4" />} title="Allowances">
+          {ALLOWANCES.map(([k, label]) => (
+            <FormField key={k} label={label} error={errors[`allowances.${k}`]} className="xl:col-span-3">
+              {(a) => <input {...a} name={`allowances.${k}`} inputMode="numeric" autoComplete="off" value={allow[k]} onChange={(ev) => { setAllow((r) => ({ ...r, [k]: ev.target.value })); clear(`allowances.${k}`); }} className={cn(inputClass(errors[`allowances.${k}`]), "tabular-nums")} />}
+            </FormField>
+          ))}
+          <FormField label="Early start time" error={errors["allowances.earlyStartTime"]} className="xl:col-span-3">
+            {(a) => <input {...a} name="allowances.earlyStartTime" type="time" value={allow.earlyStartTime} onChange={(ev) => setAllow((r) => ({ ...r, earlyStartTime: ev.target.value }))} className={inputClass(errors["allowances.earlyStartTime"])} />}
+          </FormField>
+          <FormField label="Night allowance from" error={errors["allowances.nightAllowanceTime"]} className="xl:col-span-3">
+            {(a) => <input {...a} name="allowances.nightAllowanceTime" type="time" value={allow.nightAllowanceTime} onChange={(ev) => setAllow((r) => ({ ...r, nightAllowanceTime: ev.target.value }))} className={inputClass(errors["allowances.nightAllowanceTime"])} />}
+          </FormField>
+        </Card>
+      )}
+
       <Card icon={<MapPin className="size-4" />} title="Addresses and notes">
         <FormField label="Reporting address" error={errors.reportingAddress} className="xl:col-span-6">
           {(a) => <AddressSuggest {...a} name="reportingAddress" value={f.reportingAddress} suggestions={addresses.data?.reporting ?? []} maxLength={opts.maxLength.address} onChange={(t) => set({ reportingAddress: t })} error={errors.reportingAddress} />}
@@ -462,18 +536,20 @@ function BookingFormBody({ opts, group, onAnother }: { opts: BookingFormOptions;
         </FormField>
       </Card>
 
-      <Card icon={<FileUp className="size-4" />} title="Documents" body="p-4">
-        <DocumentPicker files={files} onChange={setFiles} max={opts.documents.max} extensions={opts.documents.extensions} maxBytes={opts.documents.maxBytes} disabled={create.isPending} />
-      </Card>
+      {!edit && (
+        <Card icon={<FileUp className="size-4" />} title="Documents" body="p-4">
+          <DocumentPicker files={files} onChange={setFiles} max={opts.documents.max} extensions={opts.documents.extensions} maxBytes={opts.documents.maxBytes} disabled={create.isPending} />
+        </Card>
+      )}
 
       <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur md:px-6">
         <div className="mx-auto flex max-w-[1600px] items-center justify-between gap-3">
           <p className="hidden text-xs text-slate-500 sm:block"><span className="text-red-500">*</span> Required fields</p>
           <div className="ml-auto flex items-center gap-3">
-            <button type="button" onClick={() => router.push(group ? "/admin/booking/group" : "/admin/dashboard")} disabled={create.isPending} className="h-10 rounded-xl px-5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-60">Cancel</button>
-            <button type="submit" disabled={create.isPending} className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60">
-              {create.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
-              {create.isPending ? "Saving…" : splitting ? `Create ${span} bookings` : "Create booking"}
+            <button type="button" onClick={() => router.push(edit ? backHref : group ? "/admin/booking/group" : "/admin/dashboard")} disabled={busy} className="h-10 rounded-xl px-5 text-sm font-semibold text-slate-700 ring-1 ring-slate-300 hover:bg-slate-50 disabled:opacity-60">Cancel</button>
+            <button type="submit" disabled={busy} className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-6 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark disabled:cursor-not-allowed disabled:opacity-60">
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />}
+              {busy ? "Saving…" : edit ? "Save changes" : splitting ? `Create ${span} bookings` : "Create booking"}
             </button>
           </div>
         </div>

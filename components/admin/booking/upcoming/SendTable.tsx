@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Check, Copy, Plus, Trash2 } from "lucide-react";
 import type { Channels, CustomPerson } from "@/lib/admin/upcomingBookings";
 import { cn } from "@/lib/utils/cn";
+import { btnOutline } from "@/components/admin/ui/buttons";
 
 export const CHANNELS = [
   { key: "sms", label: "Send SMS" },
@@ -25,9 +26,9 @@ export const presetTicks = (people: SendPerson[]): Record<string, Channels> =>
 export const anyTick = (c: Channels | undefined) => Boolean(c && (c.sms || c.whatsapp || c.email));
 
 /** The "Send to" table: one row per person with a tick for each channel (the number / address next to it), then the Custom rows where anybody else can be typed in. */
-export function SendTable({ people, ticks, setTicks, customs, setCustoms, errors, maxLength }: {
+export function SendTable({ people, ticks, setTicks, customs, setCustoms, errors, maxLength, allowCustom = true }: {
   people: SendPerson[]; ticks: Record<string, Channels>; setTicks: (t: Record<string, Channels>) => void;
-  customs: CustomPerson[]; setCustoms: (c: CustomPerson[]) => void; errors: Record<string, string>; maxLength: { guestName: number; email: number };
+  customs: CustomPerson[]; setCustoms: (c: CustomPerson[]) => void; errors: Record<string, string>; maxLength: { guestName: number; email: number }; allowCustom?: boolean;
 }) {
   const tick = (ref: string, key: ChannelKey, on: boolean) => setTicks({ ...ticks, [ref]: { ...(ticks[ref] ?? { sms: false, whatsapp: false, email: false }), [key]: on } });
   const setCustom = (i: number, key: keyof CustomPerson, v: string) => setCustoms(customs.map((c, k) => (k === i ? { ...c, [key]: key === "sms" || key === "whatsapp" ? v.replace(/\D/g, "").slice(0, 12) : v } : c)));
@@ -61,7 +62,7 @@ export function SendTable({ people, ticks, setTicks, customs, setCustoms, errors
               })}
             </tr>
           ))}
-          {customs.map((c, i) => (
+          {(allowCustom ? customs : []).map((c, i) => (
             <tr key={i}>
               <td className={td}>
                 <div className="flex min-w-[9rem] items-center gap-2">
@@ -89,7 +90,7 @@ export function SendTable({ people, ticks, setTicks, customs, setCustoms, errors
       </table>
     </div>
       {/* outside the scrolling box, so its outline is never cut off */}
-      <button type="button" onClick={() => setCustoms([...customs, blankCustom()])} disabled={full} className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-brand shadow-sm ring-1 ring-brand/30 transition-colors hover:bg-brand/5 disabled:opacity-40"><Plus className="size-4" aria-hidden />Add custom person</button>
+      {allowCustom && <button type="button" onClick={() => setCustoms([...customs, blankCustom()])} disabled={full} className="mt-4 inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-brand shadow-sm ring-1 ring-brand/30 transition-colors hover:bg-brand/5 disabled:opacity-40"><Plus className="size-4" aria-hidden />Add custom person</button>}
     </div>
   );
 }
@@ -118,8 +119,8 @@ export function CopyTextButton({ text }: { text: string }) {
     timer.current = setTimeout(() => setState("idle"), 2000);
   }
   return (
-    <button type="button" onClick={() => void copy()} className={cn("inline-flex h-8 items-center gap-1.5 rounded-lg px-3 text-xs font-semibold ring-1 transition-colors", state === "copied" ? "bg-emerald-50 text-emerald-700 ring-emerald-200" : state === "failed" ? "bg-red-50 text-red-700 ring-red-200" : "text-brand ring-brand/30 hover:bg-brand/10")}>
-      {state === "copied" ? <Check className="size-3.5" aria-hidden /> : <Copy className="size-3.5" aria-hidden />}
+    <button type="button" onClick={() => void copy()} className={cn(btnOutline, state === "copied" && "!bg-emerald-50 !text-emerald-700 !ring-emerald-300", state === "failed" && "!bg-red-50 !text-red-700 !ring-red-300")}>
+      {state === "copied" ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
       {state === "copied" ? "Copied" : state === "failed" ? "Could not copy" : "Copy text"}
     </button>
   );

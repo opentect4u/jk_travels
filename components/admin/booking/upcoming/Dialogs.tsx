@@ -8,7 +8,6 @@ import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
 import { fetchGuestSuggestions, useAddGuest, useBookingDetail, useCancelBooking, useCloneBooking, useDispatchBooking, useUndispatchBooking, useSlipReceived, useRemoveGuest, useSetConfirmed, useSetLabels, useSetRemarks, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
 import { NameSuggest } from "@/components/admin/booking/NameSuggest";
 import { cn } from "@/lib/utils/cn";
-import { useCan } from "@/lib/admin/permissions";
 import { dateSpan, errorText, fieldErrors, showDate } from "./shared";
 
 interface Props { row: UpcomingRow; options: UpcomingOptions; onClose: () => void }
@@ -86,14 +85,8 @@ export function CancelDialog({ row, options, onClose }: Props) {
 }
 
 /** Dispatch an Allotted booking: the car is on its way. Shows what goes out, so a wrong vehicle or driver is caught before. */
-export function DispatchDialog({ row, onClose, onNext }: { row: UpcomingRow; onClose: () => void; onNext: (steps: { details: boolean; vehicle: boolean; print: boolean }) => void }) {
+export function DispatchDialog({ row, onClose }: { row: UpcomingRow; onClose: () => void }) {
   const save = useDispatchBooking();
-  const can = useCan();
-  const canPrint = can("upcoming-bookings", "dutyslip"), canSend = can("upcoming-bookings", "notify");
-  const [print, setPrint] = useState(true);
-  const [details, setDetails] = useState(true);
-  const [vehicle, setVehicle] = useState(true);
-  const steps = { print: canPrint && print, details: canSend && details, vehicle: canSend && vehicle };
   const line = (label: string, value: string | null) => <div className="grid grid-cols-[7rem_minmax(0,1fr)] gap-3 py-1"><dt className="text-xs font-semibold text-slate-500">{label}</dt><dd className="font-medium text-slate-900">{value || "—"}</dd></div>;
   return (
     <Modal open onClose={onClose} size="md" title="Dispatch booking">
@@ -110,12 +103,9 @@ export function DispatchDialog({ row, onClose, onNext }: { row: UpcomingRow; onC
         <dl className="rounded-xl bg-slate-50 px-4 py-2 ring-1 ring-slate-200">
           {line("Supplier", row.supplier ?? "Own vehicle")}{line("Vehicle", row.carNo)}{line("Driver", [row.driverName, row.driverPhone].filter(Boolean).join(" · "))}
         </dl>
-        {canSend && <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800"><input type="checkbox" checked={details} onChange={(e) => setDetails(e.target.checked)} className="size-4 accent-brand" />Send the guest details to the supplier &amp; driver after dispatching</label>}
-        {canSend && <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800"><input type="checkbox" checked={vehicle} onChange={(e) => setVehicle(e.target.checked)} className="size-4 accent-brand" />Send the vehicle &amp; driver details to the customer &amp; guest after dispatching</label>}
-        {canPrint && <label className="flex cursor-pointer items-center gap-2.5 text-sm font-medium text-slate-800"><input type="checkbox" checked={print} onChange={(e) => setPrint(e.target.checked)} className="size-4 accent-brand" />Print the duty slip after dispatching</label>}
         <Banner text={save.isError ? errorText(save.error) : null} />
       </div>
-      <Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button><button type="button" disabled={save.isPending} onClick={() => save.mutate({ id: row.id }, { onSuccess: steps.details || steps.vehicle || steps.print ? () => onNext(steps) : onClose })} className={btnPrimary}><Saving busy={save.isPending} label={steps.details || steps.vehicle || steps.print ? "Dispatch & continue" : "Dispatch"} /></button></Footer>
+      <Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button><button type="button" disabled={save.isPending} onClick={() => save.mutate({ id: row.id }, { onSuccess: onClose })} className={btnPrimary}><Saving busy={save.isPending} label="Dispatch" /></button></Footer>
       </>)}
     </Modal>
   );
@@ -142,6 +132,9 @@ export function SlipReceivedDialog({ row, onClose }: { row: UpcomingRow; onClose
     <Modal open onClose={onClose} size="md" title="Duty slip received">
       <div className="space-y-4 p-5">
         <p className="flex items-start gap-3 rounded-xl bg-amber-50 p-3.5 text-sm text-amber-900 ring-1 ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span>Mark the duty slip of booking <b className="font-mono">{row.bookingNo}</b> as received? The booking then leaves this list and appears in Sales &ndash; Duties &rarr; Duty Slip Received.</span></p>
+        <dl className="rounded-xl bg-slate-50 px-4 py-2 ring-1 ring-slate-200">
+          {[["Driver name", [row.driverName, row.driverPhone].filter(Boolean).join(" · ")], ["Vehicle number", row.carNo]].map(([l, v]) => <div key={l} className="grid grid-cols-[8rem_minmax(0,1fr)] gap-3 py-1"><dt className="text-xs font-semibold text-slate-500">{l}</dt><dd className="font-medium text-slate-900">{v || "—"}</dd></div>)}
+        </dl>
         <Banner text={save.isError ? errorText(save.error) : null} />
       </div>
       <Footer><button type="button" className={btnOutline} onClick={onClose}>Not yet</button><button type="button" disabled={save.isPending} onClick={() => save.mutate({ id: row.id }, { onSuccess: onClose })} className={btnPrimary}>{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}Duty slip received</button></Footer>

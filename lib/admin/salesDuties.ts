@@ -27,17 +27,26 @@ export function useCancelReceived() {
 }
 
 // ---- Close sales duty ---------------------------------------------------------------------------------------------------------------------
+/** The rates a duty is priced with. The first three are fixed by the agreement; the rest the user may change before the bill is worked out. Times are "HH:MM". */
+export interface RateSet {
+  minHr: number; minKm: number; basicRate: number;
+  extraHrRate: number; extraKmRate: number; outstationAllowance: number; outstationOvernightAllowance: number; sundayAllowance: number;
+  earlyStartAllowance: number; earlyStartTime: string; nightAllowance: number; nightAllowanceTime: string; driverDailyAllowance: number;
+}
+export type RateSource = "booking" | "master" | "saved";
 type Opt = { id: number; label: string };
 export interface CloseForm {
   booking: {
-    id: number; bookingNo: string; customer: string; division: string; startDate: string; endDate: string; reportingTimeId: number; dropTimeId: number;
-    reportingAddress: string; dropAddress: string; vehicleTypeId: number; dutyTypeId: number; vehicleType: string; dutyType: string; vehicleNo: string; guests: string[]; purchaseValue?: number; /** the other side's value: the purchase value on the sales screen, the sales value on the purchase screen */ otherValue: number; supplier?: string;
+    id: number; bookingNo: string; customer: string; division: string; startDate: string; endDate: string; reportingTimeId: number; dropTimeId: number; /** the reporting-time entry of the garage-out time: the start time the form begins with */ garageStartTimeId: number | null;
+    reportingAddress: string; dropAddress: string; vehicleTypeId: number; dutyTypeId: number; vehicleType: string; dutyType: string; vehicleNo: string; driverName: string; guests: string[]; purchaseValue?: number; /** the other side's value: the purchase value on the sales screen, the sales value on the purchase screen */ otherValue: number; supplier?: string;
     detail: {
       city: string; bookedBy: string; guestList: { name: string; mobile: string }[]; startTime: string; endTime: string;
       rates: { minHr: number; minKm: number; basicRate: number; extraKmRate: number; extraHrRate: number; nextMoveKm: number; nextMoveHr: number; nextMove: string };
       allowances: { overTimePerHour: number; outstation: number; overnight: number; sunday: number; earlyStart: number; earlyStartTime: string; night: number; nightTime: string; extraDuty: number; driverDaily: number };
     };
   };
+  /** the rates the pricing section starts with, and where they come from: "booking" | "master" | "saved" */
+  rates: RateSet; rateSource: RateSource;
   options: { reportingTimes: Opt[]; dropTimes: Opt[]; vehicleTypes: Opt[]; dutyTypes: (Opt & { categoryId: number })[]; billingItems: Opt[] };
   /** only when editing: the saved duty slip */
   saved: null | {
@@ -62,7 +71,7 @@ export interface Calc {
 }
 /** One editable line of the bill ("Get Price Edit"): count x rate (the extra hour line has hr + min instead of a count). */
 export interface BillLine { key: string; label: string; unit: string; n?: number; hr?: number; min?: number; rate: number }
-export interface PriceResult { usageDay: number; usageHours: number; usageKm: number; billingPattern: number; calc: Calc; lines: BillLine[]; fixed: { parking: number; toll: number; others: number } }
+export interface PriceResult { rates: RateSet; usageDay: number; usageHours: number; usageKm: number; billingPattern: number; calc: Calc; lines: BillLine[]; fixed: { parking: number; toll: number; others: number } }
 
 /** `mode`: "close" = the first entry of the duty slip, "edit" = correcting a saved one (an unbilled duty). */
 export type CloseMode = "close" | "edit";
@@ -75,6 +84,8 @@ export interface CloseFields {
   vehicleTypeId: string; dutyTypeId: string; lastDayWave: string; releasingPlace: string; remarks: string; items: { billingItemId: number; amount: string; keepId?: number }[];
   /** Edit only: the corrected lines of the bill, as JSON text ({ lines, addValue, discount }). */
   override?: string;
+  /** The editable rates as typed (JSON text of the RateSet) and where the fixed ones come from. */
+  rates?: string; rateSource?: string;
 }
 const fieldsBody = (f: CloseFields) => { const { override, ...rest } = f; return { ...rest, items: JSON.stringify(f.items), ...(override ? { override } : {}) }; };
 
@@ -141,5 +152,14 @@ export function useRemoveUnbilled(side: DutySide) {
   return useMutation({
     mutationFn: async (v: { id: number }) => apiRequest<{ id: number }>(`${BASE[side]}/${v.id}/remove-unbilled`, { method: "POST", body: "{}", headers: { "X-CSRF-Token": await csrf() } }),
     onSuccess: () => { void qc.invalidateQueries({ queryKey: dutyKeys(side).all }); void qc.invalidateQueries({ queryKey: ["admin", "upcoming-bookings"] }); },
+  });
+}
+
+/** The rates of the master (customer > division > rate details; the supplier's agreement on the purchase side) for a vehicle and duty type. */
+export function useCloseRates(mode: CloseMode = "close", side: DutySide = "sales") {
+  const csrf = useCsrfToken();
+  return useMutation({
+    mutationFn: async (v: { id: number; vehicleTypeId: string; dutyTypeId: string; rateSource: RateSource }) =>
+      apiRequest<{ rates: RateSet; source: RateSource }>(`${BASE[side]}/${v.id}/${mode}/price`, { method: "POST", body: JSON.stringify({ ratesOnly: "1", vehicleTypeId: v.vehicleTypeId, dutyTypeId: v.dutyTypeId, rateSource: v.rateSource }), headers: { "X-CSRF-Token": await csrf() } }),
   });
 }

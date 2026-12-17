@@ -20,6 +20,8 @@ export interface Contact {
   /** What the master holds for the picked person: an unchanged value is not format-checked again (old data is dirty) and does not update the master. */
   savedPhone: string;
   savedEmail: string;
+  /** Edit Booking only: the guest line of the saved booking this contact came from (absent = a guest added now). */
+  rowId?: number;
 }
 
 let nextKey = 0;

@@ -86,12 +86,14 @@ export interface BookingDetail extends UpcomingRow {
   documentCount: number;
 }
 
-export interface AllotVehicle { id: number; carNo: string; typeId: number; type: string | null; driverId: number | null; driverName: string | null; driverPhone: string | null; busyWith: string | null }
+/** An own driver: `vehicles` = cars he is the regular driver of, `busyWith` = another booking that holds him on overlapping dates. */
+export interface AllotDriver { id: number; name: string; phone: string; vehicles: string | null; busyWith: string | null; busyStatus: "3" | "4" | null; onThis: boolean }
+export interface AllotVehicle { id: number; carNo: string; typeId: number; type: string | null; driverId: number | null; driverName: string | null; driverPhone: string | null; busyWith: string | null; busyStatus: "3" | "4" | null; onThis: boolean }
 export interface AllotSupplier { id: number; name: string; owner: string; phone: string; inCity: boolean; cities: string | null; cityIds: number[] }
 /** What the Allot dialog lists (GET /booking-list/:id/allot-options). */
 export interface AllotOptions {
   vehicleTypeId: number; cityId: number;
-  vehicles: AllotVehicle[]; drivers: { id: number; name: string; phone: string }[]; suppliers: AllotSupplier[];
+  vehicles: AllotVehicle[]; drivers: AllotDriver[]; suppliers: AllotSupplier[];
 }
 export interface SupplierDetails {
   vehicles: { id: number; typeId: number; type: string | null; vehicleNo: string }[];
@@ -111,6 +113,8 @@ export interface UpcomingOptions {
   tabs: { value: string; label: string }[];
   from: string;
   to: string;
+  /** The dates each tab opens with (by tab value). */
+  frames: Record<string, { from: string; to: string }>;
   maxRangeDays: number;
   soonMinutes: number;
   refreshSeconds: number;
@@ -174,7 +178,7 @@ export const useConfirmationOptions = (id: number, kind: MessageKind = "confirma
   useQuery({ queryKey: [...upcomingKeys.all, KIND_PATH[kind], id] as const, queryFn: () => apiRequest<ConfirmationOptions>(`/booking-list/${id}/${KIND_PATH[kind]}`), gcTime: 0, staleTime: 0, refetchOnWindowFocus: false });
 export const useSendConfirmation = (kind: MessageKind = "confirmation") => useAction<{ id: number } & ConfirmationBody, ConfirmationResult>((v) => ({ path: `/${v.id}/${KIND_PATH[kind]}`, method: "POST", body: { bookedBy: v.bookedBy, guestIds: v.guestIds, via: v.via, others: v.others } }));
 export interface DetailsOptions {
-  bookingNo: string; message: string; channels: { other: Channels };
+  bookingNo: string; message: string; ownCar: boolean; channels: { other: Channels };
   supplier: { name: string; phone: string; email: string } | null; driver: { name: string; phone: string; email: string } | null;
   maxLength: { guestName: number; email: number };
 }

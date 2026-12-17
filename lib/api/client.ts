@@ -1,4 +1,6 @@
 import { apiOrigin } from "@/config/api";
+import { toast } from "@/lib/toast/toast";
+import { wordingFor } from "@/lib/toast/messages";
 
 /**
  * Thin fetch wrapper for the Node backend's /api routes.
@@ -29,7 +31,23 @@ export class ApiError extends Error {
  * multipart header itself). State-changing admin calls must also send the session's CSRF token: headers: { "X-CSRF-Token": t }.
  * Failures throw ApiError carrying the backend's own message, its error code and any per-field messages.
  */
-export async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+export async function apiRequest<T>(path: string, init?: RequestInit, opts?: { toast?: false | string }): Promise<T> {
+  const method = (init?.method ?? "GET").toUpperCase();
+  // every save / edit / update / delete / action reports its result as a toast (lib/toast); reads (GET) never do
+  if (method === "GET" || typeof window === "undefined") return request<T>(path, init);
+  const wording = wordingFor(method, path);
+  const success = opts?.toast === false ? false : (opts?.toast ?? wording.success);
+  try {
+    const result = await request<T>(path, init);
+    if (success) toast.success(success);
+    return result;
+  } catch (e) {
+    if (wording.errors && opts?.toast !== false) toast.error(e instanceof Error ? e.message : "Something went wrong. Please try again.");
+    throw e;
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
   if (!base) throw new ApiError("API base URL is not configured", 0, "NOT_CONFIGURED");
 
   const isForm = typeof FormData !== "undefined" && init?.body instanceof FormData;

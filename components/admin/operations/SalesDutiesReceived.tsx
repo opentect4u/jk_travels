@@ -19,6 +19,7 @@ import { useKeptFilters } from "@/components/admin/booking/upcoming/FiltersKeepe
 import { InvoiceView } from "@/components/admin/operations/invoice/InvoiceView";
 import { cn } from "@/lib/utils/cn";
 import { errorText } from "@/components/admin/booking/upcoming/shared";
+import { useCan } from "@/lib/admin/permissions";
 import { dutyBase, openDutyFile, useCancelReceived, useDutyFiles, useRemoveUnbilled, useSalesDutyOptions, type DutySide } from "@/lib/admin/salesDuties";
 import type { UpcomingOptions, UpcomingRow } from "@/lib/admin/upcomingBookings";
 
@@ -45,11 +46,16 @@ const STATUS: Record<string, { label: string; tone: string }> = {
   "3": { label: "Billed", tone: "bg-emerald-50 text-emerald-800 ring-emerald-200" },
 };
 /** Where the duty is now: slip received, closed and unbilled, or billed (with the invoice number on the sales side). */
-function StatusCell({ r }: { r: Row }) {
+function StatusCell({ r, side, onClose }: { r: Row; side: DutySide; onClose: () => void }) {
+  const can = useCan();
   const s = STATUS[r.usage.billType] ?? { label: "—", tone: "bg-slate-100 text-slate-600 ring-slate-200" };
+  // the duty is not closed yet: the status itself is the way to close it (same as Action > Close duty)
+  const closable = r.usage.billType === "1" && can(`${side}-duty-slips`, "edit");
   return (
     <div className="space-y-1">
-      <span className={cn("inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ring-1", s.tone)}>{s.label}</span>
+      {closable
+        ? <button type="button" onClick={onClose} title="Close this duty" className="inline-block rounded-full bg-brand px-2.5 py-0.5 text-xs font-bold text-white shadow-sm ring-1 ring-brand hover:bg-brand/90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Close Duty</button>
+        : <span className={cn("inline-block rounded-full px-2.5 py-0.5 text-xs font-bold ring-1", s.tone)}>{s.label}</span>}
       {r.usage.invoiceNo && <p className="break-all font-mono text-[11px] text-slate-600">{r.usage.invoiceNo}</p>}
     </div>
   );
@@ -86,7 +92,7 @@ const baseMenu = (r: Row, open: (a: Action, r: Row) => void, stage: Stage, side:
   { label: "Add / remove guests", icon: <UsersRound className="size-4" />, onSelect: () => open("guests", r), perm: { page: "upcoming-bookings", op: "details" } },
   { label: "Edit remarks", icon: <MessageSquareText className="size-4" />, onSelect: () => open("remarks", r), perm: { page: "upcoming-bookings", op: "remarks" } },
   { label: "Print duty slip", icon: <Printer className="size-4" />, onSelect: () => open("dutyslip", r), perm: { page: "upcoming-bookings", op: "dutyslip" } },
-  { label: "Edit booking (trip and rates)", icon: <Pencil className="size-4" />, onSelect: () => open("editBooking", r), perm: { page: "upcoming-bookings", op: "edit" } },
+  { label: "Edit booking", icon: <Pencil className="size-4" />, onSelect: () => open("editBooking", r), perm: { page: "upcoming-bookings", op: "edit" } },
   { label: "Cancel booking", icon: <Ban className="size-4" />, onSelect: () => open("cancelBooking", r), perm: { page: "upcoming-bookings", op: "cancel" }, danger: true },
   ...(side === "sales" ? [{ label: "Cancel duty slip received", icon: <Undo2 className="size-4" />, onSelect: () => open("undo", r), perm: { page: "sales-duty-slips", op: "cancel" }, danger: true } as ActionItem] : []),
 ];
@@ -101,7 +107,7 @@ const columnsFor = (open: (a: Action, r: UpcomingRow) => void, showBranch: boole
   { key: "driver", header: "Driver", hideBelow: "xl", width: "w-[10%]", cell: (r) => <DriverCell r={r} /> },
   { key: "location", header: "Location", sortable: true, sortKey: "city", hideBelow: "xl", width: "w-[11%]", cell: (r) => <LocationCell r={r} /> },
   { key: "remarks", header: "Remarks", hideBelow: "xl", width: "w-[10%]", cell: (r) => <RemarksCell r={r} /> },
-  { key: "status", header: "Status", width: "w-[9%]", cell: (r) => <StatusCell r={r} /> },
+  { key: "status", header: "Status", width: "w-[9%]", cell: (r) => <StatusCell r={r} side={side} onClose={() => open("close", r)} /> },
   { key: "actions", header: <span className="sr-only sm:not-sr-only">Action</span>, align: "right", width: "w-28 sm:w-32", cell: (r) => <div className="flex justify-end"><ActionMenu items={menu(r, open, stage, side)} label="Action" ariaLabel={`Actions for booking ${r.bookingNo}`} /></div> },
 ];
 

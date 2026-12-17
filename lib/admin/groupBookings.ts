@@ -12,6 +12,8 @@ export interface Group {
   fromDate: string; toDate: string; createdOn: string; remarks: string;
   /** All bookings of the group / the ones not cancelled. */
   bookingCount: number; liveCount: number;
+  /** "1" active, "2" cancelled (read-only). */
+  groupStatus: string;
 }
 export interface GroupBody { divisionId: number; customerId: number; groupName: string; remarks: string; person: { id: number | null; name: string; phone: string; email: string; externalId: string } }
 
@@ -33,7 +35,7 @@ export interface UploadResult {
 export const groupKeys = { all: ["admin", "group-bookings"] as const };
 
 /** The date frame of the group table (groups CREATED in it) and the limits of the edit dialog. */
-export interface GroupOptions { today: string; from: string; to: string; maxRangeDays: number; maxLength: { groupName: number; remarks: number; cancelReason: number } }
+export interface GroupOptions { today: string; from: string; to: string; maxRangeDays: number; maxLength: { groupName: number; remarks: number; cancelReason: number }; /** Every group of the caller, for the Group filter. */ groups: { id: number; label: string; divisionId: number }[] }
 export const useGroupOptions = () =>
   useQuery({ queryKey: [...groupKeys.all, "options"] as const, queryFn: () => apiRequest<GroupOptions>("/group-bookings/options"), staleTime: 60_000, refetchOnWindowFocus: false });
 /** One booking of a group (or a free booking that could be added to it). */
@@ -83,8 +85,23 @@ export function useUpdateGroup() {
 }
 export function useCancelGroup() {
   const qc = useQueryClient(); const csrf = useCsrfToken();
-  return useMutation({ mutationFn: ({ id, reason }: { id: number; reason: string }) => post<{ cancelled: number; skipped: number }>(csrf, `/group-bookings/${id}/cancel`, { reason }), onSuccess: () => refreshAll(qc) });
+  return useMutation({ mutationFn: ({ id, reason, mode }: { id: number; reason: string; mode: "all" | "group" }) => post<{ mode: string; cancelled: number; skipped: number; detached: number }>(csrf, `/group-bookings/${id}/cancel`, { reason, mode }), onSuccess: () => refreshAll(qc) });
 }
+
+/** A booking of the group that can be sent to a supplier, with what the supplier needs. */
+export interface SupplierBooking { id: number; bookingNo: string; startDate: string; endDate: string; reportingTime: string | null; city: string | null; vehicleType: string | null; guests: string }
+export interface SupplierChoice { id: number; name: string; owner: string | null; phone: string | null; cities: string | null }
+export const useSupplierBookings = (id: number) =>
+  useQuery({ queryKey: [...groupKeys.all, "supplier-bookings", id] as const, queryFn: () => apiRequest<{ bookings: SupplierBooking[]; others: number; suppliers: SupplierChoice[] }>(`/group-bookings/${id}/supplier-bookings`), staleTime: 0, gcTime: 0, refetchOnWindowFocus: false });
+export function useAllotGroupToSupplier() {
+  const qc = useQueryClient(); const csrf = useCsrfToken();
+  return useMutation({
+    mutationFn: ({ id, supplierId }: { id: number; supplierId: number }) => post<{ allotted: number; supplier: string }>(csrf, `/group-bookings/${id}/allot-supplier`, { supplierId }),
+    onSuccess: () => { refreshAll(qc); void qc.invalidateQueries({ queryKey: ["admin"] }); },
+  });
+}
+/** The Excel sheet of the bookings for the supplier. */
+export const supplierExcelUrl = (id: number) => `/api/group-bookings/${id}/supplier-excel`;
 /** The bookings of a group; with `search` (even empty) also the free bookings of its division that could be added. */
 export const useGroupBookings = (id: number, search: string | null) =>
   useQuery({

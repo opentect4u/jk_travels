@@ -55,7 +55,7 @@ export function HoverCard({ children, card, className, label }: { children: Reac
       {anchor && createPortal(
         <div ref={box} id={id} role="tooltip" onMouseEnter={() => clearTimeout(timer.current)} onMouseLeave={() => close(140)}
           style={{ position: "fixed", top: place?.top ?? 0, left: place?.left ?? 0, visibility: place ? "visible" : "hidden" }}
-          className="z-50 w-[min(22rem,calc(100vw-1.5rem))] rounded-2xl bg-white p-4 text-left text-sm font-normal normal-case tracking-normal text-slate-700 shadow-2xl shadow-slate-900/15 ring-1 ring-slate-200">
+          className="z-50 w-[min(22rem,calc(100vw-1.5rem))] rounded-2xl border-t-4 border-brand bg-sky-50 p-4 text-left text-sm font-normal normal-case tracking-normal text-slate-700 shadow-[0_24px_60px_-10px_rgba(15,23,42,0.5),0_10px_24px_-6px_rgba(15,23,42,0.35)] ring-1 ring-slate-400/50">
           {card}
         </div>, document.body)}
     </div>
@@ -64,7 +64,7 @@ export function HoverCard({ children, card, className, label }: { children: Reac
 
 /** Title strip of a card. */
 export const CardTitle = ({ icon, children }: { icon?: ReactNode; children: ReactNode }) => (
-  <p className="mb-3 flex items-center gap-2 border-b border-slate-100 pb-2.5 text-[11px] font-bold uppercase tracking-wider text-brand">{icon}{children}</p>
+  <p className="mb-3 flex items-center gap-2 border-b border-sky-200 pb-2.5 text-[11px] font-bold uppercase tracking-wider text-brand">{icon}{children}</p>
 );
 
 /** One "label: value" line; nothing is drawn for an empty value unless `always` (then a dash). */

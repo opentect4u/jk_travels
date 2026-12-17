@@ -19,7 +19,7 @@ export interface Column<T> {
   /** Hide the column on screens narrower than this breakpoint (it is still searchable). */
   hideBelow?: "sm" | "md" | "lg" | "xl";
   /** Hide the column on screens at least this wide (a wide screen shows split columns instead of this merged one). */
-  hideFrom?: "2xl";
+  hideFrom?: "xl" | "2xl";
   /** Show the column only on screens at least this wide. */
   showFrom?: "2xl";
   /** Tailwind width class for the column (e.g. "w-[24%]" or "w-28"). Columns without one share the remaining space equally. */
@@ -58,8 +58,8 @@ interface Props<T> {
   footer?: (data: ListResponse<T> & Record<string, unknown>) => ReactNode;
 }
 
-const visible = (c: { hideBelow?: keyof typeof hideClass; hideFrom?: "2xl"; showFrom?: "2xl" }) =>
-  cn(c.hideBelow && hideClass[c.hideBelow], c.hideFrom && "2xl:hidden", c.showFrom && "hidden 2xl:table-cell");
+const visible = (c: { hideBelow?: keyof typeof hideClass; hideFrom?: "xl" | "2xl"; showFrom?: "2xl" }) =>
+  cn(c.hideBelow && hideClass[c.hideBelow], c.hideFrom === "xl" && "xl:hidden", c.hideFrom === "2xl" && "2xl:hidden", c.showFrom && "hidden 2xl:table-cell");
 const hideClass = { sm: "hidden sm:table-cell", md: "hidden md:table-cell", lg: "hidden lg:table-cell", xl: "hidden xl:table-cell" } as const;
 const alignClass = { left: "text-left", center: "text-center", right: "text-right" } as const;
 
