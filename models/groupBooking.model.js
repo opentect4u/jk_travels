@@ -9,7 +9,7 @@ const COLS = `g.booking_group_details_id AS id, btrim(g.group_name) AS "groupNam
   btrim(c.company_name) AS customer, btrim(d.division_name) AS division,
   g.booking_person_details_id AS "personId", g.person_name AS "personName", g.person_phone AS "personPhone", g.person_email AS "personEmail", g.person_external_id AS "personExternalId",
   to_char(g.event_from_date, 'YYYY-MM-DD') AS "fromDate", to_char(g.event_to_date, 'YYYY-MM-DD') AS "toDate", to_char(g.create_date, 'YYYY-MM-DD') AS "createdOn",
-  btrim(COALESCE(g.remarks, '')) AS remarks,
+  btrim(COALESCE(g.remarks, '')) AS remarks, g.status AS "groupStatus",
   (SELECT count(*)::int FROM public.td_booking_details b WHERE b.booking_group_details_id = g.booking_group_details_id) AS "bookingCount",
   (SELECT count(*)::int FROM public.td_booking_details b WHERE b.booking_group_details_id = g.booking_group_details_id AND b.status <> '8' AND COALESCE(b.cancel, '0') = '0') AS "liveCount"`;
 const FROM = `public.td_booking_group_details g
@@ -17,7 +17,7 @@ const FROM = `public.td_booking_group_details g
   JOIN public.md_company_customer_division_details d ON d.company_customer_division_details_id = g.company_customer_division_details_id`;
 
 const findOne = async (id, scope, tx) =>
-  (await f_select(COLS, FROM, `${scope.sql} AND g.booking_group_details_id = $${scope.params.length + 1} AND g.status = '1'`, "", [...scope.params, id], tx)).rows[0] || null;
+  (await f_select(COLS, FROM, `${scope.sql} AND g.booking_group_details_id = $${scope.params.length + 1} AND g.status IN ('1', '2')`, "", [...scope.params, id], tx)).rows[0] || null;
 
 /** The columns of the table that can be sorted (key -> SQL). */
 const SORTABLE = { customer: "lower(btrim(c.company_name))", division: "lower(btrim(d.division_name))", groupName: "lower(btrim(g.group_name))", bookingCount: "bookingCount", createdOn: "g.create_date", id: "g.booking_group_details_id" };
@@ -27,7 +27,11 @@ const SEARCHABLE = ["g.group_name", "g.event_name", "g.remarks", "c.company_name
 const listPage = async (scope, f, q, tx) => {
   const params = [...scope.params];
   const add = (v) => { params.push(v); return `$${params.length}`; };
-  const where = [scope.sql, `g.status = '1'`, `g.create_date BETWEEN ${add(f.from)}::date AND ${add(f.to)}::date`];
+  const where = [scope.sql, `g.status IN ('1', '2')`, `g.create_date BETWEEN ${add(f.from)}::date AND ${add(f.to)}::date`];
+  // each filter takes several values: a group matches when it is any of them (and every filter given must match)
+  if (f.customerIds?.length) where.push(`g.company_customer_details_id = ANY(${add(f.customerIds)}::int[])`);
+  if (f.divisionIds?.length) where.push(`g.company_customer_division_details_id = ANY(${add(f.divisionIds)}::int[])`);
+  if (f.groupIds?.length) where.push(`g.booking_group_details_id = ANY(${add(f.groupIds)}::int[])`);
   const s = q.search(params.length + 1);
   params.push(...s.params);
   where.push(s.sql);
@@ -35,6 +39,10 @@ const listPage = async (scope, f, q, tx) => {
   const r = await f_select(`${COLS}, COUNT(*) OVER() AS total`, FROM, where.join(" AND "), `${order}, g.booking_group_details_id DESC LIMIT ${add(q.pageSize)} OFFSET ${add(q.offset)}`, params, tx);
   return { rows: r.rows.map(({ total, ...row }) => row), total: r.rows.length ? Number(r.rows[0].total) : 0 };
 };
+
+/** Every active group of the caller (id, name, division) for the Group filter of the table. */
+const forFilter = async (scope, tx) =>
+  (await f_select(`g.booking_group_details_id AS id, btrim(g.group_name) AS label, g.company_customer_division_details_id AS "divisionId"`, "public.td_booking_group_details g", `${scope.sql} AND g.status IN ('1', '2')`, "ORDER BY lower(btrim(g.group_name))", scope.params, tx)).rows;
 
 /** Another active group of this division with the same name (ignoring case)? */
 const nameTaken = async (divisionId, name, exceptId = 0, tx) =>
@@ -94,8 +102,30 @@ const setGroupOf = (ids, groupId, tx) =>
 const liveBookings = async (groupId, tx) =>
   (await f_select("b.booking_details_id AS id, b.status", "public.td_booking_details b", "b.booking_group_details_id = $1 AND b.status <> '8' AND COALESCE(b.cancel, '0') = '0'", "ORDER BY b.booking_details_id", [groupId], tx)).rows;
 
+/** Group status: '1' active, '2' cancelled (the group stays in the list, read-only). */
+const setStatus = (id, status, tx) => f_insert("public.td_booking_group_details", "status = $1", "", "booking_group_details_id = $2", 1, [status, id], tx);
+/** Every booking of the group becomes an individual booking again (no group). */
+const detachAll = (groupId, tx) => f_insert("public.td_booking_details", "booking_group_details_id = 0", "", "booking_group_details_id = $1", 1, [groupId], tx);
+
+/**
+ * The group's bookings that can still be sent to a supplier (Booked, confirmed, not cancelled), with everything the supplier needs; `others` = the other bookings of
+ * the group that are not cancelled (already allotted / dispatched / unconfirmed): they are not part of this list.
+ */
+const supplierRows = async (groupId, tx) => {
+  const rows = (await f_select(
+    `b.booking_details_id AS id, b.booking_no AS "bookingNo", to_char(b.start_date, 'YYYY-MM-DD') AS "startDate", to_char(b.end_date, 'YYYY-MM-DD') AS "endDate",
+     btrim(rt.reporting_time) AS "reportingTime", btrim(ci.city) AS city, btrim(vt.vehicle_type) AS "vehicleType",
+     COALESCE((SELECT string_agg(p.name || CASE WHEN btrim(COALESCE(p.contact_no, '')) <> '' THEN ' (' || btrim(p.contact_no) || ')' ELSE '' END, ', ' ORDER BY p.booking_passengers_details_id)
+                 FROM public.td_booking_passengers_details p WHERE p.booking_details_id = b.booking_details_id), '') AS guests,
+     COALESCE(b.reporting_address, '') AS "reportingAddress", COALESCE(b.drop_address, '') AS "dropAddress", COALESCE(b.flight_train_number, '') AS flight, COALESCE(b.remarks, '') AS remarks`,
+    `public.td_booking_details b LEFT JOIN public.md_reporting_time rt ON rt.reporting_time_id = b.reporting_time_id LEFT JOIN public.md_city ci ON ci.city_id = b.city_id LEFT JOIN public.md_vehicle_type vt ON vt.vehicle_type_id = b.vehicle_type_id`,
+    "b.booking_group_details_id = $1 AND b.status = '2' AND b.booking_type = '1' AND COALESCE(b.cancel, '0') = '0'", "ORDER BY b.start_date, b.booking_details_id", [groupId], tx)).rows;
+  const others = Number((await f_select("count(*)::int AS n", "public.td_booking_details b", "b.booking_group_details_id = $1 AND b.status <> '8' AND COALESCE(b.cancel, '0') = '0' AND NOT (b.status = '2' AND b.booking_type = '1')", "", [groupId], tx)).rows[0].n);
+  return { rows, others };
+};
+
 const insertActivity = (groupId, text, employeeId, tx) =>
   f_insert(null, null, null, "", 0, [groupId, text, employeeId], tx,
     `INSERT INTO public.td_booking_group_activity_details (booking_group_details_id, booking_group_activity, employee_details_id, activity_date_time, entry_date) VALUES ($1, $2, $3, now(), CURRENT_DATE)`);
 
-module.exports = { findOne, listPage, SORTABLE, SEARCHABLE, nameTaken, insert, update, bookingsOf, candidates, idsInGroup, idsFree, setGroupOf, liveBookings, refreshDates, insertActivity };
+module.exports = { findOne, listPage, forFilter, setStatus, detachAll, supplierRows, SORTABLE, SEARCHABLE, nameTaken, insert, update, bookingsOf, candidates, idsInGroup, idsFree, setGroupOf, liveBookings, refreshDates, insertActivity };

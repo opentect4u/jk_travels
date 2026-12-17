@@ -315,4 +315,18 @@ async function duplicates(req) {
   return { duplicates: await Booking.duplicateBookings(division.id, cityId, days, guests) };
 }
 
-module.exports = { create, duplicates, personMasterId, priceFor, rateOptions, isRealDate, checkContact, guestMasterId, fieldsError, sameName, posInt, str, addDays, daysBetween, today };
+/**
+ * The garage-out time of a booking as an entry of the reporting-time list: the reporting time minus the "garage before" minutes (the time the Duty slip received view
+ * shows as garage time). The closest entry of the list when the exact minute is not in it; null when the booking has no reporting time.
+ */
+function garageStartTimeId(L, b) {
+  const mins = (t) => { const [h, m] = String(t ?? "").slice(0, 5).split(":").map(Number); return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null; };
+  const rt = mins(L.reportingTimes.find((t) => t.id === b.reportingTimeId)?.label);
+  if (rt === null) return null;
+  const before = L.garageTimes.find((t) => t.id === b.garageBeforeId)?.minutes ?? 0;
+  const target = (((rt - before) % 1440) + 1440) % 1440;
+  const dist = (t) => { const m = mins(t.label); return m === null ? Infinity : Math.min(Math.abs(m - target), 1440 - Math.abs(m - target)); };
+  return L.reportingTimes.reduce((best, t) => (dist(t) < dist(best) ? t : best), L.reportingTimes[0])?.id ?? null;
+}
+
+module.exports = { garageStartTimeId, create, duplicates, personMasterId, priceFor, rateOptions, isRealDate, checkContact, guestMasterId, fieldsError, sameName, posInt, str, addDays, daysBetween, today };

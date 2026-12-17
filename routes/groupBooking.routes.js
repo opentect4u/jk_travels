@@ -25,6 +25,10 @@ router.post("/:id/preview", add, csrfProtection, uploadExcel, ctrl.preview);
 router.post("/:id/upload", add, csrfProtection, ctrl.upload);
 router.get("/:id/bookings", view, ctrl.bookings);
 router.post("/:id/cancel", cancel, csrfProtection, ctrl.cancelBookings);
+// send the group's bookings to a supplier: look at them / download them (view), assign them (needs the allot operation of the booking lists)
+router.get("/:id/supplier-bookings", view, ctrl.supplierBookings);
+router.get("/:id/supplier-excel", view, ctrl.supplierExcel);
+router.post("/:id/allot-supplier", permit("upcoming-bookings", "allot"), csrfProtection, ctrl.allotSupplier);
 router.post("/:id/add-bookings", edit, csrfProtection, ctrl.addBookings);
 router.post("/:id/remove-bookings", edit, csrfProtection, ctrl.removeBookings);
 

@@ -370,12 +370,13 @@ module.exports = {
     statuses: [{ value: "2", label: "Booked" }, { value: "3", label: "Allotted" }],
     /** The tabs of the screen: each shows these td_booking_details.status values (null = every status, cancelled ones too). The first is the default. */
     tabs: [
-      { value: "upcoming", label: "Upcoming", statuses: ["2", "3"] },
-      { value: "booked", label: "Booked", statuses: ["2"] },
-      { value: "allotted", label: "Allotted", statuses: ["3"] },
-      { value: "dispatched", label: "Dispatched", statuses: ["4"] },
-      { value: "cancelled", label: "Cancelled", statuses: ["8"] },
-      { value: "all", label: "All", statuses: null },
+      /** `range` = the dates a tab opens with, in months from the current month: from = first day of (month + fromMonths), or today when fromMonths is null; to = last day of (month + toMonths). */
+      { value: "upcoming", label: "Upcoming", statuses: ["2", "3"], range: { fromMonths: null, toMonths: 3 } },
+      { value: "booked", label: "Booked", statuses: ["2"], range: { fromMonths: -4, toMonths: 1 } },
+      { value: "allotted", label: "Allotted", statuses: ["3"], range: { fromMonths: -4, toMonths: 1 } },
+      { value: "dispatched", label: "Dispatched", statuses: ["4"], range: { fromMonths: -4, toMonths: 1 } },
+      { value: "cancelled", label: "Cancelled", statuses: ["8"], range: { fromMonths: -4, toMonths: 1 } }, // not specified by the client: same as Booked / Allotted / Dispatched
+      { value: "all", label: "All", statuses: null, range: { fromMonths: -4, toMonths: 1 } }, // not specified by the client: same as Booked / Allotted / Dispatched
     ],
     /** Excel / PDF download of the filtered list: at most this many bookings, and the status names of the file. */
     download: { maxRows: 5000, statusLabels: { 2: "Booked", 3: "Allotted", 4: "Dispatched", 5: "Dispatched", 6: "Dispatched", 7: "Dispatched", 8: "Cancelled" } },

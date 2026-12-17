@@ -16,6 +16,7 @@ const { AppError, badRequest } = require("../utils/errors");
 const { scopeFilter } = require("../utils/scope");
 const { parseListQuery, listResult } = require("../utils/listQuery");
 const List = require("../models/bookingList.model");
+const Allot = require("../models/bookingAllot.model");
 
 const G = config.groupBooking;
 const C = config.booking;
@@ -64,6 +65,12 @@ async function visible(req, id) {
   return g;
 }
 const get = (req, id) => visible(req, id);
+/** A group that can still be worked on: a cancelled group is read-only (409). */
+async function openGroup(req, id) {
+  const g = await visible(req, id);
+  if (g.groupStatus === "2") throw new AppError(409, "GROUP_CANCELLED", "This group is cancelled.");
+  return g;
+}
 
 /** The date frame of the table: groups created from..to (default: the last `defaultDays` days). */
 function frameOf(query) {
@@ -77,7 +84,8 @@ function frameOf(query) {
     else if (BookingService.daysBetween(from, to) + 1 > G.maxRangeDays) f.to = `Choose at most ${G.maxRangeDays} days.`;
   }
   if (Object.keys(f).length) throw fieldsError(f);
-  return { from, to };
+  const ids = (raw) => [...new Set(str(raw).split(",").map(posInt).filter(Boolean))].slice(0, 50);
+  return { from, to, customerIds: ids(query.customerIds), divisionIds: ids(query.divisionIds), groupIds: ids(query.groupIds) };
 }
 
 /** GET /group-bookings?from&to&page&pageSize&sort&dir&search : one page of the groups created in the frame. */
@@ -89,11 +97,11 @@ async function list(req) {
 }
 
 /** The date-picker settings of the table (so the screen needs no second request for them). */
-const options = () => { const to = today(); return { today: to, from: BookingService.addDays(to, -(G.defaultDays - 1)), to, maxRangeDays: G.maxRangeDays, maxLength: G.maxLength }; };
+const options = async (req) => { const to = today(); return { today: to, from: BookingService.addDays(to, -(G.defaultDays - 1)), to, maxRangeDays: G.maxRangeDays, maxLength: G.maxLength, groups: await Group.forFilter(groupScope(req)) }; };
 
 /** PUT /:id { groupName, remarks, person }: edit group info (the customer and division of a group never change). */
 async function update(req, id) {
-  const g = await visible(req, id);
+  const g = await openGroup(req, id);
   const b = req.body || {};
   const f = {};
   const groupName = str(b.groupName), remarks = str(b.remarks);
@@ -114,29 +122,99 @@ async function update(req, id) {
   return { id: g.id };
 }
 
-/** POST /:id/cancel { reason }: cancels every Booked / Allotted booking of the group. A Dispatched booking is left as it is and counted. */
+/**
+ * POST /:id/cancel { mode, reason }:
+ *   mode "all"   (default): every Booked / Allotted booking of the group is cancelled (reason required) and the group is cancelled; a Dispatched booking is left as it is and counted.
+ *   mode "group": only the group is cancelled; its bookings are kept and become individual bookings (no group).
+ * A cancelled group stays in the list, read-only.
+ */
 async function cancelBookings(req, id) {
-  const g = await visible(req, id);
+  const g = await openGroup(req, id);
+  const mode = str(req.body?.mode) || "all";
+  if (mode !== "all" && mode !== "group") throw fieldsError({ mode: "Choose what to cancel." });
   const reason = str(req.body?.reason);
-  if (!reason) throw fieldsError({ reason: "Enter the reason for cancelling." });
+  if (mode === "all" && !reason) throw fieldsError({ reason: "Enter the reason for cancelling." });
   if (reason.length > G.maxLength.cancelReason) throw fieldsError({ reason: `The reason must be at most ${G.maxLength.cancelReason} characters.` });
   const U = config.upcomingBookings;
+  const all = await Group.bookingsOf(g.id);
+  if (mode === "group") {
+    await withTransaction(async (tx) => {
+      await Group.detachAll(g.id, tx);
+      await Group.setStatus(g.id, "2", tx);
+      await Group.insertActivity(g.id, `Group cancelled, ${all.length} booking(s) kept as individual bookings${reason ? `: ${reason}` : ""}`.slice(0, 250), employeeOf(req), tx);
+    });
+    return { mode, cancelled: 0, skipped: 0, detached: all.length };
+  }
   const live = await Group.liveBookings(g.id);
   const open = live.filter((b) => U.statuses.some((s) => s.value === b.status));
-  if (!open.length) throw new AppError(409, "NOTHING_TO_CANCEL", live.length ? "The bookings of this group are already dispatched, so they cannot be cancelled here." : "This group has no booking to cancel.");
   await withTransaction(async (tx) => {
     for (const b of open) {
       await List.cancel(b.id, reason, employeeOf(req), U.cancelledStatus, tx);
       await Booking.insertActivity(b.id, `${U.activity.cancelled}: ${reason}`.slice(0, 250), employeeOf(req), tx);
     }
-    await Group.insertActivity(g.id, `${G.activity.cancelled} (${open.length}): ${reason}`.slice(0, 250), employeeOf(req), tx);
+    await Group.setStatus(g.id, "2", tx);
+    await Group.insertActivity(g.id, `Group cancelled with ${open.length} booking(s): ${reason}`.slice(0, 250), employeeOf(req), tx);
   });
-  return { cancelled: open.length, skipped: live.length - open.length };
+  return { mode, cancelled: open.length, skipped: live.length - open.length, detached: 0 };
+}
+
+// ---- send the group's bookings to a supplier ---------------------------------------------------------------------------------------------
+const SUPPLIER_COLS = [
+  ["Booking Number", "bookingNo", 22], ["Start Date", "startDate", 13], ["End Date", "endDate", 13], ["Reporting Time", "reportingTime", 15], ["City", "city", 18], ["Vehicle Type", "vehicleType", 18],
+  ["Guest Name & Mobile Number", "guests", 36], ["Reporting Address", "reportingAddress", 40], ["Drop Address", "dropAddress", 40], ["Flight / Train", "flight", 16], ["Customer Remarks", "remarks", 30],
+];
+const ddmmyyyy = (iso) => (iso ? iso.split("-").reverse().join("-") : "");
+
+/** GET /:id/supplier-bookings : the bookings that can be sent to a supplier, how many other open bookings the group has, and the suppliers to choose from. */
+async function supplierBookings(req, id) {
+  const g = await openGroup(req, id);
+  const { rows, others } = await Group.supplierRows(g.id);
+  const suppliers = (await Allot.suppliers(g.branchId, 0)).map((s) => ({ id: s.id, name: s.name, owner: s.owner, phone: s.phone, cities: s.cities }));
+  return { bookings: rows, others, suppliers };
+}
+
+/** GET /:id/supplier-excel : the same bookings as an Excel sheet for the supplier. */
+async function supplierExcel(req, id) {
+  const g = await openGroup(req, id);
+  const { rows } = await Group.supplierRows(g.id);
+  if (!rows.length) throw new AppError(409, "NOTHING_TO_SEND", "This group has no booking to send to a supplier.");
+  const wb = new ExcelJS.Workbook();
+  wb.creator = "JK Travels";
+  const ws = wb.addWorksheet("Bookings", { views: [{ state: "frozen", ySplit: 1 }] });
+  ws.columns = SUPPLIER_COLS.map(([header, key, width]) => ({ header, key, width }));
+  const head = ws.getRow(1);
+  head.font = { bold: true, color: { argb: "FFFFFFFF" } };
+  head.fill = { type: "pattern", pattern: "solid", fgColor: { argb: BLUE } };
+  head.alignment = { vertical: "middle", wrapText: true };
+  for (const r of rows) ws.addRow({ ...r, startDate: ddmmyyyy(r.startDate), endDate: ddmmyyyy(r.endDate) });
+  ws.eachRow((row) => row.eachCell((c) => { c.alignment = { vertical: "top", wrapText: true }; }));
+  const fileName = `${g.groupName.replace(/[^A-Za-z0-9._-]+/g, "_").slice(0, 60) || "group"}_supplier_bookings.xlsx`;
+  return { buffer: Buffer.from(await wb.xlsx.writeBuffer()), fileName };
+}
+
+/** POST /:id/allot-supplier { supplierId } : every booking of supplierBookings is allotted to this supplier (supplier only: its vehicle and driver are added later). All or nothing. */
+async function allotSupplier(req, id) {
+  const g = await openGroup(req, id);
+  const supplier = posInt(req.body?.supplierId) ? await Allot.supplier(posInt(req.body.supplierId), g.branchId) : null;
+  if (!supplier) throw fieldsError({ supplierId: "Choose a supplier." });
+  const { rows } = await Group.supplierRows(g.id);
+  if (!rows.length) throw new AppError(409, "NOTHING_TO_SEND", "This group has no booking to send to a supplier.");
+  const A = config.upcomingBookings.activity;
+  await withTransaction(async (tx) => {
+    for (const r of rows) {
+      const b = await Allot.source(r.id, scopeFilter(req, "bd.company_details_id"), tx);
+      if (!b || b.status !== "2" || b.bookingType !== "1" || b.cancel !== "0") throw new AppError(409, "CHANGED", "A booking of the group changed while you were working. Open the list again.");
+      await Allot.markAllotted(b, { carType: 2, allotTypeId: 0, vendorId: supplier.id }, tx);
+      await Booking.insertActivity(b.id, `${A.allotSupplier} ${supplier.name}. ${A.detailsNeeded}`.slice(0, 250), employeeOf(req), tx);
+    }
+    await Group.insertActivity(g.id, `Sent ${rows.length} booking(s) to supplier ${supplier.name}`.slice(0, 250), employeeOf(req), tx);
+  });
+  return { allotted: rows.length, supplier: supplier.name };
 }
 
 /** POST /bookings with `groupId`: a normal New Booking (the user's own person and rates), saved into the group. The division must be the group's. */
 async function createInGroup(req) {
-  const g = await visible(req, posInt(req.body?.groupId));
+  const g = await openGroup(req, posInt(req.body?.groupId));
   if (posInt(req.body?.divisionId) !== g.divisionId) throw fieldsError({ divisionId: "This booking must be for the division of the group." });
   const out = await BookingService.create(req, { groupId: g.id });
   await withTransaction(async (tx) => {
@@ -158,7 +236,7 @@ const idsOf = (body) => [...new Set((Array.isArray(body?.ids) ? body.ids : []).m
 
 /** POST /:id/remove-bookings { ids }: the bookings stay, but belong to no group any more. */
 async function removeBookings(req, id) {
-  const g = await visible(req, id);
+  const g = await openGroup(req, id);
   const ids = idsOf(req.body);
   if (!ids.length) throw fieldsError({ ids: "Select at least one booking." });
   const mine = await Group.idsInGroup(g.id, ids);
@@ -173,7 +251,7 @@ async function removeBookings(req, id) {
 
 /** POST /:id/add-bookings { ids }: existing bookings of the same division that belong to no group join this one. */
 async function addBookings(req, id) {
-  const g = await visible(req, id);
+  const g = await openGroup(req, id);
   const ids = idsOf(req.body);
   if (!ids.length) throw fieldsError({ ids: "Select at least one booking." });
   const free = await Group.idsFree(g.divisionId, ids);
@@ -234,7 +312,7 @@ async function lookupLists() {
 // ---- the template --------------------------------------------------------------------------------------------------------------------
 const BLUE = "FF14308F";
 async function template(req, id) {
-  const g = await visible(req, id);
+  const g = await openGroup(req, id);
   const L = await lookupLists();
   const cols = columns();
   const wb = new ExcelJS.Workbook();
@@ -439,7 +517,7 @@ async function checkRow(req, g, payload, problems) {
 
 /** POST /:id/preview (the xlsx in req.file): every row checked like New Booking would, nothing saved. */
 async function preview(req, id) {
-  const g = await visible(req, id);
+  const g = await openGroup(req, id);
   if (!req.file?.buffer) throw fieldsError({ file: "Choose the Excel sheet to upload." });
   const sheet = await readSheet(req.file.buffer);
   if (!sheet.length) throw fieldsError({ file: "The sheet has no booking rows." });
@@ -465,7 +543,7 @@ async function preview(req, id) {
 
 /** POST /:id/upload { rows: [{ rowNo, payload }] }: the approved rows become bookings of the group, each in its own transaction. */
 async function upload(req, id) {
-  const g = await visible(req, id);
+  const g = await openGroup(req, id);
   const chosen = Array.isArray(req.body?.rows) ? req.body.rows : [];
   if (!chosen.length) throw fieldsError({ rows: "Select at least one row to upload." });
   if (chosen.length > G.maxRows) throw fieldsError({ rows: `At most ${G.maxRows} rows can be uploaded at a time.` });
@@ -490,4 +568,4 @@ async function upload(req, id) {
   return { created, failed };
 }
 
-module.exports = { create, createInGroup, list, get, options, update, cancelBookings, bookings, removeBookings, addBookings, template, preview, upload, readDate, readTime, columns };
+module.exports = { create, createInGroup, list, get, options, update, cancelBookings, supplierBookings, supplierExcel, allotSupplier, bookings, removeBookings, addBookings, template, preview, upload, readDate, readTime, columns };

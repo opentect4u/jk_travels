@@ -10,6 +10,7 @@ const extras = async (id, tx) =>
      bd.next_move_km AS "nextMoveKm", bd.next_move_hr AS "nextMoveHr", bd.next_move AS "nextMove", (SELECT btrim(ci.city) FROM public.md_city ci WHERE ci.city_id = bd.city_id) AS "cityName",
      (SELECT btrim(sv.vendor_name) FROM public.md_vendor_details sv WHERE sv.vendor_details_id = bd.vendor_details_id) AS "supplierName",
      (SELECT COALESCE(json_agg(json_build_object('name', p.name, 'mobile', COALESCE(p.contact_no, '')) ORDER BY p.booking_passengers_details_id), '[]'::json) FROM public.td_booking_passengers_details p WHERE p.booking_details_id = bd.booking_details_id) AS "guestList",
+     COALESCE((SELECT btrim(dd.name) FROM public.td_booking_driver_details dd WHERE dd.booking_details_id = bd.booking_details_id ORDER BY dd.booking_driver_details_id DESC LIMIT 1), '') AS "driverName",
      btrim(vt.vehicle_type) AS "vehicleType", btrim(dt.duty_type_details) AS "dutyType", dt.duty_type_category_id AS "categoryId",
      COALESCE(NULLIF((SELECT dd.vehicle_no FROM public.td_booking_driver_details dd WHERE dd.booking_details_id = bd.booking_details_id ORDER BY dd.booking_driver_details_id DESC LIMIT 1), ''),
        (SELECT vc.vehicle_no FROM public.td_booking_vehicle_allotement va JOIN public.md_vendor_car_details vc ON vc.vendor_car_details_id = va.vendor_car_details_id
@@ -80,9 +81,11 @@ const savedOf = async (id, tx) => {
   const row = (await f_select(
     `s.booking_purchase_id AS id, to_char(s.start_date, 'YYYY-MM-DD') AS "startDate", to_char(s.end_date, 'YYYY-MM-DD') AS "endDate", s.start_time AS "startTimeId", s.end_time AS "endTimeId",
      s.garage_out_km::float AS "garageOutKm", s.garage_in_km::float AS "garageInKm", s.parking_amount::float AS parking, s.parking_attachment AS "parkingFile", s.toll_tax::float AS toll, s.toll_tax_attachment AS "tollFile",
-     s.releasing_place AS "releasingPlace", s.remarks, s.scanned_duty_slip AS "slipFile", s.vehicle_type_id AS "vehicleTypeId", s.duty_type_details_id AS "dutyTypeId", s.usage_day AS "usageDay", s.usage_hr AS "usageHr", s.usage_min AS "usageMin", s.usage_km::float AS "usageKm", s.add_value::float AS "addValue", s.discount::float AS discount, s.booking_purchase_invoice_id AS "invoiceId"`,
+     s.releasing_place AS "releasingPlace", s.remarks, s.scanned_duty_slip AS "slipFile", s.vehicle_type_id AS "vehicleTypeId", s.duty_type_details_id AS "dutyTypeId", s.min_hour AS "r_minHr", s.min_km AS "r_minKm", s.basic_rate AS "r_basicRate", s.extra_hour AS "r_extraHrRate", s.extra_km AS "r_extraKmRate", s.outstation_allowance AS "r_outstationAllowance", s.outstation_overnight_allowance AS "r_outstationOvernightAllowance", s.sunday_allowance AS "r_sundayAllowance", s.early_start_allowance AS "r_earlyStartAllowance", to_char(s.early_start_time, 'HH24:MI:SS') AS "r_earlyStartTime", s.night_allowance AS "r_nightAllowance", to_char(s.night_allowance_time, 'HH24:MI:SS') AS "r_nightAllowanceTime", s.driver_daily_allowance AS "r_driverDailyAllowance", s.over_time_per_hour AS "r_overTimePerHour", s.extra_duty_allowance AS "r_extraDutyAllowance", s.usage_day AS "usageDay", s.usage_hr AS "usageHr", s.usage_min AS "usageMin", s.usage_km::float AS "usageKm", s.add_value::float AS "addValue", s.discount::float AS discount, s.booking_purchase_invoice_id AS "invoiceId"`,
     "public.td_booking_purchase s", "s.booking_details_id = $1", "ORDER BY s.booking_purchase_id DESC LIMIT 1", [id], tx)).rows[0];
   if (!row) return null;
+  row.rates = {};
+  for (const key of Object.keys(row)) if (key.startsWith("r_")) { row.rates[key.slice(2)] = row[key]; delete row[key]; }
   const items = (await f_select("i.booking_purchase_billing_item_id AS id, i.billing_item_id AS \"billingItemId\", i.amount::float AS amount, i.attachment AS file, btrim(b.billing_item) AS label",
     "public.td_booking_purchase_billing_item i LEFT JOIN public.md_billing_item b ON b.billing_item_id = i.billing_item_id", "i.booking_details_id = $1", "ORDER BY i.booking_purchase_billing_item_id", [id], tx)).rows;
   return { ...row, items };

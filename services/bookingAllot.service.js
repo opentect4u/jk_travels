@@ -38,7 +38,7 @@ async function allottable(req, id) {
 /** Everything the dialog lists: the branch's own vehicles and drivers, and the suppliers (those serving the booking's city first). */
 async function options(req, id) {
   const b = await allottable(req, id);
-  const [vehicles, drivers, suppliers] = await Promise.all([Allot.ownVehicles(b), Allot.ownDrivers(b.branchId), Allot.suppliers(b.branchId, b.cityId)]);
+  const [vehicles, drivers, suppliers] = await Promise.all([Allot.ownVehicles(b), Allot.ownDrivers(b), Allot.suppliers(b.branchId, b.cityId)]);
   return { vehicleTypeId: b.vehicleTypeId, cityId: b.cityId, vehicles, drivers, suppliers };
 }
 
@@ -51,7 +51,7 @@ async function supplierDetails(req, id, supplierId) {
   return { vehicles, drivers };
 }
 
-/** Own vehicle + own driver. Body: { vehicleId, driverId }. A vehicle without a regular driver gets the chosen one as its driver, as in the old app. */
+/** Own vehicle + own driver. Body: { vehicleId, driverId }. The chosen driver always becomes the vehicle's regular driver in the vehicle master (when it is a change). */
 async function allotOwn(req, id) {
   const b = await allottable(req, id);
   const f = {};
@@ -63,10 +63,11 @@ async function allotOwn(req, id) {
 
   await withTransaction(async (tx) => {
     await Allot.markAllotted(b, { carType: 1, allotTypeId: vehicle.typeId, vendorId: 0 }, tx);
-    if (!vehicle.driverId) await Allot.setVehicleDriver(vehicle.id, driver.id, tx);
+    const driverChanged = vehicle.driverId !== driver.id;
+    if (driverChanged) await Allot.setVehicleDriver(vehicle.id, driver.id, tx);
     await Allot.insertVehicleRow(b, { own: true, vehicleId: vehicle.id, vendorCarId: 0 }, tx);
     await Allot.insertDriverRow(b, { own: true, driverId: driver.id, vendorDriverId: 0, vehicleNo: vehicle.carNo, name: driver.name, phone: driver.phone, phone2: driver.phone2 }, tx);
-    await Booking.insertActivity(b.id, `${b.re ? A.reallotOwn : A.allotOwn} ${vehicle.carNo} - ${driver.name} (${driver.phone})`.slice(0, 250), employeeOf(req), tx);
+    await Booking.insertActivity(b.id, `${b.re ? A.reallotOwn : A.allotOwn} ${vehicle.carNo} - ${driver.name} (${driver.phone})${driverChanged ? `; ${driver.name} is now the regular driver of ${vehicle.carNo}` : ""}`.slice(0, 250), employeeOf(req), tx);
   });
   return { id: b.id };
 }
@@ -160,12 +161,16 @@ async function supplierPartsOptions(req, id) {
 
 /**
  * Sets (or changes) the vehicle and driver of a booking that is already allotted to a supplier. Body: { vehicle?, driver? } as in allotSupplier.
- * Both parts are written again as sent, so the dialog sends what is on the booking now for the part the user leaves alone.
+ * Both the vehicle and the driver are required (existing ones of the supplier or new ones).
  */
 async function setSupplierParts(req, id) {
   const { b, supplier } = await supplierAllotted(req, id);
   const { vehicle, newVehicle, driver, newDriver } = await pickParts(supplier, req.body || {});
-  if (!vehicle && !newVehicle && !driver && !newDriver) throw fieldsError({ "vehicle.id": "Choose a vehicle or a driver." });
+  // the vehicle and the driver are both required here, in one go (an allotment to a supplier may start without them, a dispatch may not)
+  const missing = {};
+  if (!vehicle && !newVehicle) missing["vehicle.id"] = "Choose the vehicle.";
+  if (!driver && !newDriver) missing["driver.id"] = "Choose the driver.";
+  if (Object.keys(missing).length) throw fieldsError(missing);
   const sup = { id: supplier.id, branchId: b.branchId };
   await withTransaction(async (tx) => {
     const vendorCarId = vehicle ? vehicle.id : newVehicle ? await Vehicle.insert(sup, newVehicle, tx) : 0;

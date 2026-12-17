@@ -8,12 +8,21 @@ const idOf = (raw) => {
   return id;
 };
 
-const options = async (req, res) => ok(res, Service.options());
+const options = async (req, res) => ok(res, await Service.options(req));
 const update = async (req, res) => ok(res, await Service.update(req, idOf(req.params.id)));
 const cancelBookings = async (req, res) => ok(res, await Service.cancelBookings(req, idOf(req.params.id)));
 const bookings = async (req, res) => ok(res, await Service.bookings(req, idOf(req.params.id)));
 const removeBookings = async (req, res) => ok(res, await Service.removeBookings(req, idOf(req.params.id)));
 const addBookings = async (req, res) => ok(res, await Service.addBookings(req, idOf(req.params.id)));
+const supplierBookings = async (req, res) => ok(res, await Service.supplierBookings(req, idOf(req.params.id)));
+const allotSupplier = async (req, res) => ok(res, await Service.allotSupplier(req, idOf(req.params.id)));
+const supplierExcel = async (req, res) => {
+  const { buffer, fileName } = await Service.supplierExcel(req, idOf(req.params.id));
+  res.setHeader("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+  res.setHeader("Content-Disposition", `attachment; filename="${fileName}"`);
+  res.setHeader("Cache-Control", "no-store");
+  res.end(buffer);
+};
 const list = async (req, res) => ok(res, await Service.list(req));
 const get = async (req, res) => ok(res, await Service.get(req, idOf(req.params.id)));
 const create = async (req, res) => ok(res, await Service.create(req), 201);
@@ -27,4 +36,4 @@ const template = async (req, res) => {
   res.end(buffer);
 };
 
-module.exports = { list, get, create, preview, upload, template, options, update, cancelBookings, bookings, removeBookings, addBookings };
+module.exports = { supplierBookings, supplierExcel, allotSupplier, list, get, create, preview, upload, template, options, update, cancelBookings, bookings, removeBookings, addBookings };

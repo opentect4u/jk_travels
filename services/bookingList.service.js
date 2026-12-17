@@ -25,18 +25,27 @@ const idList = (raw) => [...new Set(str(raw).split(",").map(posInt).filter(Boole
 /** Typed values joined by `sep` -> trimmed, non-empty, each once, cut to U.maxGuestFilterLength. */
 const textList = (raw, sep) => [...new Set(str(raw).split(sep).map((x) => x.trim().slice(0, U.maxGuestFilterLength)).filter(Boolean))].slice(0, U.maxFilterValues);
 
+/** The dates a tab opens with (config tab.range): from = today or the first day of (month + fromMonths), to = the last day of (month + toMonths). */
+function tabFrame(tab, now = today()) {
+  const [y, m] = now.split("-").map(Number);
+  const iso = (d) => d.toISOString().slice(0, 10);
+  const { fromMonths, toMonths } = tab.range;
+  return { from: fromMonths === null ? now : iso(new Date(Date.UTC(y, m - 1 + fromMonths, 1))), to: iso(new Date(Date.UTC(y, m - 1 + toMonths + 1, 0))) };
+}
+
 /** The date frame and filters of a list request. Anything wrong is a 400 with the field name. */
 function filtersOf(query) {
   const f = {};
-  const from = str(query.from) || today();
+  const tab = U.tabs.find((t) => t.value === (str(query.tab) || U.tabs[0].value));
+  const dflt = tab ? tabFrame(tab) : { from: today(), to: today() };
+  const from = str(query.from) || dflt.from;
   if (!isRealDate(from)) f.from = "Choose a valid from date.";
-  const to = str(query.to) || (f.from ? "" : addDays(from, U.defaultDays - 1));
+  const to = str(query.to) || (f.from ? "" : dflt.to);
   if (!isRealDate(to)) f.to = "Choose a valid to date.";
   if (!f.from && !f.to) {
     if (to < from) f.to = "The to date cannot be before the from date.";
     else if (daysBetween(from, to) + 1 > U.maxRangeDays) f.to = `Choose at most ${U.maxRangeDays} days.`;
   }
-  const tab = U.tabs.find((t) => t.value === (str(query.tab) || U.tabs[0].value));
   if (!tab) f.tab = "Choose one of the tabs.";
   if (Object.keys(f).length) throw fieldsError(f);
   return {
@@ -71,7 +80,7 @@ async function formOptions(req) {
   const from = today();
   return {
     divisions, suppliers, groups, cities, vehicleTypes, labels, statuses: U.statuses, tabs: U.tabs.map(({ value, label }) => ({ value, label })),
-    from, to: addDays(from, U.defaultDays - 1), maxRangeDays: U.maxRangeDays, soonMinutes: U.soonMinutes, refreshSeconds: U.refreshSeconds,
+    from, to: addDays(from, U.defaultDays - 1), frames: Object.fromEntries(U.tabs.map((t) => [t.value, tabFrame(t, from)])), maxRangeDays: U.maxRangeDays, soonMinutes: U.soonMinutes, refreshSeconds: U.refreshSeconds,
     maxGuests: B.maxGuests, phoneDigits: B.phoneDigits, maxLength: { ...B.maxLength, ...U.maxLength }, startDate: { today: from },
     showBranch: req.auth.scope.mode === config.scope.GLOBAL,
   };
@@ -403,7 +412,7 @@ async function detailsOptions(req, id) {
   const b = await allottedBooking(req, id);
   const [flags, who] = await Promise.all([List.notifyFlags(b.divisionId), List.allotmentContacts(b.id)]);
   return {
-    bookingNo: b.bookingNo, message: detailsText(b), channels: { other: flags.other },
+    bookingNo: b.bookingNo, message: detailsText(b), ownCar: b.supplier === null, channels: { other: flags.other },
     supplier: who.supplier ? { name: who.supplier.name, phone: who.supplier.phone || "", email: who.supplier.email || "" } : null,
     driver: who.driver ? { name: who.driver.name, phone: who.driver.phone || "", email: who.driver.email || "" } : null,
     maxLength: B.maxLength,
@@ -416,9 +425,9 @@ async function sendDetails(req, id) {
   const body = req.body || {};
   const errors = {};
   const chosen = [];
-  if (body.supplier && who.supplier) chosen.push({ kind: "supplier", name: who.supplier.name, phone: who.supplier.phone || "", email: who.supplier.email || "", want: wantOf(body, "supplier") });
+  if (body.supplier && who.supplier && b.supplier !== null) chosen.push({ kind: "supplier", name: who.supplier.name, phone: who.supplier.phone || "", email: who.supplier.email || "", want: wantOf(body, "supplier") });
   if (body.driver && who.driver) chosen.push({ kind: "driver", name: who.driver.name, phone: who.driver.phone || "", email: who.driver.email || "", want: wantOf(body, "driver") });
-  chosen.push(...parseOthers(body, errors));
+  if (b.supplier !== null) chosen.push(...parseOthers(body, errors)); // an own-vehicle booking goes to its driver only
   if (Object.keys(errors).length) throw fieldsError(errors);
   if (!chosen.length) throw fieldsError({ recipients: "Choose at least one person to send the guest details to." });
 

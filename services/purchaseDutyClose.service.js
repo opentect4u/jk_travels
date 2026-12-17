@@ -19,6 +19,7 @@ const { withTransaction } = require("../models/MasterModule");
 const { AppError } = require("../utils/errors");
 const { scopeFilter } = require("../utils/scope");
 const Bill = require("../utils/dutyBill");
+const Rates = require("../utils/dutyRates");
 const { calculate, usageDays, usageHours, hoursAndMinutes } = require("../utils/purchaseCalc");
 
 const D = config.purchaseDuties;
@@ -53,8 +54,8 @@ async function form(req, id, edit = false) {
   const r = (await Close.rateFor(x.vendorId, b.startDate, b.cityId, b.vehicleTypeId, b.dutyTypeId)) ?? {};
   return {
     booking: {
-      id: b.id, bookingNo: b.bookingNo, customer: b.customer, division: b.division, startDate: b.startDate, endDate: b.endDate, reportingTimeId: b.reportingTimeId, dropTimeId: b.dropTimeId,
-      reportingAddress: b.reportingAddress, dropAddress: b.dropAddress, vehicleTypeId: b.vehicleTypeId, dutyTypeId: b.dutyTypeId, vehicleType: x.vehicleType, dutyType: x.dutyType, vehicleNo: x.vehicleNo,
+      id: b.id, bookingNo: b.bookingNo, customer: b.customer, division: b.division, startDate: b.startDate, endDate: b.endDate, reportingTimeId: b.reportingTimeId, dropTimeId: b.dropTimeId, garageStartTimeId: BookingService.garageStartTimeId(L, b),
+      reportingAddress: b.reportingAddress, dropAddress: b.dropAddress, vehicleTypeId: b.vehicleTypeId, dutyTypeId: b.dutyTypeId, vehicleType: x.vehicleType, dutyType: x.dutyType, vehicleNo: x.vehicleNo, driverName: x.driverName ?? "",
       guests: b.guests ?? [], otherValue: x.salesValue, supplier: x.supplierName ?? "",
       detail: {
         city: x.cityName ?? "", bookedBy: [b.personName, b.personPhone && `(${b.personPhone})`].filter(Boolean).join(" "), guestList: x.guestList ?? [],
@@ -67,7 +68,8 @@ async function form(req, id, edit = false) {
       },
     },
     options: { reportingTimes: L.reportingTimes, dropTimes: L.dropTimes, vehicleTypes: L.vehicleTypes, dutyTypes: L.dutyTypes, billingItems: await SalesClose.billingItems() },
-    saved: saved && { ...saved, invoiceId: undefined, lastDayWave: "0" },
+    rates: Rates.shape(saved ? saved.rates : r), rateSource: saved ? "saved" : "master",
+    saved: saved && { ...saved, rates: undefined, invoiceId: undefined, lastDayWave: "0" },
     limits: { maxKm: D.maxKm, maxAmount: D.maxAmount, maxItems: D.maxBillingItems, maxLength: D.maxLength, maxFileBytes: D.closeUpload.kinds.slip.maxBytes },
   };
 }
@@ -79,6 +81,18 @@ const money = (raw, key, f, { required = true, max = D.maxAmount } = {}) => {
   if (!Number.isFinite(n) || n < 0 || n > max || Math.round(n * 100) / 100 !== n) { f[key] = `Enter a number from 0 to ${max} (at most 2 decimals).`; return 0; }
   return n;
 };
+
+/** The supplier's agreement rates for the chosen vehicle and duty type, or the saved slip's own while it is edited with the same choice ("saved"). Null when there is none. */
+async function resolveRates(b, x, vehicleTypeId, dutyTypeId, source) {
+  if (source === "saved") {
+    const old = await Close.savedOf(b.id);
+    if (old && old.vehicleTypeId === vehicleTypeId && old.dutyTypeId === dutyTypeId) {
+      const agreement = await Close.rateFor(x.vendorId, b.startDate, b.cityId, vehicleTypeId, dutyTypeId);
+      return { ...(agreement ?? {}), ...old.rates };
+    }
+  }
+  return Close.rateFor(x.vendorId, b.startDate, b.cityId, vehicleTypeId, dutyTypeId);
+}
 
 /** The typed values -> a checked input of the calculation (`f` collects the field errors). */
 async function readInput(b, x, body, f) {
@@ -118,9 +132,12 @@ async function readInput(b, x, body, f) {
   if (Object.keys(f).length) return null;
 
   // the rates: the supplier's agreement running on the trip's start date
-  const rates = await Close.rateFor(x.vendorId, b.startDate, b.cityId, vehicleTypeId, dutyTypeId);
-  if (!rates) { f.dutyTypeId = "There is no rate for this vehicle and duty type in the supplier's agreement."; return null; }
-  const pattern = rates.pattern || config.billingPattern.defaultId;
+  const resolved = await resolveRates(b, x, vehicleTypeId, dutyTypeId, str(body.rateSource));
+  if (!resolved) { f.dutyTypeId = "There is no rate for this vehicle and duty type in the supplier's agreement."; return null; }
+  const typed = Rates.applyOverrides(resolved, body.rates, D.maxAmount); // the user may change the editable rates; the fixed ones stay the agreement's
+  if (Object.keys(typed.errors).length) { Object.assign(f, typed.errors); return null; }
+  const rates = { ...resolved, ...typed.rates };
+  const pattern = resolved.pattern || config.billingPattern.defaultId;
 
   const sT = hhmm(startTime.label), eT = hhmm(endTime.label);
   const hours = usageHours(startDate, sT, endDate, eT);
@@ -138,10 +155,22 @@ async function readInput(b, x, body, f) {
 /** POST /close/price: the bill of what was typed, nothing saved. */
 async function price(req, id, edit = false) {
   const { b, x } = await closable(req, id, edit);
+  const body = req.body || {};
+  if (str(body.ratesOnly) === "1") return ratesOnly(b, x, body); // "Get price": the supplier's agreement rates for the chosen vehicle / duty type
   const f = {};
-  const i = await readInput(b, x, req.body || {}, f);
+  const i = await readInput(b, x, body, f);
   if (!i) throw fieldsError(f);
-  return { usageDay: i.usageDay, usageHours: i.usageHours, usageHoursText: hoursAndMinutes(i.usageHours), usageKm: i.usageKm, billingPattern: i.pattern, calc: i.calc, lines: Bill.startLines(i.calc, i.rates), fixed: { parking: i.parking, toll: i.toll, others: i.others } };
+  return { usageDay: i.usageDay, usageHours: i.usageHours, usageHoursText: hoursAndMinutes(i.usageHours), usageKm: i.usageKm, billingPattern: i.pattern, calc: i.calc, lines: Bill.startLines(i.calc, i.rates), fixed: { parking: i.parking, toll: i.toll, others: i.others }, rates: Rates.shape(i.rates) };
+}
+
+async function ratesOnly(b, x, body) {
+  const L = await Booking.lookups();
+  const vehicleTypeId = posInt(body.vehicleTypeId) || b.vehicleTypeId, dutyTypeId = posInt(body.dutyTypeId) || b.dutyTypeId;
+  if (!L.vehicleTypes.some((v) => v.id === vehicleTypeId)) throw fieldsError({ vehicleTypeId: "Select the vehicle type." });
+  if (!L.dutyTypes.some((d) => d.id === dutyTypeId)) throw fieldsError({ dutyTypeId: "Select the duty type." });
+  const r = await resolveRates(b, x, vehicleTypeId, dutyTypeId, str(body.rateSource));
+  if (!r) throw fieldsError({ dutyTypeId: "There is no rate for this vehicle and duty type in the supplier's agreement." });
+  return { rates: Rates.shape(r), source: str(body.rateSource) === "saved" ? "saved" : "master" };
 }
 
 /** POST /close | /edit (multipart): saved with the bill worked out again here. */
@@ -161,9 +190,9 @@ async function close(req, id, edit = false) {
     if (!i || Object.keys(f).length) throw fieldsError(f);
     for (const [kind, file] of Object.entries(files)) if (!(await stores[kind].hasValidSignature(file[0].filename))) throw fieldsError({ [kind]: "This file is not a valid PDF / image." });
     const name = (kind) => files[kind]?.[0]?.filename ?? (edit ? ({ parking: old.parkingFile, toll: old.tollFile, slip: old.slipFile })[kind] ?? "" : "");
-    // edit only: the user corrected the lines of the bill ("Get Price Edit"): the counts and rates typed replace the calculated ones
+    // the user corrected the lines of the bill after "Get Price" (add and edit): the counts and rates typed replace the calculated ones
     let ob = null;
-    if (edit && str(body.override)) {
+    if (str(body.override)) {
       ob = Bill.read(body.override, { parking: i.parking, toll: i.toll, others: i.others }, D.maxAmount);
       if (ob.errors) throw fieldsError(ob.errors);
     }

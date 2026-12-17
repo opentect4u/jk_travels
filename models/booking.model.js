@@ -26,7 +26,7 @@ const lookups = async (tx) => {
   const [reportingTimes, dropTimes, garageTimes, cities, vehicleTypes, dutyTypes, labels] = await Promise.all([
     one("reporting_time_id AS id, reporting_time AS label", "public.md_reporting_time", "", "ORDER BY reporting_time"),
     one("esimate_drop_time_id AS id, esimate_drop_time AS label", "public.md_esimate_drop_time", "", "ORDER BY esimate_drop_time"),
-    one("garage_before_time_id AS id, btrim(garage_before_time) AS label", "public.md_garage_before_time", "", "ORDER BY minute::int"),
+    one("garage_before_time_id AS id, btrim(garage_before_time) AS label, COALESCE(NULLIF(minute, '')::int, 0) AS minutes", "public.md_garage_before_time", "", "ORDER BY minute::int"),
     one("city_id AS id, btrim(city) AS label", "public.md_city", "status = '1'", "ORDER BY lower(btrim(city))"),
     one("vehicle_type_id AS id, btrim(vehicle_type) AS label", "public.md_vehicle_type", "status = '1'", "ORDER BY lower(btrim(vehicle_type))"),
     one(`duty_type_details_id AS id, btrim(duty_type_details) AS label, duty_type_category_id AS "categoryId", COALESCE(min_hr, 0) AS "minHr", COALESCE(min_km, 0) AS "minKm"`, "public.md_duty_type_details", "status = '1'", "ORDER BY duty_type_category_id, duty_type_details_id"),

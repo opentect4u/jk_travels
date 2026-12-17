@@ -23,14 +23,35 @@ const ownVehicles = async (b, tx) =>
      (SELECT b2.booking_no FROM public.td_booking_vehicle_allotement al
          JOIN public.td_booking_details b2 ON b2.booking_details_id = al.booking_details_id
         WHERE al.vendor_or_own_car = '1' AND al.vehicle_details_id = v.vehicle_details_id AND al.status = '1' AND al.booking_details_id <> $1
-          AND b2.status <> '8' AND COALESCE(b2.cancel, '0') = '0' AND al.start_date <= $4::date AND al.end_date >= $3::date
-        ORDER BY al.start_date LIMIT 1) AS "busyWith"`,
+          AND b2.status IN ('3', '4') AND COALESCE(b2.cancel, '0') = '0' AND al.start_date <= $4::date AND al.end_date >= $3::date
+        ORDER BY b2.status DESC, al.start_date LIMIT 1) AS "busyWith",
+     (SELECT b2.status FROM public.td_booking_vehicle_allotement al
+         JOIN public.td_booking_details b2 ON b2.booking_details_id = al.booking_details_id
+        WHERE al.vendor_or_own_car = '1' AND al.vehicle_details_id = v.vehicle_details_id AND al.status = '1' AND al.booking_details_id <> $1
+          AND b2.status IN ('3', '4') AND COALESCE(b2.cancel, '0') = '0' AND al.start_date <= $4::date AND al.end_date >= $3::date
+        ORDER BY b2.status DESC, al.start_date LIMIT 1) AS "busyStatus",
+     EXISTS (SELECT 1 FROM public.td_booking_vehicle_allotement al WHERE al.booking_details_id = $1 AND al.vendor_or_own_car = '1' AND al.vehicle_details_id = v.vehicle_details_id AND al.status = '1') AS "onThis"`,
     `public.md_vehicle_details v LEFT JOIN public.md_vehicle_type vt ON vt.vehicle_type_id = v.vehicle_type_id
        LEFT JOIN public.md_driver_details d ON d.driver_details_id = v.driver_details_id AND v.driver_details_id > 0`,
     "v.company_details_id = $2 AND v.status = '1'", "ORDER BY (v.vehicle_type_id = $5) DESC, lower(btrim(v.car_no))", [b.id, b.branchId, b.startDate, b.endDate, b.vehicleTypeId], tx)).rows;
 
-const ownDrivers = async (branchId, tx) =>
-  (await f_select(`driver_details_id AS id, btrim(name) AS name, contact_no1 AS phone`, "public.md_driver_details", "company_details_id = $1 AND status = '1'", "ORDER BY lower(btrim(name))", [branchId], tx)).rows;
+/** The branch's active own drivers with where each stands: `vehicles` = cars the driver is the regular driver of, `busyWith` = another live booking holding the driver on overlapping dates. */
+const ownDrivers = async (b, tx) =>
+  (await f_select(
+    `d.driver_details_id AS id, btrim(d.name) AS name, d.contact_no1 AS phone,
+     (SELECT string_agg(btrim(v.car_no), ', ' ORDER BY btrim(v.car_no)) FROM public.md_vehicle_details v WHERE v.driver_details_id = d.driver_details_id AND v.status = '1') AS vehicles,
+     (SELECT b2.booking_no FROM public.td_booking_driver_details dd
+         JOIN public.td_booking_details b2 ON b2.booking_details_id = dd.booking_details_id
+        WHERE dd.vendor_or_own_car = '1' AND dd.driver_details_id = d.driver_details_id AND dd.booking_details_id <> $2
+          AND b2.status IN ('3', '4') AND COALESCE(b2.cancel, '0') = '0' AND dd.start_date <= $4::date AND dd.end_date >= $3::date
+        ORDER BY b2.status DESC, dd.start_date LIMIT 1) AS "busyWith",
+     (SELECT b2.status FROM public.td_booking_driver_details dd
+         JOIN public.td_booking_details b2 ON b2.booking_details_id = dd.booking_details_id
+        WHERE dd.vendor_or_own_car = '1' AND dd.driver_details_id = d.driver_details_id AND dd.booking_details_id <> $2
+          AND b2.status IN ('3', '4') AND COALESCE(b2.cancel, '0') = '0' AND dd.start_date <= $4::date AND dd.end_date >= $3::date
+        ORDER BY b2.status DESC, dd.start_date LIMIT 1) AS "busyStatus",
+     EXISTS (SELECT 1 FROM public.td_booking_driver_details dd WHERE dd.booking_details_id = $2 AND dd.vendor_or_own_car = '1' AND dd.driver_details_id = d.driver_details_id) AS "onThis"`,
+    "public.md_driver_details d", "d.company_details_id = $1 AND d.status = '1'", "ORDER BY lower(btrim(d.name))", [b.branchId, b.id, b.startDate, b.endDate], tx)).rows;
 
 const ownVehicle = async (id, branchId, tx) =>
   (await f_select(`vehicle_details_id AS id, btrim(car_no) AS "carNo", vehicle_type_id AS "typeId", driver_details_id AS "driverId"`, "public.md_vehicle_details", "vehicle_details_id = $1 AND company_details_id = $2 AND status = '1'", "", [id, branchId], tx)).rows[0] || null;

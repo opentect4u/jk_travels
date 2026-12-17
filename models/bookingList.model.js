@@ -71,9 +71,9 @@ const ROW_COLS = `bd.booking_details_id AS id, bd.booking_no AS "bookingNo", bd.
   ${GUESTS_SQL} AS guests, ${LABELS_SQL} AS labels`;
 
 const SEARCHABLE = ["bd.booking_no", "c.company_name", "d.division_name", "bd.name", "bd.contact_no", "ci.city", "vt.vehicle_type", "v.vendor_name", "g.group_name", "g.event_name", GUEST_NAMES, ALLOT("vehicle_no"), ALLOT("name")];
-/** How far the garage-out time is from now, either way (seconds; NULL when the booking has no reporting time, so those come last). Ascending = the closest to the current time first. */
-const GARAGE_DISTANCE = `ABS(EXTRACT(EPOCH FROM (${DISPATCH_AT} - (now() AT TIME ZONE '${TZ_LITERAL}'))))`;
-const SORTABLE = { garage: GARAGE_DISTANCE, date: "bd.start_date", bookingNo: "bd.booking_no", customer: "lower(btrim(c.company_name))", city: "lower(btrim(ci.city))", status: "bd.status" };
+/** Default order of every booking list: the garage-out time itself, ascending (earliest first; a booking without a reporting time has no garage-out time and comes last). */
+const GARAGE_OUT = DISPATCH_AT;
+const SORTABLE = { garage: GARAGE_OUT, date: "bd.start_date", bookingNo: "bd.booking_no", customer: "lower(btrim(c.company_name))", city: "lower(btrim(ci.city))", status: "bd.status" };
 /** Within a day the earliest reporting time first; then newest booking. */
 const TIE_BREAKER = "rt.reporting_time ASC, bd.booking_details_id DESC";
 
