@@ -45,6 +45,14 @@ const rateFor = async (vendorId, date, cityId, vehicleTypeId, dutyTypeId, tx) =>
     "a.vendor_details_id = $1 AND a.from_date <= $2 AND a.to_date >= $2 AND rd.city_id IN ($3, 0) AND rd.vehicle_type_id = $4 AND ch.duty_type_details_id = $5 AND ch.status = '1'",
     "ORDER BY rd.city_id DESC, a.vendor_car_rate_agreement_id DESC, ch.vendor_car_rate_chart_details_id DESC LIMIT 1", [vendorId, date, cityId, vehicleTypeId, dutyTypeId], tx)).rows[0] || null;
 
+/** Vehicle type + duty type pairs with an APPLICABLE (status 1) rate in the supplier's agreement running on the date, for the city (or "all cities"). */
+const applicableChoices = async (vendorId, date, cityId, tx) =>
+  (await f_select(`DISTINCT rd.vehicle_type_id AS "vehicleTypeId", ch.duty_type_details_id AS "dutyTypeId"`,
+    `public.md_vendor_car_rate_agreement a
+       JOIN public.md_vendor_car_rate_details rd ON rd.vendor_car_rate_agreement_id = a.vendor_car_rate_agreement_id
+       JOIN public.md_vendor_car_rate_chart_details ch ON ch.vendor_car_rate_details_id = rd.vendor_car_rate_details_id`,
+    "a.vendor_details_id = $1 AND a.from_date <= $2 AND a.to_date >= $2 AND rd.city_id IN ($3, 0) AND ch.status = '1'", "", [vendorId, date, cityId], tx)).rows;
+
 /** The columns of td_booking_purchase that a close writes. */
 const COLS = [
   "company_details_id", "booking_details_id", "start_date", "end_date", "usage_day", "start_time", "end_time", "usage_time", "usage_hr", "usage_min",
@@ -97,4 +105,4 @@ const removePurchase = async (id, tx) => {
   await f_delete("public.td_booking_purchase", "booking_details_id = $1", [id], tx);
 };
 
-module.exports = { extras, usageOf, rateFor, insertPurchase, insertBillingItem, markClosed, savedOf, removePurchase };
+module.exports = { extras, usageOf, rateFor, applicableChoices, insertPurchase, insertBillingItem, markClosed, savedOf, removePurchase };

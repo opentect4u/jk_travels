@@ -1,5 +1,5 @@
 /**
- * The rates a duty slip is priced with (sales and purchase). Three are fixed by the agreement (minimum hours, minimum km, base rate); the rest the user may change
+ * The rates a duty slip is priced with (sales and purchase). Two are fixed (minimum hours, minimum km); the rest, the basic rate included, the user may change
  * on the close / edit duty screen before the bill is worked out. Nothing here touches the database.
  */
 const num = (v) => { const n = Number(v); return Number.isFinite(n) ? n : 0; };
@@ -7,9 +7,12 @@ const hhmm = (t) => String(t ?? "").slice(0, 5);
 
 /** key -> kind. "whole": whole number (the saved columns hold whole numbers), "decimal": 2 decimals (extra km rate), "time": HH:MM. */
 const EDITABLE = {
-  extraHrRate: "whole", extraKmRate: "decimal", outstationAllowance: "whole", outstationOvernightAllowance: "whole", sundayAllowance: "whole",
+  basicRate: "whole", extraHrRate: "whole", extraKmRate: "decimal", outstationAllowance: "whole", outstationOvernightAllowance: "whole", sundayAllowance: "whole",
   earlyStartAllowance: "whole", earlyStartTime: "time", nightAllowance: "whole", nightAllowanceTime: "time", driverDailyAllowance: "whole",
 };
+
+/** No agreement rate (or one without minimums): the minimum hours / km of the duty type master (`duty` = { minHr, minKm }) stand in. Rates already holding a minimum are kept. */
+const fillMinimums = (rates, duty) => ({ ...rates, minHr: num(rates?.minHr) || num(duty?.minHr), minKm: num(rates?.minKm) || num(duty?.minKm) });
 
 /** What the screen shows: every rate as a plain number / "HH:MM" (the fixed ones first). */
 const shape = (r) => ({
@@ -45,4 +48,4 @@ function applyOverrides(rates, raw, max) {
   return { rates: out, errors };
 }
 
-module.exports = { EDITABLE, shape, applyOverrides };
+module.exports = { EDITABLE, shape, applyOverrides, fillMinimums };

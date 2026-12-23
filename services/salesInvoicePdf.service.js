@@ -55,7 +55,10 @@ function draw(doc, v) {
   // customer + facts
   const leftW = W * 0.6 - 10, rightX = M + W * 0.6, rightW = W * 0.4 - 8;
   const stateLine = v.billState ? `${v.billState}${v.billStateCode ? ` (Code : ${String(v.billStateCode).padStart(2, "0")})` : ""}` : "";
-  const left = [["Customer", `${v.billName}${v.billDivision ? ` - ${v.billDivision}` : ""}`], ["Address", v.billAddress], ["State", stateLine], ["Phone", v.billPhone], ["GST No.", v.billGstin], ["PAN No.", v.billPan]].filter(([, t]) => t);
+  const b2c = v.invoiceType === "B2C";
+  const left = (b2c
+    ? [["Guest", v.billName], ["Address", v.billAddress], ["Phone", v.billPhone], ["GST No.", v.billGstin || "Un-Registered"], ["PAN No.", v.billPan || "Un-Registered"]]
+    : [["Customer", `${v.billName}${v.billDivision ? ` - ${v.billDivision}` : ""}`], ["Address", v.billAddress], ["State", stateLine], ["Phone", v.billPhone], ["GST No.", v.billGstin], ["PAN No.", v.billPan]]).filter(([, t]) => t);
   const right = [["Invoice No", v.invoiceNo], ["Invoice Date", dmy(v.invoiceDate)], v.dueDate && ["Due Date", dmy(v.dueDate)], (v.periodFrom || v.periodTo) && ["Period", `${dmy(v.periodFrom)} to ${dmy(v.periodTo)}`], v.poNumber && ["P.O. No", v.poNumber]].filter(Boolean);
   const heights = left.map(([, t]) => Math.max(11, high(t, leftW - 58, false, 9.5))), rh = right.map(([, t]) => Math.max(11, high(t, rightW - 70, true, 9.5)));
   const secH = Math.max(heights.reduce((a, b) => a + b + 2, 0), rh.reduce((a, b) => a + b + 2, 0)) + 10;

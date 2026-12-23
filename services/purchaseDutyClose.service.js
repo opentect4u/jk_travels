@@ -50,8 +50,13 @@ async function closable(req, id, edit = false) {
 async function form(req, id, edit = false) {
   const { b, x } = await closable(req, id, edit);
   const saved = edit ? await Close.savedOf(id) : null;
+  // First close only: the trip as the SALES close saved it is the starting point (one way: the sales side never reads purchase data, and an edit starts from the purchase's own saved slip).
+  const sales = edit ? null : await SalesClose.savedOf(id);
   const L = await Booking.lookups();
-  const r = (await Close.rateFor(x.vendorId, b.startDate, b.cityId, b.vehicleTypeId, b.dutyTypeId)) ?? {};
+  let vehicleTypeId = b.vehicleTypeId, dutyTypeId = b.dutyTypeId;
+  if (sales && (await Close.rateFor(x.vendorId, b.startDate, b.cityId, sales.vehicleTypeId, sales.dutyTypeId))) ({ vehicleTypeId, dutyTypeId } = sales); // only when the supplier's agreement has a rate for it
+  const found = await Close.rateFor(x.vendorId, b.startDate, b.cityId, vehicleTypeId, dutyTypeId);
+  const r = Rates.fillMinimums(found ?? {}, await Booking.dutyType(dutyTypeId)); // no agreement rate: the duty type master's minimum hours / km, everything else 0 and editable
   return {
     booking: {
       id: b.id, bookingNo: b.bookingNo, customer: b.customer, division: b.division, startDate: b.startDate, endDate: b.endDate, reportingTimeId: b.reportingTimeId, dropTimeId: b.dropTimeId, garageStartTimeId: BookingService.garageStartTimeId(L, b),
@@ -68,8 +73,15 @@ async function form(req, id, edit = false) {
       },
     },
     options: { reportingTimes: L.reportingTimes, dropTimes: L.dropTimes, vehicleTypes: L.vehicleTypes, dutyTypes: L.dutyTypes, billingItems: await SalesClose.billingItems() },
-    rates: Rates.shape(saved ? saved.rates : r), rateSource: saved ? "saved" : "master",
-    saved: saved && { ...saved, rates: undefined, invoiceId: undefined, lastDayWave: "0" },
+    rates: Rates.shape(saved ? saved.rates : r), rateSource: saved ? "saved" : "master", rateNote: saved || found ? null : NO_RATE_NOTE,
+    applicable: await Close.applicableChoices(x.vendorId, b.startDate, b.cityId),
+    saved: saved ? { ...saved, rates: undefined, invoiceId: undefined, lastDayWave: "0" } : sales && {
+      startDate: sales.startDate, endDate: sales.endDate, startTimeId: sales.startTimeId, endTimeId: sales.endTimeId, garageOutKm: sales.garageOutKm, garageInKm: sales.garageInKm,
+      parking: sales.parking, parkingFile: "", toll: sales.toll, tollFile: "", releasingPlace: sales.releasingPlace, remarks: sales.remarks, slipFile: "", vehicleTypeId, dutyTypeId, lastDayWave: "0", addValue: 0, discount: 0,
+      items: sales.items.map((i) => ({ id: 0, billingItemId: i.billingItemId, amount: i.amount, file: "", label: i.label })), // amounts only: the sales prices, add / discount and files are not carried over
+    },
+    // closed = the sales duty was closed (null on edit); fetched = the trip fields were filled from it
+    sales: { closed: edit ? null : !!sales, fetched: !!sales },
     limits: { maxKm: D.maxKm, maxAmount: D.maxAmount, maxItems: D.maxBillingItems, maxLength: D.maxLength, maxFileBytes: D.closeUpload.kinds.slip.maxBytes },
   };
 }
@@ -82,16 +94,19 @@ const money = (raw, key, f, { required = true, max = D.maxAmount } = {}) => {
   return n;
 };
 
-/** The supplier's agreement rates for the chosen vehicle and duty type, or the saved slip's own while it is edited with the same choice ("saved"). Null when there is none. */
+const NO_RATE_NOTE = "This vehicle and duty type has no rate in the supplier's agreement. The minimum hours and km come from the duty type master; enter the basic rate and the extra rates.";
+
+/**
+ * The supplier's agreement rates for the chosen vehicle and duty type, or the saved slip's own while it is edited with the same choice ("saved").
+ * With no agreement rate the duty type master's minimum hours / km stand in (rest 0, editable): { rates, found }.
+ */
 async function resolveRates(b, x, vehicleTypeId, dutyTypeId, source) {
+  const agreement = await Close.rateFor(x.vendorId, b.startDate, b.cityId, vehicleTypeId, dutyTypeId);
   if (source === "saved") {
     const old = await Close.savedOf(b.id);
-    if (old && old.vehicleTypeId === vehicleTypeId && old.dutyTypeId === dutyTypeId) {
-      const agreement = await Close.rateFor(x.vendorId, b.startDate, b.cityId, vehicleTypeId, dutyTypeId);
-      return { ...(agreement ?? {}), ...old.rates };
-    }
+    if (old && old.vehicleTypeId === vehicleTypeId && old.dutyTypeId === dutyTypeId) return { rates: { ...(agreement ?? {}), ...old.rates }, found: true };
   }
-  return Close.rateFor(x.vendorId, b.startDate, b.cityId, vehicleTypeId, dutyTypeId);
+  return { rates: Rates.fillMinimums(agreement ?? {}, await Booking.dutyType(dutyTypeId)), found: !!agreement };
 }
 
 /** The typed values -> a checked input of the calculation (`f` collects the field errors). */
@@ -132,8 +147,7 @@ async function readInput(b, x, body, f) {
   if (Object.keys(f).length) return null;
 
   // the rates: the supplier's agreement running on the trip's start date
-  const resolved = await resolveRates(b, x, vehicleTypeId, dutyTypeId, str(body.rateSource));
-  if (!resolved) { f.dutyTypeId = "There is no rate for this vehicle and duty type in the supplier's agreement."; return null; }
+  const resolved = (await resolveRates(b, x, vehicleTypeId, dutyTypeId, str(body.rateSource))).rates;
   const typed = Rates.applyOverrides(resolved, body.rates, D.maxAmount); // the user may change the editable rates; the fixed ones stay the agreement's
   if (Object.keys(typed.errors).length) { Object.assign(f, typed.errors); return null; }
   const rates = { ...resolved, ...typed.rates };
@@ -169,8 +183,7 @@ async function ratesOnly(b, x, body) {
   if (!L.vehicleTypes.some((v) => v.id === vehicleTypeId)) throw fieldsError({ vehicleTypeId: "Select the vehicle type." });
   if (!L.dutyTypes.some((d) => d.id === dutyTypeId)) throw fieldsError({ dutyTypeId: "Select the duty type." });
   const r = await resolveRates(b, x, vehicleTypeId, dutyTypeId, str(body.rateSource));
-  if (!r) throw fieldsError({ dutyTypeId: "There is no rate for this vehicle and duty type in the supplier's agreement." });
-  return { rates: Rates.shape(r), source: str(body.rateSource) === "saved" ? "saved" : "master" };
+  return { rates: Rates.shape(r.rates), source: str(body.rateSource) === "saved" ? "saved" : "master", note: r.found ? null : NO_RATE_NOTE };
 }
 
 /** POST /close | /edit (multipart): saved with the bill worked out again here. */

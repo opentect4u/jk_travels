@@ -56,6 +56,12 @@ const rateTreeRows = async (agreementId, tx) =>
     "rd.division_car_rate_agreement_id = $1 AND ch.status = '1'",
     "ORDER BY lower(btrim(ci.city)), lower(btrim(vt.vehicle_type)), dt.duty_type_category_id, dt.duty_type_details_id", [agreementId], tx)).rows;
 
+/** Vehicle type + duty type pairs that have an APPLICABLE (status 1) rate in the agreement for the city (or "all cities"). */
+const applicableChoices = async (agreementId, cityId, tx) =>
+  (await f_select(`DISTINCT rd.vehicle_type_id AS "vehicleTypeId", ch.duty_type_details_id AS "dutyTypeId"`,
+    `public.md_division_car_rate_details rd JOIN public.md_division_car_rate_chart_details ch ON ch.division_car_rate_details_id = rd.division_car_rate_details_id`,
+    "rd.division_car_rate_agreement_id = $1 AND rd.city_id IN ($2, 0) AND ch.status = '1'", "", [agreementId, cityId], tx)).rows;
+
 /** The price of one city + vehicle type + duty type inside an agreement, with the allowances of its rate set (null when none / not applicable). */
 const rateFor = async (agreementId, cityId, vehicleTypeId, dutyTypeId, tx) =>
   (await f_select(
@@ -185,7 +191,7 @@ const findForDocuments = async (id, scope, employeeId, minutes, tx) =>
     "public.td_booking_details b", `b.booking_details_id = $${scope.params.length + 1} AND ${scope.sql}`, "", [...scope.params, id, employeeId ?? 0, minutes], tx)).rows[0] || null;
 
 module.exports = {
-  divisionOptions, findDivision, guestAddresses, lookups, agreementOn, rateTreeRows, rateFor, dutyType, duplicateBookings,
+  divisionOptions, findDivision, guestAddresses, lookups, agreementOn, rateTreeRows, applicableChoices, rateFor, dutyType, duplicateBookings,
   searchPeople, searchGuests, phoneUsers, personById, personByNamePhone, updatePersonContact, guestById, guestByNamePhone, updateGuestContact, insertGuest,
   lastSequence, insertBooking, insertPassenger, insertLabel, insertActivity, findForDocuments,
 };

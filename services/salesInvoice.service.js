@@ -175,6 +175,30 @@ async function chosen(req, f, rawIds, invoiceId) {
   return ids.map((id) => found.find((b) => b.id === id));
 }
 
+const UNREGISTERED = "Un-Registered";
+/** B2C bill-to defaults from the chosen bookings: the first guest of the first booking (name, phone) and that booking's reporting address; PAN / GSTIN empty = Un-Registered. */
+function guestDefaults(bookings) {
+  const b = bookings[0] ?? {};
+  const g = (Array.isArray(b.guests) ? b.guests : []).find((x) => str(x?.name)) ?? null;
+  return { name: str(g?.name) || str(b.personName), address: str(b.reportingAddress), phone: str(g?.phone) || str(b.personPhone), pan: "", gstin: "" };
+}
+
+/** What the user typed for a B2C invoice's "to" block (guest name, reporting address, phone, PAN, GSTIN); "Un-Registered" or nothing in PAN / GSTIN is saved as empty. */
+function readGuest(body) {
+  const g = body.guest ?? {}, e = {};
+  const L = C.maxLength;
+  const take = (k, max, label) => { const v = str(g[k]); if (v.length > max) e[`guest.${k}`] = `At most ${max} characters.`; return v; };
+  const name = take("name", L.guestName), address = take("address", L.guestAddress), phone = take("phone", L.guestPhone);
+  const reg = (k, max) => { const v = take(k, max); return v.toLowerCase() === UNREGISTERED.toLowerCase() ? "" : v; };
+  const pan = reg("pan", L.guestPan).toUpperCase(), gstin = reg("gstin", L.guestGstin).toUpperCase();
+  if (!name) e["guest.name"] = "Enter the guest name.";
+  if (pan && !/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan)) e["guest.pan"] = "Enter a valid PAN (like ABCDE1234F) or leave it as Un-Registered.";
+  if (gstin && !/^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z][0-9A-Z]Z[0-9A-Z]$/.test(gstin)) e["guest.gstin"] = "Enter a valid GSTIN or leave it as Un-Registered.";
+  if (Object.keys(e).length) throw fieldsError(e);
+  return { name, address, phone, pan, gstin };
+}
+const typeOf = (body, fallback = "B2B") => { const t = str(body.invoiceType).toUpperCase(); if (!t) return fallback; if (t !== "B2B" && t !== "B2C") throw fieldsError({ invoiceType: "Choose B2B or B2C." }); return t; };
+
 async function headerFor(req, f, bookings, tx) {
   await ownDivision(req, f);
   const [info, addresses] = await Promise.all([Inv.customerOf(f.customerId, f.divisionId, tx), Inv.addressesOf(f.divisionId, tx)]);
@@ -185,7 +209,7 @@ async function headerFor(req, f, bookings, tx) {
   const next = (await Inv.lastSequence(f.billingFrom, fy, tx)) + 1;
   const preferred = addresses.find((a) => a.cityId === f.cityId) ?? addresses[0] ?? null;
   return {
-    customer: { name: info.customer, division: info.division, phone: info.customerPhone ?? info.divisionPhone ?? "" },
+    customer: { name: info.customer, division: info.division, phone: info.customerPhone ?? info.divisionPhone ?? "" }, guest: guestDefaults(bookings), invoiceType: "B2B",
     addresses, addressId: preferred?.id ?? 0, billing: { value: bill.value, code: bill.code, label: bill.label },
     invoiceNo: invoiceNumber(bill.code, fy, next, C.numberDigits), invoiceDate, periodFrom: dates[0] ?? "", periodTo: dates[dates.length - 1] ?? "",
   };
@@ -294,6 +318,8 @@ async function create(req) {
   const body = req.body ?? {};
   const f = readFilters(body);
   const meta = readMeta(body);
+  const invoiceType = typeOf(body);
+  const guest = invoiceType === "B2C" ? readGuest(body) : null;
   const given = Array.isArray(body.bookings) ? body.bookings : [];
   const bookings = await chosen(req, f, given.map((b) => b?.id));
   const extras = extrasOf(body);
@@ -304,8 +330,11 @@ async function create(req) {
     const again = await Inv.eligible(bookingScope(req), f, cfgOf, { ids: bookings.map((b) => b.id), tx });
     if (again.length !== bookings.length) throw new AppError(409, "NOT_BILLABLE", "Some of the selected bookings were just billed or changed. Search again.");
     const blocks = await blocksFor(bookings, tx);
-    const address = await addressChoice(body, f.divisionId, tx);
+    const b2c = invoiceType === "B2C";
+    const address = b2c ? null : await addressChoice(body, f.divisionId, tx);
     const info = await Inv.customerOf(f.customerId, f.divisionId, tx);
+    const party = b2c ? { name: guest.name, division: "", address: guest.address, phone: guest.phone, pan: guest.pan, gstin: guest.gstin }
+      : { name: info.customer, division: info.division, address: address?.address ?? "", phone: info.customerPhone ?? info.divisionPhone ?? "", pan: address?.pan ?? "", gstin: address?.gstin ?? "" };
     const priced = buildLines(blocks, given, extras);
     const T = priced.totals;
 
@@ -320,7 +349,7 @@ async function create(req) {
     const invoiceId = await Inv.insertInvoice({
       company_details_id: branchId, billing_from: f.billingFrom, financial_year: fy, invoice_seq: seq, invoice_no: invoiceNo, invoice_date: meta.invoiceDate, due_date: meta.dueDate || null, period_from: meta.periodFrom || null, period_to: meta.periodTo || null,
       po_number: meta.poNumber, notes: meta.notes, company_customer_details_id: f.customerId, company_customer_division_details_id: f.divisionId, city_id: f.cityId, company_customer_division_address_details_id: address?.id ?? 0,
-      bill_name: info.customer, bill_division: info.division, bill_address: address?.address ?? "", bill_phone: info.customerPhone ?? info.divisionPhone ?? "", bill_pan: address?.pan ?? "", bill_gstin: address?.gstin ?? "",
+      bill_name: party.name, bill_division: party.division, bill_address: party.address, bill_phone: party.phone, bill_pan: party.pan, bill_gstin: party.gstin, invoice_type: invoiceType,
       taxable_total: T.taxable, non_taxable_total: T.nonTaxable, discount_total: T.discount, surcharge_total: T.surcharge, tax_total: T.tax, note_total: T.notes, advance_total: T.advance, round_off: T.roundOff,
       invoice_total: T.invoiceTotal, payable_total: T.payable, create_by: employeeOf(req),
     }, tx);
@@ -348,7 +377,8 @@ async function editHeader(base, tx) {
   const [info, addresses] = await Promise.all([Inv.customerOf(f.customerId, f.divisionId, tx), Inv.addressesOf(f.divisionId, tx)]);
   const bill = billingOf(base.billingFrom);
   return {
-    customer: { name: info.customer, division: info.division, phone: info.customerPhone ?? info.divisionPhone ?? "" },
+    customer: { name: info.customer, division: info.division, phone: info.customerPhone ?? info.divisionPhone ?? "" }, invoiceType: base.invoiceType ?? "B2B",
+    guest: base.invoiceType === "B2C" ? { name: base.billName, address: base.billAddress ?? "", phone: base.billPhone ?? "", pan: base.billPan ?? "", gstin: base.billGstin ?? "" } : null,
     addresses, addressId: addresses.some((a) => a.id === base.addressId) ? base.addressId : addresses[0]?.id ?? 0, billing: { value: bill.value, code: bill.code, label: bill.label },
     invoiceNo: base.invoiceNo, invoiceDate: base.invoiceDate, periodFrom: base.periodFrom ?? "", periodTo: base.periodTo ?? "",
   };
@@ -365,6 +395,7 @@ async function editData(req, id) {
   if (bookings.length !== ids.length) throw new AppError(409, "NOT_EDITABLE", "A booking of this invoice is no longer a closed duty (its duty slip was reopened or the booking cancelled), so the invoice cannot be edited. Cancel it instead.");
   const ordered = ids.map((x) => bookings.find((b) => b.id === x));
   const [blocks, saved, header] = await Promise.all([blocksFor(ordered), Inv.savedLines(id), editHeader(base)]);
+  header.guest = header.guest ?? guestDefaults(ordered); // switching a B2B invoice to B2C starts from the first guest
 
   // what the user changed on top of the duty slip, per booking row
   const edits = {}, guestNames = {};
@@ -391,7 +422,7 @@ async function editData(req, id) {
     invoiceNo: base.invoiceNo, bookingIds: ids,
     filters: { billingFrom: base.billingFrom, customerId: String(src.customerId), divisionId: String(src.divisionId), cityId: String(src.cityId), groupId: "", guestId: "", ...frame },
     billTo: { customerId: base.customerId, divisionId: base.divisionId },
-    meta: { addressId: header.addressId, invoiceDate: base.invoiceDate, dueDate: base.dueDate ?? "", periodFrom: base.periodFrom ?? "", periodTo: base.periodTo ?? "", poNumber: base.poNumber },
+    invoiceType: base.invoiceType ?? "B2B", meta: { addressId: header.addressId, invoiceDate: base.invoiceDate, dueDate: base.dueDate ?? "", periodFrom: base.periodFrom ?? "", periodTo: base.periodTo ?? "", poNumber: base.poNumber },
     notes: base.notes, draft: { header, blocks }, edits, guestNames, extras,
   };
 }
@@ -402,6 +433,7 @@ async function previewEdit(req, id) {
   const f = await filtersOf(base);
   const bookings = await chosen(req, f, req.body?.bookingIds, id);
   const [header, blocks] = await Promise.all([editHeader(base), blocksFor(bookings)]);
+  header.guest = header.guest ?? guestDefaults(bookings);
   return { header, blocks };
 }
 
@@ -413,6 +445,10 @@ async function update(req, id) {
   const extras = extrasOf(body);
   return withTransaction(async (tx) => {
     const base = await editable(req, id, tx, true);
+    const baseType = base.invoiceType ?? "B2B";
+    const invoiceType = typeOf(body, baseType);
+    const b2c = invoiceType === "B2C";
+    const guest = b2c ? readGuest(body) : null;
     const f = await filtersOf(base, tx);
     const billing = billingOf(body.billingFrom) ?? billingOf(base.billingFrom); // the invoice may be issued by the other company; the bookings stay as they are
     if (str(body.billingFrom) && !billingOf(body.billingFrom)) throw fieldsError({ billingFrom: "Choose the billing company." });
@@ -425,7 +461,7 @@ async function update(req, id) {
     const blocks = await blocksFor(bookings, tx);
     // BILL TO: the company, division and address printed on the invoice; the bookings keep their own customer
     const billCustomerId = posInt(body.billCustomerId) || base.customerId, billDivisionId = posInt(body.billDivisionId) || base.divisionId;
-    const billChanged = billCustomerId !== base.customerId || billDivisionId !== base.divisionId;
+    const billChanged = !b2c && (billCustomerId !== base.customerId || billDivisionId !== base.divisionId || baseType === "B2C");
     let bill = { customerId: base.customerId, divisionId: base.divisionId, name: base.billName, division: base.billDivision, phone: base.billPhone };
     if (billChanged) {
       const d = await Booking.findDivision(billDivisionId, scopeFilter(req, "d.company_details_id"), tx);
@@ -433,7 +469,8 @@ async function update(req, id) {
       const info = await Inv.customerOf(billCustomerId, billDivisionId, tx);
       bill = { customerId: billCustomerId, divisionId: billDivisionId, name: info.customer, division: info.division, phone: info.customerPhone ?? info.divisionPhone ?? "" };
     }
-    const address = await addressChoice(body, bill.divisionId, tx);
+    if (b2c) bill = { customerId: base.customerId, divisionId: base.divisionId, name: guest.name, division: "", phone: guest.phone };
+    const address = b2c ? null : await addressChoice(body, bill.divisionId, tx);
     const priced = buildLines(blocks, given, extras);
     const T = priced.totals;
 
@@ -457,8 +494,8 @@ async function update(req, id) {
     }
     const ok = await Inv.rewriteInvoice(id, {
       invoice_date: meta.invoiceDate, due_date: meta.dueDate || null, period_from: meta.periodFrom || null, period_to: meta.periodTo || null, po_number: meta.poNumber, notes: meta.notes,
-      company_customer_details_id: bill.customerId, company_customer_division_details_id: bill.divisionId, city_id: billChanged && address?.cityId ? address.cityId : base.cityId, bill_name: bill.name, bill_division: bill.division, bill_phone: bill.phone,
-      company_customer_division_address_details_id: address?.id ?? 0, bill_address: address?.address ?? "", bill_pan: address?.pan ?? "", bill_gstin: address?.gstin ?? "",
+      company_customer_details_id: bill.customerId, company_customer_division_details_id: bill.divisionId, city_id: billChanged && baseType === "B2B" && address?.cityId ? address.cityId : base.cityId, bill_name: bill.name, bill_division: bill.division, bill_phone: bill.phone,
+      company_customer_division_address_details_id: address?.id ?? 0, bill_address: b2c ? guest.address : address?.address ?? "", bill_pan: b2c ? guest.pan : address?.pan ?? "", bill_gstin: b2c ? guest.gstin : address?.gstin ?? "", invoice_type: invoiceType,
       taxable_total: T.taxable, non_taxable_total: T.nonTaxable, discount_total: T.discount, surcharge_total: T.surcharge, tax_total: T.tax, note_total: T.notes, advance_total: T.advance, round_off: T.roundOff,
       invoice_total: T.invoiceTotal, payable_total: T.payable,
     }, employeeOf(req), tx);
@@ -468,7 +505,8 @@ async function update(req, id) {
     for (const bid of added) await Booking.insertActivity(bid, `${C.activity.bookingAdded}: ${base.invoiceNo}`, employeeOf(req), tx);
     for (const bid of removed) await Booking.insertActivity(bid, `${C.activity.bookingTaken}: ${base.invoiceNo}`, employeeOf(req), tx);
     const parts = [`${C.activity.edited}: value ${base.total.toFixed(2)} to ${T.invoiceTotal.toFixed(2)}`];
-    if (billChanged) parts.push(`bill to ${base.billName}${base.billDivision ? ` - ${base.billDivision}` : ""} changed to ${bill.name}${bill.division ? ` - ${bill.division}` : ""}`);
+    if (invoiceType !== baseType) parts.push(`invoice type ${baseType} changed to ${invoiceType}`);
+    if (billChanged && !b2c) parts.push(`bill to ${base.billName}${base.billDivision ? ` - ${base.billDivision}` : ""} changed to ${bill.name}${bill.division ? ` - ${bill.division}` : ""}`);
     if (invoiceNo !== base.invoiceNo) parts.push(`billing company ${billingOf(base.billingFrom).company.name} to ${billing.company.name}, number ${base.invoiceNo} to ${invoiceNo}`);
     if (added.length) parts.push(`${added.length} booking(s) added`);
     if (removed.length) parts.push(`${removed.length} booking(s) taken off`);

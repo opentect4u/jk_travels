@@ -30,7 +30,7 @@ const ROW_COLS = `bd.booking_details_id AS id, bd.booking_no AS "bookingNo", bd.
   bd.company_customer_details_id AS "customerId", bd.company_customer_division_details_id AS "divisionId", bd.city_id AS "cityId", bd.bill_to AS "billTo",
   to_char(s.start_date, 'YYYY-MM-DD') AS "startDate", to_char(s.end_date, 'YYYY-MM-DD') AS "endDate", btrim(rt.reporting_time) AS "startTime", btrim(dr.esimate_drop_time) AS "endTime",
   s.usage_day AS "usageDay", s.usage_hr AS "usageHr", s.usage_min AS "usageMin", s.usage_km::float AS "usageKm",
-  btrim(c.company_name) AS customer, btrim(d.division_name) AS division, bd.name AS "personName", bd.contact_no AS "personPhone", NULLIF(btrim(bd.email), '') AS "personEmail", NULLIF(btrim(bd.booking_id), '') AS "personExternalId",
+  btrim(c.company_name) AS customer, btrim(d.division_name) AS division, bd.reporting_address AS "reportingAddress", bd.name AS "personName", bd.contact_no AS "personPhone", NULLIF(btrim(bd.email), '') AS "personEmail", NULLIF(btrim(bd.booking_id), '') AS "personExternalId",
   (SELECT COALESCE(json_agg(json_build_object('name', p.name, 'phone', p.contact_no, 'email', p.email, 'externalId', p.guest_id) ORDER BY p.booking_passengers_details_id), '[]'::json)
      FROM public.td_booking_passengers_details p WHERE p.booking_details_id = bd.booking_details_id) AS guests,
   btrim(ci.city) AS city, NULLIF(btrim(s.booking_vehicle_no), '') AS "vehicleNo", COALESCE(btrim(avt.vehicle_type), NULLIF(btrim(s.booking_vehicle_type), '')) AS "usedVehicleType",
@@ -130,7 +130,7 @@ const lockNumbers = (tx) => f_select("pg_advisory_xact_lock(hashtext('sales-invo
 
 // ---- save -------------------------------------------------------------------------------------------------------------------------------
 const HEADER_COLS = ["company_details_id", "billing_from", "financial_year", "invoice_seq", "invoice_no", "invoice_date", "due_date", "period_from", "period_to", "po_number", "notes",
-  "company_customer_details_id", "company_customer_division_details_id", "city_id", "company_customer_division_address_details_id", "bill_name", "bill_division", "bill_address", "bill_phone", "bill_pan", "bill_gstin",
+  "company_customer_details_id", "company_customer_division_details_id", "city_id", "company_customer_division_address_details_id", "bill_name", "bill_division", "bill_address", "bill_phone", "bill_pan", "bill_gstin", "invoice_type",
   "taxable_total", "non_taxable_total", "discount_total", "surcharge_total", "tax_total", "note_total", "advance_total", "round_off", "invoice_total", "payable_total", "create_by"];
 
 const insertInvoice = async (row, tx) =>
@@ -162,7 +162,7 @@ const invoiceById = async (id, scope, tx) => {
   const head = (await f_select(
     `i.sales_invoice_id AS id, i.invoice_no AS "invoiceNo", i.billing_from AS "billingFrom", to_char(i.invoice_date, 'YYYY-MM-DD') AS "invoiceDate", to_char(i.due_date, 'YYYY-MM-DD') AS "dueDate",
      to_char(i.period_from, 'YYYY-MM-DD') AS "periodFrom", to_char(i.period_to, 'YYYY-MM-DD') AS "periodTo", i.po_number AS "poNumber", i.notes, i.status,
-     i.bill_name AS "billName", i.bill_division AS "billDivision", i.bill_address AS "billAddress", i.bill_phone AS "billPhone", i.bill_pan AS "billPan", i.bill_gstin AS "billGstin",
+     i.bill_name AS "billName", i.bill_division AS "billDivision", i.bill_address AS "billAddress", i.bill_phone AS "billPhone", i.bill_pan AS "billPan", i.bill_gstin AS "billGstin", i.invoice_type AS "invoiceType",
      i.taxable_total::float AS "taxable", i.non_taxable_total::float AS "nonTaxable", i.discount_total::float AS discount, i.surcharge_total::float AS surcharge, i.tax_total::float AS tax,
      i.note_total::float AS "notesTotal", i.advance_total::float AS advance, i.round_off::float AS "roundOff", i.invoice_total::float AS total, i.payable_total::float AS payable,
      btrim(st.state_name) AS "billState", st.state_code AS "billStateCode", btrim(b.company_name) AS "branchName", NULLIF(btrim(b.registered_address), '') AS "branchAddress", NULLIF(btrim(b.contact_no), '') AS "branchPhone", NULLIF(btrim(b.email), '') AS "branchEmail", NULLIF(btrim(b.gst_no), '') AS "branchGstin", NULLIF(btrim(b.pan_no), '') AS "branchPan"`,
@@ -207,7 +207,7 @@ const listPage = async (scope, f, q, tx) => {
   const sums = (await f_select(`COUNT(*)::int AS total, COALESCE(SUM(i.taxable_total + i.non_taxable_total) FILTER (WHERE i.status = '1'), 0)::float AS taxable, COALESCE(SUM(i.tax_total) FILTER (WHERE i.status = '1'), 0)::float AS tax, COALESCE(SUM(i.invoice_total) FILTER (WHERE i.status = '1'), 0)::float AS amount, COALESCE(SUM(i.settled_amount) FILTER (WHERE i.status = '1'), 0)::float AS received, COALESCE(SUM(i.payable_total - i.settled_amount) FILTER (WHERE i.status = '1'), 0)::float AS balance`, LIST_FROM, cond, "", params, tx)).rows[0];
   const limit = add(q.pageSize), offset = add(q.offset);
   const rows = (await f_select(
-    `i.sales_invoice_id AS id, i.invoice_no AS "invoiceNo", i.billing_from AS "billingFrom", i.status, i.bill_name AS customer, i.bill_division AS division, i.bill_gstin AS gstin, btrim(ci.city) AS city,
+    `i.sales_invoice_id AS id, i.invoice_no AS "invoiceNo", i.billing_from AS "billingFrom", i.status, i.invoice_type AS "invoiceType", i.bill_name AS customer, i.bill_division AS division, i.bill_gstin AS gstin, btrim(ci.city) AS city,
      to_char(i.invoice_date, 'YYYY-MM-DD') AS "invoiceDate", to_char(i.due_date, 'YYYY-MM-DD') AS "dueDate", (i.taxable_total + i.non_taxable_total)::float AS taxable, i.tax_total::float AS tax, i.invoice_total::float AS total,
      i.payable_total::float AS payable, i.settled_amount::float AS received, (i.payable_total - i.settled_amount)::float AS balance, (i.settled_amount > 0) AS settled,
      (SELECT s.settlement_no FROM public.td_sales_settlement_item x JOIN public.td_sales_settlement s ON s.sales_settlement_id = x.sales_settlement_id WHERE x.kind = 'invoice' AND x.ref_id = i.sales_invoice_id AND s.status = '1' ORDER BY s.sales_settlement_id DESC LIMIT 1) AS "settlementNo", to_char(i.cancel_at, 'YYYY-MM-DD HH24:MI') AS "cancelledAt", (SELECT e.name FROM public.md_employee_details e WHERE e.employee_details_id = i.cancel_by) AS "cancelledBy", (SELECT COUNT(*)::int FROM public.td_sales_invoice_booking b WHERE b.sales_invoice_id = i.sales_invoice_id) AS bookings`,
@@ -281,7 +281,7 @@ const emailsOf = async (id, tx) => {
 const editBase = async (id, scope, tx, lock = false) =>
   (await f_select(`i.sales_invoice_id AS id, i.invoice_no AS "invoiceNo", i.company_details_id AS "branchId", i.billing_from AS "billingFrom", i.company_customer_details_id AS "customerId", i.company_customer_division_details_id AS "divisionId", i.city_id AS "cityId",
      i.company_customer_division_address_details_id AS "addressId", to_char(i.invoice_date, 'YYYY-MM-DD') AS "invoiceDate", to_char(i.due_date, 'YYYY-MM-DD') AS "dueDate", to_char(i.period_from, 'YYYY-MM-DD') AS "periodFrom", to_char(i.period_to, 'YYYY-MM-DD') AS "periodTo",
-     i.po_number AS "poNumber", i.notes, i.invoice_total::float AS total, i.payable_total::float AS payable, i.bill_name AS "billName", i.bill_division AS "billDivision", i.bill_phone AS "billPhone"`,
+     i.po_number AS "poNumber", i.notes, i.invoice_total::float AS total, i.payable_total::float AS payable, i.bill_name AS "billName", i.bill_division AS "billDivision", i.bill_phone AS "billPhone", i.bill_address AS "billAddress", i.bill_pan AS "billPan", i.bill_gstin AS "billGstin", i.invoice_type AS "invoiceType"`,
     "public.td_sales_invoice i", `${scope.sql} AND i.sales_invoice_id = $${scope.params.length + 1} AND i.status = '1' AND i.payable_total > 0 AND i.settled_amount = 0`, lock ? "FOR UPDATE OF i" : "", [...scope.params, id], tx)).rows[0] || null;
 
 /** The customer / division / city of the bookings on the invoice (the first one): what more duties must match. Bill-to may differ from it. */
@@ -301,7 +301,7 @@ const bookingIdsOf = async (id, tx) =>
 /** Replaces the invoice's header and totals (an edit). The old lines stay, inactive. */
 const rewriteInvoice = async (id, row, employeeId, tx) => {
   const cols = ["invoice_date", "due_date", "period_from", "period_to", "po_number", "notes", "company_customer_details_id", "company_customer_division_details_id", "city_id", "bill_name", "bill_division", "bill_phone",
-    "company_customer_division_address_details_id", "bill_address", "bill_pan", "bill_gstin",
+    "company_customer_division_address_details_id", "bill_address", "bill_pan", "bill_gstin", "invoice_type",
     "taxable_total", "non_taxable_total", "discount_total", "surcharge_total", "tax_total", "note_total", "advance_total", "round_off", "invoice_total", "payable_total"];
   const done = (await f_insert("public.td_sales_invoice", `${cols.map((c, n) => `${c} = $${n + 3}`).join(", ")}, update_at = now(), update_by = $2`, "",
     "sales_invoice_id = $1 AND status = '1' AND settled_amount = 0", 1, [id, employeeId, ...cols.map((c) => row[c])], tx)).rowCount;

@@ -10,10 +10,14 @@ const uploadFiles = require("../middleware/uploadPurchaseInvoiceFiles");
 const PAGE = "purchase-invoices";
 router.use(authenticate, requireScope);
 
+router.get("/", permit(PAGE, "view"), ctrl.list);
 router.get("/options", permit(PAGE, "view"), ctrl.options);
 router.get("/supplier/:id/cities", permit(PAGE, "view"), ctrl.cities);
 router.get("/search", permit(PAGE, "view"), ctrl.search);
+router.get("/:id", permit(PAGE, "view"), ctrl.view);
 router.get("/:id/file", permit(PAGE, "view"), ctrl.file);
+router.post("/:id/cancel", csrfProtection, permit(PAGE, "cancel"), ctrl.cancel);
+router.post("/preview", csrfProtection, permit(PAGE, "add"), ctrl.preview);
 router.post("/", permit(PAGE, "add"), csrfProtection, uploadFiles, ctrl.create);
 
 module.exports = router;

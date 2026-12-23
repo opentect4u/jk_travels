@@ -5,7 +5,7 @@ const { f_select, f_insert, f_delete } = require("./MasterModule");
 /** What the close screen needs beyond the booking itself. */
 const extras = async (id, tx) =>
   (await f_select(
-    `bd.sales_bill_type AS "salesBillType", COALESCE(bd.total_pv, 0)::float AS "purchaseValue", bd.vendor_details_id AS "vendorId", bd.company_details_id AS "branchId",
+    `bd.sales_bill_type AS "salesBillType", bd.vendor_details_id AS "vendorId", bd.company_details_id AS "branchId",
      EXISTS (SELECT 1 FROM public.td_booking_sales s WHERE s.booking_details_id = bd.booking_details_id) AS "alreadyClosed",
      (SELECT btrim(sv.vendor_name) FROM public.md_vendor_details sv WHERE sv.vendor_details_id = bd.vendor_details_id) AS "supplierName",
      bd.next_move_km AS "nextMoveKm", bd.next_move_hr AS "nextMoveHr", bd.next_move AS "nextMove", (SELECT btrim(ci.city) FROM public.md_city ci WHERE ci.city_id = bd.city_id) AS "cityName",
@@ -18,10 +18,10 @@ const extras = async (id, tx) =>
     `public.td_booking_details bd LEFT JOIN public.md_vehicle_type vt ON vt.vehicle_type_id = bd.vehicle_type_id LEFT JOIN public.md_duty_type_details dt ON dt.duty_type_details_id = bd.duty_type_details_id`,
     "bd.booking_details_id = $1", "", [id], tx)).rows[0] || null;
 
-/** The usage of a page of bookings (the saved duty slip, if any): usage_day / hr / min / km of td_booking_sales plus the purchase and sales value of the booking. */
+/** The usage of a page of bookings (the saved duty slip, if any): usage_day / hr / min / km of td_booking_sales plus the sales value of the booking (the purchase side is never read here). */
 const usageOf = async (ids, tx) =>
   ids.length === 0 ? [] : (await f_select(
-    `bd.booking_details_id AS id, bd.sales_bill_type AS "billType", COALESCE(bd.total_pv, 0)::float AS pv, COALESCE(bd.total_sales_value, 0)::float AS sv,
+    `bd.booking_details_id AS id, bd.sales_bill_type AS "billType", COALESCE(bd.total_sales_value, 0)::float AS sv,
      s.booking_details_id IS NOT NULL AS saved, COALESCE(s.scanned_duty_slip, '') <> '' AS "hasSlip",
      (COALESCE(s.scanned_duty_slip, '') <> '' OR COALESCE(s.parking_attachment, '') <> '' OR COALESCE(s.toll_tax_attachment, '') <> '' OR EXISTS (SELECT 1 FROM public.td_booking_sales_billing_item i WHERE i.booking_details_id = bd.booking_details_id AND COALESCE(i.attachment, '') <> '')) AS "hasFiles", COALESCE(s.usage_day, 0)::float AS "usageDay", COALESCE(s.usage_hr, 0)::int AS hr, COALESCE(s.usage_min, 0)::int AS min, COALESCE(s.usage_km, 0)::float AS km,
      (SELECT i.invoice_no FROM public.td_sales_invoice_booking ib JOIN public.td_sales_invoice i ON i.sales_invoice_id = ib.sales_invoice_id WHERE ib.booking_details_id = bd.booking_details_id AND ib.active AND i.status = '1' ORDER BY i.sales_invoice_id DESC LIMIT 1) AS "invoiceNo",

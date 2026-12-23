@@ -289,7 +289,7 @@ module.exports = {
     maxBookings: 100, // bookings on one invoice
     maxExtraRows: 40, // custom rows, taxes, discounts ... on one invoice
     maxAmount: 99_999_999, maxQty: 9_999_999, maxPercent: 100,
-    maxLength: { description: 250, poNumber: 100, notes: 500 },
+    maxLength: { description: 250, poNumber: 100, notes: 500, guestName: 150, guestAddress: 500, guestPhone: 30, guestPan: 20, guestGstin: 20 },
     numberDigits: 9, // JKT + 2627 + 000004085
     gstPresets: [{ key: "gst", label: "CGST 9% + SGST 9%", taxes: [["CGST", 9], ["SGST", 9]] }, { key: "igst", label: "IGST 18%", taxes: [["IGST", 18]] }],
     activity: { created: "Sales invoice created", cancelled: "Sales invoice cancelled", viewed: "Viewed and printed", downloaded: "PDF downloaded", edited: "Invoice edited", bookingAdded: "Added to invoice", bookingTaken: "Taken off invoice", emailed: "Invoice emailed to", attached: "Attachment added:", detached: "Attachment removed:", opened: "Attachment opened:" },
@@ -307,9 +307,12 @@ module.exports = {
     maxBookings: 100, // duties on one invoice
     maxAmount: 99_999_999,
     homeStateCode: 19, // West Bengal: GST of a supplier in this state is split CGST + SGST, anywhere else IGST
-    maxLength: { supplierInvoiceNo: 50 },
+    homeStateName: "West Bengal", printCompanyName: "J.K. TRAVELS", // the "To" block of the printed invoice (address, phones, GST, PAN come from the JKT company of the sales invoice)
+    maxLength: { supplierInvoiceNo: 50, description: 250, notes: 500 },
+    maxExtraRows: 40, maxQty: 9_999_999, maxPercent: 100, defaultDays: 30,
+    gstPresets: [{ key: "gst", label: "CGST 9% + SGST 9%", taxes: [["CGST", 9], ["SGST", 9]] }, { key: "igst", label: "IGST 18%", taxes: [["IGST", 18]] }],
     attachmentUpload: { dir: "uploads/purchase-invoices", groups: { file: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] }, kinds: { attachment: { folder: "files", group: "file", maxBytes: 1024 * 1024, label: "Supplier invoice" } } },
-    activity: { created: "Purchase invoice created" },
+    activity: { created: "Purchase invoice created", cancelled: "Purchase invoice cancelled" },
   },
 
   /** Operations > Sales - Receipts: money received from a customer (matched with invoices later by a sales settlement). */
@@ -326,12 +329,34 @@ module.exports = {
     email: { maxRecipients: 5, maxSubject: 150, maxMessage: 1000 },
   },
 
+  /** Operations > Purchase - Payment: money paid to a supplier (settled later against purchase invoices). */
+  purchasePayments: {
+    prefix: "PPJKT", numberDigits: 8, // PPJKT + 2627 + 00000449 (continues the legacy numbers)
+    maxAmount: 99_999_999,
+    maxLength: { chqTxnNo: 50, remarks: 500 },
+    paymentTypes: [{ value: 1, label: "Advance" }, { value: 2, label: "On Account" }, { value: 3, label: "Invoice Wise" }],
+    paymentModes: [{ value: 1, label: "Cash" }, { value: 2, label: "Cheque" }, { value: 3, label: "NEFT / RTGS" }, { value: 4, label: "UPI" }],
+    cashModeId: 1, // cash has no cheque / transaction number, date or bank
+    attachmentUpload: { dir: "uploads/purchase-payments", groups: { file: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] }, kinds: { attachment: { folder: "files", group: "file", maxBytes: 1024 * 1024, label: "Transaction attachment" } } },
+    activity: { created: "Payment created", edited: "Payment edited", cancelled: "Payment cancelled", viewed: "Viewed and printed", opened: "Attachment opened", downloaded: "PDF downloaded", emailed: "Payment advice emailed to" },
+    email: { maxRecipients: 5, maxSubject: 150, maxMessage: 1000 },
+  },
+
   /** Operations > Sales - Settlement: unsettled receipts + unpaid invoices of one customer, closed with TDS and an adjustment. */
   salesSettlements: {
     numberDigits: 8, // SJKT + 2627 + 00000201
     maxRows: 300, // invoices / receipts offered by one search
     maxPicked: 100, // invoices (or receipts) in one settlement
     maxAmount: 99_999_999,
+    maxLength: { remarks: 500 },
+    activity: { created: "Settlement created", cancelled: "Settlement cancelled", viewed: "Viewed and printed", downloaded: "PDF downloaded", emailed: "Settlement emailed to" },
+    email: { maxRecipients: 5, maxSubject: 150, maxMessage: 1000 },
+  },
+
+  /** Operations > Purchase - Settlement: unsettled payments + unpaid purchase invoices of one supplier, closed with a discount. */
+  purchaseSettlements: {
+    prefix: "PSJKT", numberDigits: 8, // PSJKT + 2627 + 00000275 (continues the legacy numbers)
+    maxRows: 300, maxPicked: 100, maxAmount: 99_999_999,
     maxLength: { remarks: 500 },
     activity: { created: "Settlement created", cancelled: "Settlement cancelled", viewed: "Viewed and printed", downloaded: "PDF downloaded", emailed: "Settlement emailed to" },
     email: { maxRecipients: 5, maxSubject: 150, maxMessage: 1000 },

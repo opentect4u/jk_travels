@@ -6,6 +6,7 @@
  *   TDS (when the supplier's address has it on) = taxable x TDS %, whole rupees
  *   payable = invoice value - TDS
  */
+const { price: salesPrice } = require("./invoiceCalc");
 const round2 = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
 
 /** { gross, discount, gstApplicable, gstPer, tdsApplicable, tdsPer, stateCode, homeStateCode } -> the totals, or { error } */
@@ -28,4 +29,23 @@ function price({ gross, discount = 0, gstApplicable, gstPer = 0, tdsApplicable, 
 /** "PJKT" + "2627" + 493 -> PJKT262700000493 */
 const invoiceNumber = (prefix, fy, seq, digits) => `${prefix}${fy}${String(seq).padStart(digits, "0")}`;
 
-module.exports = { price, invoiceNumber, round2 };
+/**
+ * The invoice built from rows (the sales invoice rules, utils/invoiceCalc.js: rows carry amounts, discount / surcharge, tax on the taxable value, credit / debit notes, round off to whole rupees)
+ * plus TDS: a "tds" line is `percent` of the taxable value in whole rupees, taken off the payable amount only.
+ * lines -> { lines (with final signed amounts), totals: { ..., tds, payable } } or { error: { message } }.
+ */
+function priceLines(lines) {
+  const r = salesPrice(lines);
+  if (r.error) return r;
+  let tds = 0;
+  r.lines.forEach((l) => {
+    if (l.kind !== "tds") return;
+    const a = Math.round((r.totals.taxable * (Number(l.percent) || 0)) / 100);
+    l.amount = -a; tds += a;
+  });
+  const payable = round2(r.totals.invoiceTotal - tds);
+  if (payable < 0) return { error: { message: "The TDS is more than the invoice value." } };
+  return { lines: r.lines, totals: { ...r.totals, tds, payable } };
+}
+
+module.exports = { price, priceLines, invoiceNumber, round2 };

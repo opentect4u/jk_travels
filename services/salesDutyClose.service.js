@@ -51,7 +51,7 @@ async function form(req, id, edit = false) {
     booking: {
       id: b.id, bookingNo: b.bookingNo, customer: b.customer, division: b.division, startDate: b.startDate, endDate: b.endDate, reportingTimeId: b.reportingTimeId, dropTimeId: b.dropTimeId, garageStartTimeId: BookingService.garageStartTimeId(L, b),
       reportingAddress: b.reportingAddress, dropAddress: b.dropAddress, vehicleTypeId: b.vehicleTypeId, dutyTypeId: b.dutyTypeId, vehicleType: x.vehicleType, dutyType: x.dutyType, vehicleNo: x.vehicleNo, driverName: x.driverName ?? "",
-      guests: b.guests ?? [], purchaseValue: x.purchaseValue, otherValue: x.purchaseValue, supplier: x.supplierName ?? "",
+      guests: b.guests ?? [], supplier: x.supplierName ?? "",
       detail: {
         city: x.cityName ?? "", bookedBy: [b.personName, b.personPhone && `(${b.personPhone})`].filter(Boolean).join(" "), guestList: x.guestList ?? [],
         startTime: `${label(L.reportingTimes, b.reportingTimeId)} (RT) / ${label(L.garageTimes, b.garageBeforeId)} (GT)`, endTime: label(L.dropTimes, b.dropTimeId),
@@ -63,7 +63,9 @@ async function form(req, id, edit = false) {
       },
     },
     options: { reportingTimes: L.reportingTimes, dropTimes: L.dropTimes, vehicleTypes: L.vehicleTypes, dutyTypes: L.dutyTypes, billingItems: await Close.billingItems() },
-    rates: Rates.shape(saved ? saved.rates : bookingRates(b)), rateSource: saved ? "saved" : "booking",
+    rates: Rates.shape(saved ? saved.rates : await withMinimums(bookingRates(b), dutyTypeOf(b))), rateSource: saved ? "saved" : "booking",
+    rateNote: saved || num(b.basicRate) > 0 || num(b.extraHrRate) > 0 || num(b.extraKmRate) > 0 ? null : NO_RATE_NOTE,
+    applicable: await applicableOf(b),
     saved: saved && { ...saved, rates: undefined, invoiceId: undefined, lastDayWave: saved.lastDayWave === "1" ? "1" : "0" },
     limits: { maxKm: D.maxKm, maxAmount: D.maxAmount, maxItems: D.maxBillingItems, maxLength: D.maxLength, maxFileBytes: D.closeUpload.kinds.slip.maxBytes },
   };
@@ -80,6 +82,16 @@ const money = (raw, key, f, { required = true, max = D.maxAmount } = {}) => {
 /** The booking's own rates (the ones entered on the booking). */
 const bookingRates = (b) => ({ basicRate: b.basicRate, minHr: b.minHr, minKm: b.minKm, extraHrRate: b.extraHrRate, extraKmRate: b.extraKmRate, outstationAllowance: b.outstationAllowance, outstationOvernightAllowance: b.outstationOvernightAllowance, sundayAllowance: b.sundayAllowance, earlyStartAllowance: b.earlyStartAllowance, earlyStartTime: b.earlyStartTime, nightAllowance: b.nightAllowance, nightAllowanceTime: b.nightAllowanceTime, driverDailyAllowance: b.driverDailyAllowance, overTimePerHour: b.overTimePerHour, extraDutyAllowance: b.extraDutyAllowance });
 
+const NO_RATE_NOTE = "This vehicle and duty type has no rate in the customer's agreement. The minimum hours and km come from the duty type master; enter the basic rate and the extra rates.";
+const dutyTypeOf = (b) => b.dutyTypeId;
+/** Minimum hours / km the rates do not hold come from the duty type master. */
+const withMinimums = async (rates, dutyTypeId) => Rates.fillMinimums(rates, await Booking.dutyType(dutyTypeId));
+/** The vehicle type + duty type pairs with an applicable rate in the customer's agreement (empty: no agreement, so nothing is filtered). */
+async function applicableOf(b) {
+  const agreement = await Booking.agreementOn(b.divisionId, b.startDate);
+  return agreement ? Booking.applicableChoices(agreement.id, b.cityId) : [];
+}
+
 /**
  * The rates a duty is priced with, by source: "saved" (the slip being edited, while its vehicle and duty type are unchanged), "master" (the customer's agreement under
  * customer > division > rate details), otherwise the booking's own while the vehicle and duty type are the booked ones and the agreement's for another choice.
@@ -89,10 +101,11 @@ async function resolveRates(b, vehicleTypeId, dutyTypeId, source) {
   const same = vehicleTypeId === b.vehicleTypeId && dutyTypeId === b.dutyTypeId;
   if (source === "saved") {
     const old = await Close.savedOf(b.id);
-    if (old && old.vehicleTypeId === vehicleTypeId && old.dutyTypeId === dutyTypeId) return { rates: old.rates, same, source: "saved" };
+    if (old && old.vehicleTypeId === vehicleTypeId && old.dutyTypeId === dutyTypeId) return { rates: old.rates, same, source: "saved", found: true };
   }
-  if (same && source !== "master") return { rates: bookingRates(b), same, source: "booking" };
-  return { rates: await priceFor(b.divisionId, b.startDate, b.cityId, vehicleTypeId, dutyTypeId), same, source: "master" };
+  if (same && source !== "master") return { rates: await withMinimums(bookingRates(b), dutyTypeId), same, source: "booking", found: true };
+  const found = await priceFor(b.divisionId, b.startDate, b.cityId, vehicleTypeId, dutyTypeId);
+  return { rates: found ?? (await withMinimums({}, dutyTypeId)), same, source: "master", found: !!found };
 }
 
 /** The typed values -> a checked input of the calculation (`f` collects the field errors). */
@@ -135,7 +148,6 @@ async function readInput(b, x, body, f) {
 
   // the rates: the chosen source (see resolveRates), then what the user typed over the editable ones
   const resolved = await resolveRates(b, vehicleTypeId, dutyTypeId, str(body.rateSource));
-  if (!resolved.rates) { f.dutyTypeId = "There is no rate for this vehicle and duty type in the customer's agreement."; return null; }
   const same = resolved.same;
   const typed = Rates.applyOverrides(resolved.rates, body.rates, D.maxAmount);
   if (Object.keys(typed.errors).length) { Object.assign(f, typed.errors); return null; }
@@ -152,7 +164,7 @@ async function readInput(b, x, body, f) {
   return {
     startDate, endDate, startTime: sT, endTime: eT, startTimeId: startTime.id, endTimeId: endTime.id, garageOutKm: out, garageInKm: inn, usageKm: km, usageHours: hours, usageDay: days,
     parking, toll, items, others, vehicleTypeId, dutyTypeId, vehicle, duty, lastDayWave, rates, pattern, same,
-    calc: calculate({ pattern, category: duty.categoryId, startDate, endDate, startTime: sT, endTime: eT, bookingEndDate: b.endDate, lastDayWave, usageDay: days, usageHours: hours, usageKm: km, rates, parking, toll, others, purchaseValue: x.purchaseValue }),
+    calc: calculate({ pattern, category: duty.categoryId, startDate, endDate, startTime: sT, endTime: eT, bookingEndDate: b.endDate, lastDayWave, usageDay: days, usageHours: hours, usageKm: km, rates, parking, toll, others }),
   };
 }
 
@@ -175,8 +187,7 @@ async function ratesOnly(b, body) {
   if (!L.vehicleTypes.some((v) => v.id === vehicleTypeId)) throw fieldsError({ vehicleTypeId: "Select the vehicle type." });
   if (!duty) throw fieldsError({ dutyTypeId: "Select the duty type." });
   const r = await resolveRates(b, vehicleTypeId, dutyTypeId, str(body.rateSource));
-  if (!r.rates) throw fieldsError({ dutyTypeId: "There is no rate for this vehicle and duty type in the customer's agreement." });
-  return { rates: Rates.shape(r.rates), source: r.source };
+  return { rates: Rates.shape(r.rates), source: r.source, note: r.found ? null : NO_RATE_NOTE };
 }
 
 /** POST /close (multipart): saved with the bill worked out again here. */
@@ -227,7 +238,7 @@ async function close(req, id, edit = false) {
         s_usage_day: c.usageDay, s_basic_rate: w(c.basicRate), s_extra_km: w(c.extraKm), s_per_extra_km_rate: c.extraKmRate, s_extra_time: c.extraHrHours, s_per_extra_hr_rate: w(c.extraHrRate),
         s_over_time: ob?.lines.overTime.n ?? 0, s_over_time_rate: ob ? ob.lines.overTime.rate : w(r.overTimePerHour ?? 0), s_extra_duty_allowance: ob?.lines.extraDuty.rate ?? 0, s_extra_duty_allowance_count: ob?.lines.extraDuty.n ?? 0, add_value: ob?.addValue ?? 0, discount: ob?.discount ?? 0, s_outstation_days: c.outstationDays, s_outstation_allowance: w(c.outstationRate), s_outstation_overnight_allowance: w(c.overnightRate),
         s_sunday: c.sundays, s_sunday_allowance: w(c.sundayRate), s_early_start_count: c.earlyCount, s_early_start_allowance: w(c.earlyRate), s_night_allowance: w(c.nightRate), s_night_allowance_count: c.nightCount,
-        s_driver_daily_allowance: w(c.driverDailyRate), sales_value: ob ? ob.subtotal : c.total, total_sales_value: c.total, total_pv: x.purchaseValue, bill_type_for_edit: c.billTypeForEdit, last_day_wave: String(i.lastDayWave),
+        s_driver_daily_allowance: w(c.driverDailyRate), sales_value: ob ? ob.subtotal : c.total, total_sales_value: c.total, bill_type_for_edit: c.billTypeForEdit, last_day_wave: String(i.lastDayWave),
       }, tx);
       for (const it of i.items) await Close.insertBillingItem(salesId, b.id, x.branchId, { ...it, attachment: itemFile(it.n) }, tx);
       await Close.markClosed(b.id, D.unbilledBillType, c.total, tx);

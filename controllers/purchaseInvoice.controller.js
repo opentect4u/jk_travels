@@ -25,5 +25,9 @@ module.exports = {
   cities: async (req, res) => ok(res, await Service.cities(req, idOf(req.params.id))),
   search: async (req, res) => ok(res, await Service.search(req)),
   file,
+  preview: async (req, res) => ok(res, await Service.preview(req)),
+  list: async (req, res) => ok(res, await Service.list(req)),
+  view: async (req, res) => ok(res, await Service.view(req, idOf(req.params.id))),
+  cancel: async (req, res) => ok(res, await Service.cancel(req, idOf(req.params.id))),
   create: async (req, res) => ok(res, await Service.create(req), 201),
 };
