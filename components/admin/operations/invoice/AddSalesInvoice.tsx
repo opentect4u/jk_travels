@@ -2,13 +2,13 @@
 
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, ArrowUp, CheckCircle2, FilePlus2, FileText, Loader2, Save, SearchX, Undo2 } from "lucide-react";
 import { useBreadcrumbLabel } from "@/components/admin/layout/BreadcrumbContext";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
 import { ApiError } from "@/lib/api/client";
-import { type BookingRow, type EditData, type Extra, type Filters, type InvoiceDraft, type SavedInvoice, useEditData, useEditPreview, useInvoiceDraft, useInvoiceOptions, useInvoiceSearch, useSaveInvoice, useUpdateInvoice } from "@/lib/admin/salesInvoices";
+import { type BookingRow, type EditData, type Extra, type Filters, type BillGuest, type InvoiceDraft, type InvoiceType, type SavedInvoice, showGuest, useEditData, useEditPreview, useInvoiceDraft, useInvoiceOptions, useInvoiceSearch, useSaveInvoice, useUpdateInvoice } from "@/lib/admin/salesInvoices";
 import { useDecodedId } from "@/lib/admin/useDecodedId";
 import { InvoiceBookings } from "./InvoiceBookings";
 import { InvoiceFilters } from "./InvoiceFilters";
@@ -60,7 +60,7 @@ type Editing = { id: number; data: EditData };
 
 function Screen({ options, edit }: { options: NonNullable<ReturnType<typeof useInvoiceOptions>["data"]>; edit?: Editing }) {
   const E = edit?.data;
-  const blank = useMemo<Filters>(() => (E ? E.filters : { billingFrom: "", customerId: "", divisionId: "", cityId: "", groupId: "", guestId: "", from: options.from, to: options.to }), [options.from, options.to, E]);
+  const blank = useMemo<Filters>(() => (E ? E.filters : { billingFrom: "", customerId: "", divisionId: "", cityId: "", groupId: "", guestId: "", from: "", to: "" }), [E]);
   const [filters, setFilters] = useState<Filters>(blank);
   const [filterErrors, setFilterErrors] = useState<Errors>({});
   const [submitted, setSubmitted] = useState<Filters | null>(E ? E.filters : null);
@@ -77,6 +77,8 @@ function Screen({ options, edit }: { options: NonNullable<ReturnType<typeof useI
   // editing: who is billed. Starts as saved; "Change bill to" may pick another company / division / address (the bookings keep their own customer)
   const [bill, setBill] = useState<BillTo | null>(E ? { customerId: E.billTo.customerId, divisionId: E.billTo.divisionId, customer: E.draft.header.customer, addresses: E.draft.header.addresses } : null);
   const [billDialog, setBillDialog] = useState(false);
+  const [invoiceType, setInvoiceType] = useState<InvoiceType>(E?.invoiceType ?? "B2B");
+  const [guest, setGuest] = useState<BillGuest | null>(E?.draft.header.guest ? showGuest(E.draft.header.guest) : null);
   const [billingFrom, setBillingFrom] = useState(E?.filters.billingFrom ?? ""); // editing: the company the invoice is issued by
   const [errors, setErrors] = useState<Errors>({});
   const [banner, setBanner] = useState("");
@@ -110,12 +112,33 @@ function Screen({ options, edit }: { options: NonNullable<ReturnType<typeof useI
     if (edit) { setShowPicker(true); setSubmitted({ ...filters }); return; } // editing: the invoice stays as it is, only the list of duties changes
     if (draft && dirty && !window.confirm("Searching again clears the invoice you are working on. Continue?")) return;
     setDraft(null); setEdits({}); setGuestNames({}); setExtras([]); setNotes(""); setErrors({}); setBanner("");
-    setSelected(new Set()); setShowPicker(true); setSubmitted({ ...filters });
+    setSelected(new Set()); setShowPicker(true); setSubmitted({ ...filters }); setGuest(null);
   };
+  // adding: the list loads by itself whenever the four required filters are chosen and again on every change; clearing a required one hides it
+  useEffect(() => {
+    if (edit) return;
+    const ok = Boolean(filters.billingFrom && filters.customerId && filters.divisionId && filters.cityId) && !(filters.from && filters.to && filters.to < filters.from);
+    const same = submitted !== null && (Object.keys(filters) as (keyof Filters)[]).every((k) => submitted[k] === filters[k]);
+    if ((ok && same) || (!ok && !submitted)) return;
+    const timer = setTimeout(() => {
+      const core: (keyof Filters)[] = ["billingFrom", "customerId", "divisionId", "cityId"];
+      const identityChanged = !ok || !submitted || core.some((k) => submitted[k] !== filters[k]);
+      if (identityChanged && submitted && draft) {
+        if (dirty && !window.confirm("Changing the billing company, customer, division or city clears the invoice you are working on. Continue?")) { setFilters(submitted); return; }
+        setDraft(null); setEdits({}); setGuestNames({}); setExtras([]); setNotes(""); setErrors({}); setBanner(""); setGuest(null);
+      }
+      if (identityChanged) setSelected(new Set());
+      setFilterErrors({});
+      setSubmitted(ok ? { ...filters } : null);
+      if (ok && (identityChanged || !draft)) setShowPicker(true);
+    }, 300);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [filters]);
   const reset = () => {
     if (edit) { setFilters(blank); setFilterErrors({}); setSubmitted({ ...blank }); setShowPicker(true); return; }
     if (draft && dirty && !window.confirm("This clears the invoice you are working on. Continue?")) return;
-    setFilters(blank); setFilterErrors({}); setSubmitted(null); setSelected(new Set()); setDraft(null); setEdits({}); setGuestNames({}); setExtras([]); setNotes(""); setErrors({}); setBanner("");
+    setFilters(blank); setFilterErrors({}); setSubmitted(null); setSelected(new Set()); setDraft(null); setGuest(null); setEdits({}); setGuestNames({}); setExtras([]); setNotes(""); setErrors({}); setBanner("");
   };
 
   // ---- step 2 -> 3 ----
@@ -131,6 +154,7 @@ function Screen({ options, edit }: { options: NonNullable<ReturnType<typeof useI
       const d = edit ? await makeEdit.mutateAsync({ bookingIds: ids }) : await makeNew.mutateAsync({ filters: submitted, bookingIds: ids });
       const first = draft === null;
       setDraft(d);
+      if (d.header.guest && (first || !guest)) setGuest(showGuest(d.header.guest));
       if (first) setMeta({ addressId: d.header.addressId, invoiceDate: options.invoiceDate, dueDate: "", periodFrom: d.header.periodFrom, periodTo: d.header.periodTo, poNumber: "" });
       else if (!edit) setMeta((m) => ({ ...m, addressId: d.header.addresses.some((a) => a.id === m.addressId) ? m.addressId : d.header.addressId }));
       setShowPicker(false);
@@ -157,7 +181,7 @@ function Screen({ options, edit }: { options: NonNullable<ReturnType<typeof useI
     if (totals.error) { setBanner(totals.error); return; }
     try {
       const payload = {
-        ...submitted, ...(edit && bill ? { billingFrom, billCustomerId: bill.customerId, billDivisionId: bill.divisionId } : {}), addressId: meta.addressId, invoiceDate: meta.invoiceDate, dueDate: meta.dueDate, periodFrom: meta.periodFrom, periodTo: meta.periodTo, poNumber: meta.poNumber, notes,
+        ...submitted, invoiceType, ...(invoiceType === "B2C" && guest ? { guest } : {}), ...(edit && bill ? { billingFrom, billCustomerId: bill.customerId, billDivisionId: bill.divisionId } : {}), addressId: meta.addressId, invoiceDate: meta.invoiceDate, dueDate: meta.dueDate, periodFrom: meta.periodFrom, periodTo: meta.periodTo, poNumber: meta.poNumber, notes,
         bookings: draft.blocks.map((b) => ({ id: b.id, taxable: true, guestName: guestNames[b.id] || undefined, rows: edits[b.id] ?? {} })),
         extras: extras.map(({ uid, ...x }) => { void uid; return x; }),
       };
@@ -176,6 +200,7 @@ function Screen({ options, edit }: { options: NonNullable<ReturnType<typeof useI
   const startAgain = () => {
     setSaved(null); setFilters(blank); setSubmitted(null); setSelected(new Set()); setDraft(null); setEdits({}); setGuestNames({}); setExtras([]); setNotes(""); setErrors({}); setBanner(""); setShowPicker(true);
     setMeta({ addressId: 0, invoiceDate: options.invoiceDate, dueDate: "", periodFrom: "", periodTo: "", poNumber: "" });
+    setGuest(null);
   };
 
   if (saved) {
@@ -198,7 +223,7 @@ function Screen({ options, edit }: { options: NonNullable<ReturnType<typeof useI
     <div ref={topRef} className="space-y-5 pb-24">
       <PageHeader title={edit ? `Edit Sales Invoice ${E?.invoiceNo ?? ""}` : "Add Sales Invoice"} description={edit ? "Everything saved on this invoice is here: change any row, rate, tax or detail, add duties or take bookings off, and save. The invoice number stays the same." : "Pick the closed duties of one customer division, check the amounts, add taxes or discounts if needed, and save."} />
 
-      <InvoiceFilters options={options} value={filters} onChange={setFilters} errors={filterErrors} onSearch={doSearch} onReset={reset} busy={search.isFetching} locked={Boolean(edit)} />
+      <InvoiceFilters options={options} value={filters} onChange={setFilters} errors={filterErrors} onSearch={doSearch} onReset={reset} busy={search.isFetching} locked={Boolean(edit)} invoiceType={invoiceType} onInvoiceType={setInvoiceType} auto={!edit} />
 
       {submitted && (
         <div ref={pickerRef} className="scroll-mt-24">
@@ -222,7 +247,7 @@ function Screen({ options, edit }: { options: NonNullable<ReturnType<typeof useI
             <div><h2 className="text-base font-bold text-slate-900">{edit ? "Invoice" : "3. Invoice"}</h2><p className="text-xs text-slate-500">{(edit ? options.billingFrom.find((b) => b.value === billingFrom)?.label : null) ?? draft.header.billing.label}</p></div>
           </div>
           {banner && <div role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{banner}</div>}
-          <InvoiceParties header={edit && bill ? { ...draft.header, customer: bill.customer, addresses: bill.addresses } : draft.header} meta={meta} onMeta={(p) => setMeta((m) => ({ ...m, ...p }))} errors={errors} maxPo={options.limits.maxLength.poNumber} saved={Boolean(edit)} onChangeBillTo={edit ? () => setBillDialog(true) : undefined}
+          <InvoiceParties invoiceType={invoiceType} guest={guest} onGuest={(p) => setGuest((g) => (g ? { ...g, ...p } : g))} header={edit && bill ? { ...draft.header, customer: bill.customer, addresses: bill.addresses } : draft.header} meta={meta} onMeta={(p) => setMeta((m) => ({ ...m, ...p }))} errors={errors} maxPo={options.limits.maxLength.poNumber} saved={Boolean(edit)} onChangeBillTo={edit ? () => setBillDialog(true) : undefined}
             billing={edit ? { value: billingFrom, original: edit.data.filters.billingFrom, options: options.billingFrom.map((b) => ({ value: b.value, label: b.label })), onChange: setBillingFrom } : undefined} />
 
           <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:p-5">

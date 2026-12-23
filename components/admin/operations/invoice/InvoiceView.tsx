@@ -67,11 +67,11 @@ function Paper({ v }: { v: SavedInvoiceView }) {
         {/* customer + invoice facts */}
         <section className={`grid gap-x-8 gap-y-1 border-b ${EDGE} px-4 py-3 sm:grid-cols-[1.6fr_1fr]`}>
           <div className="space-y-1">
-            <p className="flex gap-2"><b className="w-24 shrink-0">Customer</b><span><span className="mr-2 text-slate-500">:</span><b className="text-[15px]">{v.billName}</b>{v.billDivision && <span className="text-slate-600"> · {v.billDivision}</span>}</span></p>
+            <p className="flex gap-2"><b className="w-24 shrink-0">{v.invoiceType === "B2C" ? "Guest" : "Customer"}</b><span><span className="mr-2 text-slate-500">:</span><b className="text-[15px]">{v.billName}</b>{v.billDivision && <span className="text-slate-600"> · {v.billDivision}</span>}</span></p>
             <Fact label="Address" value={v.billAddress} />
-            <Fact label="State" value={stateLine} />
+            {v.invoiceType !== "B2C" && <Fact label="State" value={stateLine} />}
             <Fact label="Phone" value={v.billPhone} />
-            <div className="flex flex-wrap gap-x-8"><Fact label="GST No." value={v.billGstin} /><Fact label="PAN No." value={v.billPan} /></div>
+            <div className="flex flex-wrap gap-x-8"><Fact label="GST No." value={v.invoiceType === "B2C" ? v.billGstin || "Un-Registered" : v.billGstin} /><Fact label="PAN No." value={v.invoiceType === "B2C" ? v.billPan || "Un-Registered" : v.billPan} /></div>
           </div>
           <div className="space-y-1 sm:border-l sm:border-slate-300 sm:pl-6">
             <p className="flex justify-between gap-3"><b>Invoice No</b><span className="text-[15px] font-bold tabular-nums">{v.invoiceNo}</span></p>

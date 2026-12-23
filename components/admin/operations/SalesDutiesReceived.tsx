@@ -23,18 +23,18 @@ import { useCan } from "@/lib/admin/permissions";
 import { dutyBase, openDutyFile, useCancelReceived, useDutyFiles, useRemoveUnbilled, useSalesDutyOptions, type DutySide } from "@/lib/admin/salesDuties";
 import type { UpcomingOptions, UpcomingRow } from "@/lib/admin/upcomingBookings";
 
-type Row = UpcomingRow & { usage: { days: number; hr: number; min: number; km: number; pv: number; sv: number; saved: boolean; billType: string; hasSlip: boolean; hasFiles: boolean; invoiceNo?: string | null; invoiceId?: number | null } };
+type Row = UpcomingRow & { usage: { days: number; hr: number; min: number; km: number; pv?: number; sv: number; saved: boolean; billType: string; hasSlip: boolean; hasFiles: boolean; invoiceNo?: string | null; invoiceId?: number | null } };
 const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** What the duty slip says: days, hours, km and the purchase / sales value (zeros until the duty slip is entered). */
-function UsageCell({ r }: { r: Row }) {
+function UsageCell({ r, side }: { r: Row; side: DutySide }) {
   const u = r.usage;
   return (
     <div className="space-y-0.5 text-xs leading-snug text-slate-700">
       <p className="font-semibold text-slate-900">{u.saved ? `${u.days} day(s)` : "0 day(0)"}</p>
       <p>{u.saved ? `${u.hr} H ${u.min} M` : "00:00"}</p>
       <p>KM : {u.saved ? `${u.km} KM` : 0}</p>
-      <p>PV : {money(u.pv)}</p>
+      {side === "purchase" && <p>PV : {money(u.pv ?? 0)}</p>}
       <p>SV : {money(u.sv)}</p>
     </div>
   );
@@ -105,7 +105,7 @@ const baseMenu = (r: Row, open: (a: Action, r: Row) => void, stage: Stage, side:
 const columnsFor = (open: (a: Action, r: UpcomingRow) => void, showBranch: boolean, stage: Stage, side: DutySide): Column<Row>[] => [
   { key: "bookingNo", header: "Booking", sortable: true, width: "sm:w-[13%]", cell: (r) => <BookingCell r={r} /> },
   { key: "date", header: "Date & time", sortable: true, width: "sm:w-[13%]", cell: (r) => <DateCell r={r} /> },
-  { key: "usage", header: "Usage", width: "sm:w-[10%]", cell: (r) => <UsageCell r={r} /> },
+  { key: "usage", header: "Usage", width: "sm:w-[10%]", cell: (r) => <UsageCell r={r} side={side} /> },
   { key: "customer", header: "Customer", sortable: true, hideBelow: "md", width: "w-[14%]", cell: (r) => <CustomerCell r={r} showBranch={showBranch} /> },
   { key: "guest", header: "Guest", hideBelow: "lg", width: "w-[12%]", cell: (r) => <GuestCell r={r} /> },
   { key: "vehicle", header: "Vehicle", hideBelow: "lg", width: "w-[12%]", cell: (r) => <VehicleCell r={r} /> },

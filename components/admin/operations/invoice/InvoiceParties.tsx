@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Building2, Check, MapPin, Pencil, Phone } from "lucide-react";
 import { Modal } from "@/components/admin/ui/Modal";
 import { btnOutline } from "@/components/admin/ui/buttons";
-import type { Address, InvoiceDraft } from "@/lib/admin/salesInvoices";
+import { type Address, type BillGuest, type InvoiceDraft, type InvoiceType, UNREGISTERED } from "@/lib/admin/salesInvoices";
 import { cn } from "@/lib/utils/cn";
 import { inputClass } from "@/components/admin/form/controls";
 
@@ -15,8 +15,37 @@ const Fact = ({ label, value }: { label: string; value: string | null | undefine
   <div className="flex gap-2 text-sm"><dt className="w-16 shrink-0 font-semibold text-slate-700">{label}</dt><dd className="min-w-0 text-slate-800">{value || <span className="italic text-slate-400">Not provided</span>}</dd></div>
 );
 
+/** B2C: the guest being billed. Every field can be changed; an empty PAN / GSTIN reads "Un-Registered". */
+function GuestCard({ guest, onGuest, errors }: { guest: BillGuest; onGuest: (patch: Partial<BillGuest>) => void; errors: Errors }) {
+  const err = (k: string) => errors[`guest.${k}`];
+  const field = (k: keyof BillGuest, label: string, opts: { required?: boolean; area?: boolean; reg?: boolean } = {}) => (
+    <label className={cn("text-sm", (k === "name" || k === "address") && "sm:col-span-2")}><span className="mb-1 block font-semibold text-slate-700">{label}{opts.required && <span className="text-red-500"> *</span>}</span>
+      {opts.area
+        ? <textarea name={`guest.${k}`} rows={2} value={guest[k]} onChange={(e) => onGuest({ [k]: e.target.value })} className={inputClass(err(k))} />
+        : <input name={`guest.${k}`} value={guest[k]} onChange={(e) => onGuest({ [k]: opts.reg ? e.target.value.toUpperCase() : e.target.value })} onFocus={(e) => { if (opts.reg && guest[k] === UNREGISTERED) e.target.select(); }}
+            onBlur={() => { if (opts.reg && !guest[k].trim()) onGuest({ [k]: UNREGISTERED }); }} className={cn(inputClass(err(k)), opts.reg && guest[k] === UNREGISTERED && "italic text-slate-500")} />}
+      {err(k) && <span role="alert" className="mt-1 block text-xs font-medium text-red-600">{err(k)}</span>}
+    </label>
+  );
+  return (
+    <section className="rounded-2xl bg-slate-100/70 p-5 ring-1 ring-slate-200">
+      <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Guest information (B2C)</p>
+      <div className="mt-3 grid gap-x-4 gap-y-3 sm:grid-cols-2">
+        {field("name", "Guest name", { required: true })}
+        {field("address", "Reporting address", { area: true })}
+        {field("phone", "Phone")}
+        <span className="hidden sm:block" />
+        {field("pan", "PAN", { reg: true })}
+        {field("gstin", "GSTIN", { reg: true })}
+      </div>
+    </section>
+  );
+}
+
 /** Step 3: who is billed (left, from the filters + the chosen address) and the invoice's own details (right). */
-export function InvoiceParties({ header, meta, onMeta, errors, maxPo, saved = false, billing, onChangeBillTo }: { header: InvoiceDraft["header"]; meta: Meta; onMeta: (patch: Partial<Meta>) => void; errors: Errors; maxPo: number; saved?: boolean;
+export function InvoiceParties({ header, meta, onMeta, errors, maxPo, saved = false, billing, onChangeBillTo, invoiceType = "B2B", guest, onGuest }: {
+  /** B2C: the left block is the guest's own details, all editable. */
+  invoiceType?: InvoiceType; guest?: BillGuest | null; onGuest?: (patch: Partial<BillGuest>) => void; header: InvoiceDraft["header"]; meta: Meta; onMeta: (patch: Partial<Meta>) => void; errors: Errors; maxPo: number; saved?: boolean;
   /** Editing: the billing company can be changed here (the number then comes from the other company's series). */
   /** Editing: opens the chooser of the bill-to company, division and address. */
   onChangeBillTo?: () => void;
@@ -27,6 +56,7 @@ export function InvoiceParties({ header, meta, onMeta, errors, maxPo, saved = fa
 
   return (
     <div className="grid gap-4 lg:grid-cols-2">
+      {invoiceType === "B2C" && guest && onGuest ? <GuestCard guest={guest} onGuest={onGuest} errors={errors} /> : (
       <section className="rounded-2xl bg-slate-100/70 p-5 ring-1 ring-slate-200">
         <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Bill to</p>
         <h3 className="mt-1 text-lg font-bold text-slate-900">{header.customer.name}</h3>
@@ -46,6 +76,7 @@ export function InvoiceParties({ header, meta, onMeta, errors, maxPo, saved = fa
           <button type="button" onClick={() => setPicking(true)} className="mt-4 inline-flex items-center gap-1.5 text-sm font-semibold text-brand hover:underline"><Pencil className="size-3.5" /> Change address</button>
         )}
       </section>
+      )}
 
       <section className="rounded-2xl bg-slate-100/70 p-5 ring-1 ring-slate-200">
         <div className="grid gap-x-4 gap-y-3 sm:grid-cols-2">

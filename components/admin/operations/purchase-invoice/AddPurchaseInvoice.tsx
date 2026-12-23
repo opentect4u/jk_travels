@@ -2,21 +2,26 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState } from "react";
-import { AlertTriangle, CalendarDays, Car, CheckCircle2, FilePlus2, FileX2, Loader2, MapPin, Receipt, RotateCcw, Save, Search, Truck } from "lucide-react";
-import { FileField, FormField, SearchableSelect, inputClass } from "@/components/admin/form/controls";
+import { AlertTriangle, ArrowUp, CheckCircle2, FilePlus2, FileText, Loader2, Receipt, Save, Undo2 } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
 import { ApiError } from "@/lib/api/client";
-import { type DutyRow, type PurchaseOptions, type SavedPurchaseInvoice, useSavePurchaseInvoice, usePurchaseOptions, usePurchaseSearch, useSupplierCities } from "@/lib/admin/purchaseInvoices";
-import { cn } from "@/lib/utils/cn";
-import { inr, showDate } from "../invoice/invoiceMath";
-import { priceOf } from "./purchaseInvoiceMath";
+import { type PurchaseDraft, type PurchaseFilters as Filters, type PurchaseOptions, type SavedPurchaseInvoice, usePurchaseDraft, usePurchaseOptions, usePurchaseSearch, useSavePurchaseInvoice } from "@/lib/admin/purchaseInvoices";
+import type { Extra } from "@/lib/admin/salesInvoices";
+import { AddRowBar, InvoiceLines, newExtra } from "../invoice/InvoiceLines";
+import { type Edits, type RowEdit, inr, showDate } from "../invoice/invoiceMath";
+import { PurchaseBookings } from "./PurchaseBookings";
+import { PurchaseFilters } from "./PurchaseFilters";
+import { type PurchaseMeta, PurchaseParties } from "./PurchaseParties";
+import { PurchaseTotals } from "./PurchaseTotals";
+import { totalsOf } from "./purchaseInvoiceMath";
 
 type Errors = Record<string, string>;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Please try again.");
 const BILLED = "/admin/operations/purchase-duties/billed";
+const UNPAID = "/admin/operations/purchase-invoice/unpaid";
 
-/** /admin/operations/purchase-invoice/new : choose the supplier and city, tick the supplier's closed duties, enter the supplier's bill details and save. */
+/** /admin/operations/purchase-invoice/new : same three steps as the sales invoice: find the duties, tick them, then check / edit the invoice (rates, extra rows, GST, TDS) and save. */
 export function AddPurchaseInvoice() {
   const { data: options, error, isPending, refetch } = usePurchaseOptions();
   if (isPending) return <div className="space-y-4" aria-busy aria-label="Loading">{[0, 1].map((i) => <div key={i} className="h-48 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" />)}</div>;
@@ -29,61 +34,106 @@ export function AddPurchaseInvoice() {
 }
 
 function Screen({ options }: { options: PurchaseOptions }) {
-  const [supplierId, setSupplierId] = useState("");
-  const [cityId, setCityId] = useState("");
+  const blank = useMemo<Filters>(() => ({ supplierId: "", cityId: "", from: options.from, to: options.to }), [options.from, options.to]);
+  const blankMeta = useMemo<PurchaseMeta>(() => ({ invoiceDate: options.today, supplierInvoiceNo: "", supplierInvoiceDate: "", file: null }), [options.today]);
+  const [filters, setFilters] = useState<Filters>(blank);
   const [filterErrors, setFilterErrors] = useState<Errors>({});
-  const [submitted, setSubmitted] = useState<{ supplierId: string; cityId: string } | null>(null);
+  const [submitted, setSubmitted] = useState<Filters | null>(null);
+  const search = usePurchaseSearch(submitted);
   const [selected, setSelected] = useState<Set<number>>(new Set());
-  const [discount, setDiscount] = useState("");
-  const [billNo, setBillNo] = useState("");
-  const [billDate, setBillDate] = useState("");
-  const [file, setFile] = useState<File | null>(null);
+  const [showPicker, setShowPicker] = useState(true);
+
+  const [draft, setDraft] = useState<PurchaseDraft | null>(null);
+  const [meta, setMeta] = useState<PurchaseMeta>(blankMeta);
+  const [edits, setEdits] = useState<Edits>({});
+  const [guestNames, setGuestNames] = useState<Record<number, string>>({});
+  const [extras, setExtras] = useState<Extra[]>([]);
+  const [notes, setNotes] = useState("");
   const [errors, setErrors] = useState<Errors>({});
   const [banner, setBanner] = useState("");
   const [saved, setSaved] = useState<SavedPurchaseInvoice | null>(null);
+
+  const make = usePurchaseDraft();
+  const save = useSavePurchaseInvoice();
+  const editorRef = useRef<HTMLDivElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
   const topRef = useRef<HTMLDivElement>(null);
 
-  const cities = useSupplierCities(supplierId ? Number(supplierId) : null);
-  const search = usePurchaseSearch(submitted);
-  const save = useSavePurchaseInvoice();
-  const rows: DutyRow[] = useMemo(() => search.data?.rows ?? [], [search.data]);
-  const address = search.data?.address ?? null;
+  const rows = search.data?.rows ?? [];
+  const dirty = draft !== null && (Object.keys(edits).length > 0 || notes !== "" || meta.supplierInvoiceNo !== "" || meta.file !== null);
+  const { totals, amounts } = useMemo(() => totalsOf(draft?.blocks ?? [], edits, extras), [draft, edits, extras]);
 
-  const gross = useMemo(() => rows.filter((r) => selected.has(r.id)).reduce((t, r) => t + r.total, 0), [rows, selected]);
-  const typed = Number(discount || 0);
-  const totals = useMemo(() => priceOf({ gross, discount: Number.isFinite(typed) ? typed : 0, gstApplicable: address?.gstApplicable ?? false, gstPer: address?.gstPer ?? 0, tdsApplicable: address?.tdsApplicable ?? false, tdsPer: address?.tdsPer ?? 0, stateCode: address?.stateCode ?? null, homeStateCode: options.homeStateCode }), [gross, typed, address, options.homeStateCode]);
+  const clearWork = () => { setDraft(null); setEdits({}); setGuestNames({}); setExtras([]); setNotes(""); setErrors({}); setBanner(""); setSelected(new Set()); setMeta(blankMeta); };
 
-  const clearWork = () => { setSelected(new Set()); setDiscount(""); setBillNo(""); setBillDate(""); setFile(null); setErrors({}); setBanner(""); };
+  // ---- step 1 ----
   const doSearch = () => {
     const e: Errors = {};
-    if (!supplierId) e.supplierId = "Choose the supplier.";
-    if (!cityId) e.cityId = "Choose the city.";
+    if (!filters.supplierId) e.supplierId = "Choose the supplier.";
+    if (!filters.cityId) e.cityId = "Choose the city.";
+    if (filters.from && filters.to && filters.to < filters.from) e.to = "The to date is before the from date.";
     setFilterErrors(e);
     if (Object.keys(e).length) { (document.querySelector(`[name="${Object.keys(e)[0]}"]`) as HTMLElement | null)?.focus(); return; }
-    if (selected.size && !window.confirm("Searching again clears the duties you ticked. Continue?")) return;
-    clearWork(); setSubmitted({ supplierId, cityId });
+    if (draft && dirty && !window.confirm("Searching again clears the invoice you are working on. Continue?")) return;
+    clearWork(); setShowPicker(true); setSubmitted({ ...filters });
   };
-  const reset = () => { setSupplierId(""); setCityId(""); setFilterErrors({}); setSubmitted(null); clearWork(); };
-  const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
-  const allOn = rows.length > 0 && rows.every((r) => selected.has(r.id));
+  const reset = () => {
+    if (draft && dirty && !window.confirm("This clears the invoice you are working on. Continue?")) return;
+    setFilters(blank); setFilterErrors({}); setSubmitted(null); clearWork();
+  };
 
-  const submit = async () => {
-    if (!submitted) return;
-    setBanner(""); setErrors({});
-    if (!selected.size) { setErrors({ bookings: "Tick at least one duty." }); setBanner("Tick at least one duty."); return; }
-    if (totals.error) { setErrors({ discount: totals.error }); return; }
+  // ---- step 2 -> 3 ----
+  const toggle = (id: number) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
+  const toggleAll = (all: boolean) => setSelected((s) => { const n = new Set(s); for (const r of rows) { if (all) n.add(r.id); else n.delete(r.id); } return n; });
+  const buildDraft = async () => {
+    if (!submitted || !selected.size) return;
+    setBanner("");
     try {
-      const r = await save.mutateAsync({ ...submitted, bookingIds: rows.filter((x) => selected.has(x.id)).map((x) => x.id), discount, supplierInvoiceNo: billNo, supplierInvoiceDate: billDate, file });
+      const ids = [...rows.filter((r) => selected.has(r.id)).map((r) => r.id), ...[...selected].filter((id) => !rows.some((r) => r.id === id))];
+      const d = await make.mutateAsync({ supplierId: submitted.supplierId, cityId: submitted.cityId, bookingIds: ids });
+      // the GST / TDS rows of the supplier's address are proposed once; after that the user's own rows stay as they are
+      if (draft === null) { setExtras(d.header.defaultExtras.map((x) => newExtra(x.kind, { description: x.description, percent: String(x.percent) }))); setMeta((m) => ({ ...m, invoiceDate: d.header.invoiceDate })); }
+      setDraft(d);
+      setShowPicker(false);
+      setTimeout(() => editorRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
+    } catch (e) { setBanner(errorText(e)); }
+  };
+  const addBooking = () => { setShowPicker(true); setTimeout(() => pickerRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 60); };
+  const removeBooking = (id: number) => {
+    setDraft((d) => (d ? { ...d, blocks: d.blocks.filter((b) => b.id !== id) } : d));
+    setSelected((s) => { const n = new Set(s); n.delete(id); return n; });
+  };
+
+  // ---- editing ----
+  const editRow = (id: number, key: string, patch: RowEdit) => setEdits((e) => ({ ...e, [id]: { ...e[id], [key]: { ...e[id]?.[key], ...patch } } }));
+  const addExtras = (x: Extra[]) => {
+    if (extras.length + x.length > options.limits.maxExtraRows) { setBanner(`At most ${options.limits.maxExtraRows} extra rows are allowed on one invoice.`); return; }
+    if (x.some((e) => e.kind === "tds") && extras.some((e) => e.kind === "tds")) { setBanner("Only one TDS row is allowed."); return; }
+    setExtras((e) => [...e, ...x]);
+  };
+
+  // ---- save ----
+  const submit = async () => {
+    if (!draft || !submitted) return;
+    setBanner(""); setErrors({});
+    if (totals.error) { setBanner(totals.error); return; }
+    try {
+      const r = await save.mutateAsync({
+        supplierId: submitted.supplierId, cityId: submitted.cityId, invoiceDate: meta.invoiceDate, supplierInvoiceNo: meta.supplierInvoiceNo, supplierInvoiceDate: meta.supplierInvoiceDate, notes, file: meta.file,
+        bookings: draft.blocks.map((b) => ({ id: b.id, guestName: guestNames[b.id] || undefined, rows: edits[b.id] ?? {} })),
+        extras: extras.map(({ uid, ...x }) => { void uid; return x; }),
+      });
       setSaved(r);
       topRef.current?.scrollIntoView({ behavior: "smooth" });
     } catch (e) {
       const f = e instanceof ApiError ? e.fields : {};
       setErrors(f);
-      setBanner(e instanceof ApiError && Object.keys(f).length ? (f.bookings ?? "Please correct the highlighted fields.") : errorText(e));
-      const first = Object.keys(f).find((k) => k !== "bookings");
+      setBanner(e instanceof ApiError && Object.keys(f).length ? (f.extras ?? f.bookings ?? "Please correct the highlighted fields.") : errorText(e));
+      const first = Object.keys(f)[0];
       setTimeout(() => (first ? (document.querySelector(`[name="${first}"]`) as HTMLElement | null) : null)?.focus() ?? topRef.current?.scrollIntoView({ behavior: "smooth" }), 50);
     }
   };
+
+  const startAgain = () => { setSaved(null); setFilters(blank); setFilterErrors({}); setSubmitted(null); clearWork(); setShowPicker(true); };
 
   if (saved) {
     return (
@@ -94,150 +144,69 @@ function Screen({ options }: { options: PurchaseOptions }) {
           <p className="mt-1 text-sm text-slate-500">{saved.bookings} duty(ies) are now billed. Invoice value ₹ {inr(saved.total)}{saved.tds > 0 ? ` · TDS ₹ ${inr(saved.tds)}` : ""} · payable ₹ {inr(saved.payable)}.</p>
         </div>
         <div className="flex flex-wrap justify-center gap-3">
-          <button type="button" onClick={() => { setSaved(null); reset(); }} className={btnPrimary}><FilePlus2 className="size-4" /> Create another invoice</button>
+          <button type="button" onClick={startAgain} className={btnPrimary}><FilePlus2 className="size-4" /> Create another invoice</button>
+          <Link href={UNPAID} className={btnOutline}><FileText className="size-4" /> Unpaid invoices</Link>
           <Link href={BILLED} className={btnOutline}><Receipt className="size-4" /> View billed duties</Link>
         </div>
       </div>
     );
   }
 
-  const supplierOptions = options.suppliers.map((s) => ({ value: String(s.id), label: `${s.name}${s.owner || s.phone ? ` (${[s.owner, s.phone].filter(Boolean).join(" - ")})` : ""}` }));
-  const cityOptions = (cities.data?.cities ?? []).map((c) => ({ value: String(c.cityId), label: c.city }));
-
   return (
-    <div ref={topRef} className="space-y-5 pb-10">
-      <PageHeader title="Add Purchase Invoice" description="Choose the supplier and city, tick the supplier's closed duties, enter the supplier's bill details and save." />
+    <div ref={topRef} className="space-y-5 pb-24">
+      <PageHeader title="Add Purchase Invoice" description="Pick the supplier's closed duties, check the amounts, change the GST / TDS or add discounts if needed, enter the supplier's bill details and save." />
 
-      <form onSubmit={(e) => { e.preventDefault(); doSearch(); }} className="rounded-2xl bg-white ring-1 ring-slate-200" noValidate>
-        <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
-          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand"><Truck className="size-[18px]" /></span>
-          <div><h2 className="text-base font-bold text-slate-900">1. Supplier and city</h2><p className="text-xs text-slate-500">Only closed duties of this supplier that are not billed yet are listed.</p></div>
-        </header>
-        <div className="grid gap-4 p-5 sm:grid-cols-2">
-          <FormField label="Supplier" required error={filterErrors.supplierId}>
-            {(a) => <SearchableSelect {...a} name="supplierId" value={supplierId} onChange={(v) => { setSupplierId(v); setCityId(""); setSubmitted(null); clearWork(); }} options={supplierOptions} placeholder="Choose supplier" error={filterErrors.supplierId} />}
-          </FormField>
-          <FormField label="City" required error={filterErrors.cityId} hint={supplierId && !cities.isFetching && cityOptions.length === 0 ? "This supplier has no active address yet. Add one in Suppliers first." : undefined}>
-            {(a) => <SearchableSelect {...a} name="cityId" value={cityId} onChange={(v) => { setCityId(v); setSubmitted(null); clearWork(); }} options={cityOptions} disabled={!supplierId} placeholder={supplierId ? "Choose city" : "Choose a supplier first"} error={filterErrors.cityId} />}
-          </FormField>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 px-5 py-3.5">
-          <button type="button" onClick={reset} className={btnOutline}><RotateCcw className="size-4" /> Reset</button>
-          <button type="submit" disabled={search.isFetching} className={btnPrimary}><Search className="size-4" /> {search.isFetching ? "Searching…" : "Search duties"}</button>
-        </div>
-      </form>
+      <PurchaseFilters options={options} value={filters} onChange={setFilters} errors={filterErrors} onSearch={doSearch} onReset={reset} busy={search.isFetching} />
 
-      {submitted && (search.isFetching ? <div className="h-40 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" aria-busy />
-        : search.error ? <div role="alert" className="rounded-2xl bg-red-50 px-5 py-4 text-sm font-medium text-red-700 ring-1 ring-red-200">{errorText(search.error)}</div>
-        : address && (
-          <>
-            <section className="rounded-2xl bg-white p-5 ring-1 ring-slate-200">
-              <div className="flex flex-wrap items-start gap-4">
-                <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand"><MapPin className="size-[18px]" /></span>
-                <div className="min-w-60 flex-1">
-                  <h2 className="text-base font-bold text-slate-900">Billing address</h2>
-                  <p className="mt-1 whitespace-pre-line text-sm text-slate-700">{address.address || "—"}</p>
-                  <p className="mt-1 text-xs text-slate-500">{[address.city, address.state].filter(Boolean).join(", ")}{address.gstin ? ` · GSTIN ${address.gstin}` : ""}{address.pan ? ` · PAN ${address.pan}` : ""}</p>
-                </div>
-                <div className="flex flex-wrap gap-2 text-xs font-semibold">
-                  <span className={cn("rounded-full px-3 py-1", address.gstApplicable ? "bg-emerald-50 text-emerald-700" : "bg-slate-100 text-slate-600")}>{address.gstApplicable ? `GST ${address.gstPer}%` : "No GST"}</span>
-                  <span className={cn("rounded-full px-3 py-1", address.tdsApplicable ? "bg-amber-50 text-amber-700" : "bg-slate-100 text-slate-600")}>{address.tdsApplicable ? `TDS ${address.tdsPer}%` : "No TDS"}</span>
-                </div>
+      {submitted && (
+        <div ref={pickerRef} className="scroll-mt-24">
+          {search.isFetching ? <div className="h-40 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" aria-busy />
+            : search.error ? <div role="alert" className="rounded-2xl bg-red-50 px-5 py-4 text-sm font-medium text-red-700 ring-1 ring-red-200">{errorText(search.error)}</div>
+            : showPicker || !draft ? <PurchaseBookings rows={rows} capped={search.data?.capped ?? false} max={search.data?.max ?? 0} selected={selected} onToggle={toggle} onToggleAll={toggleAll} onContinue={() => void buildDraft()} continuing={make.isPending} hasDraft={draft !== null} />
+            : (
+              <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-white px-5 py-3.5 ring-1 ring-slate-200">
+                <CheckCircle2 className="size-5 text-emerald-600" /><p className="mr-auto text-sm text-slate-700"><b>{draft.blocks.length}</b> duty(ies) are on this invoice.</p>
+                <button type="button" onClick={addBooking} className={btnOutline}><Undo2 className="size-4" /> Change selection</button>
               </div>
-            </section>
-
-            <section className="rounded-2xl bg-white ring-1 ring-slate-200">
-              <header className="border-b border-slate-100 px-5 py-4"><h2 className="text-base font-bold text-slate-900">2. Supplier&apos;s bill</h2><p className="text-xs text-slate-500">The number, date and copy of the bill the supplier sent (all optional).</p></header>
-              <div className="grid gap-4 p-5 md:grid-cols-3">
-                <FormField label="Supplier invoice date" error={errors.supplierInvoiceDate}>
-                  {(a) => <input {...a} type="date" name="supplierInvoiceDate" value={billDate} max={options.today} onChange={(e) => setBillDate(e.target.value)} className={inputClass(errors.supplierInvoiceDate)} />}
-                </FormField>
-                <FormField label="Supplier invoice no." error={errors.supplierInvoiceNo}>
-                  {(a) => <input {...a} name="supplierInvoiceNo" value={billNo} maxLength={options.limits.supplierInvoiceNo} onChange={(e) => setBillNo(e.target.value)} autoComplete="off" className={inputClass(errors.supplierInvoiceNo)} />}
-                </FormField>
-                <FileField label="Supplier invoice copy" accept=".pdf,.jpg,.jpeg,.png,.webp" file={file} onFile={(f) => { setFile(f); setErrors((e) => ({ ...e, attachment: "" })); }} onViewExisting={null} removed={false} onRemoveExisting={() => {}} error={errors.attachment || undefined} hint="PDF or image, up to 1 MB." />
-              </div>
-            </section>
-
-            {!rows.length ? (
-              <div className="grid place-items-center gap-2 rounded-2xl bg-white px-6 py-14 text-center ring-1 ring-slate-200">
-                <span className="grid size-14 place-items-center rounded-full bg-slate-100 text-slate-400"><FileX2 className="size-7" /></span>
-                <h2 className="text-lg font-bold text-slate-900">No duties to bill</h2>
-                <p className="max-w-md text-sm text-slate-500">This supplier has no closed, unbilled duty in this city. Close the duty first in Purchase – Duties, or choose another city.</p>
-              </div>
-            ) : (
-              <section className="overflow-hidden rounded-2xl bg-white ring-1 ring-slate-200">
-                <header className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-4">
-                  <div className="mr-auto"><h2 className="text-base font-bold text-slate-900">3. Choose the duties</h2><p className="text-xs text-slate-500">{rows.length} duties found{search.data?.capped ? ` (the first ${search.data.max}; the rest are listed once these are billed)` : ""}. Tick the ones on the supplier&apos;s bill.</p></div>
-                  <span className="rounded-full bg-brand/10 px-3 py-1 text-xs font-semibold text-brand">{selected.size} selected · ₹ {inr(gross)}</span>
-                </header>
-                {errors.bookings && <p role="alert" className="border-b border-red-100 bg-red-50 px-5 py-2.5 text-sm font-medium text-red-700">{errors.bookings}</p>}
-                <div className="max-h-[60vh] overflow-auto">
-                  <table className="w-full min-w-[1000px] text-left text-sm">
-                    <thead className="sticky top-0 z-10 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                      <tr>
-                        <th className="w-11 px-4 py-3"><input type="checkbox" aria-label="Select all" checked={allOn} onChange={(e) => setSelected(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} className="size-4 rounded border-slate-300 accent-brand" /></th>
-                        <th className="px-3 py-3">Booking no.</th><th className="px-3 py-3">Start</th><th className="px-3 py-3">End</th><th className="px-3 py-3">Usage</th><th className="px-3 py-3">Customer</th>
-                        <th className="px-3 py-3">Guest</th><th className="px-3 py-3">Used vehicle</th><th className="px-3 py-3">Billing vehicle</th><th className="px-3 py-3">Duty type</th><th className="px-4 py-3 text-right">Total PV (₹)</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100">
-                      {rows.map((r) => {
-                        const on = selected.has(r.id);
-                        return (
-                          <tr key={r.id} onClick={() => toggle(r.id)} className={cn("cursor-pointer align-top transition-colors hover:bg-slate-50", on && "bg-brand/5 hover:bg-brand/10")}>
-                            <td className="px-4 py-3"><input type="checkbox" aria-label={`Select ${r.bookingNo}`} checked={on} onClick={(e) => e.stopPropagation()} onChange={() => toggle(r.id)} className="size-4 rounded border-slate-300 accent-brand" /></td>
-                            <td className="px-3 py-3 font-semibold text-slate-900">{r.bookingNo}</td>
-                            <td className="whitespace-nowrap px-3 py-3"><div className="flex items-center gap-1.5 text-slate-800"><CalendarDays className="size-3.5 text-slate-400" />{showDate(r.startDate)}</div><div className="text-xs text-slate-500">{r.startTime ?? ""}</div></td>
-                            <td className="whitespace-nowrap px-3 py-3"><div className="text-slate-800">{showDate(r.endDate)}</div><div className="text-xs text-slate-500">{r.endTime ?? ""}</div></td>
-                            <td className="whitespace-nowrap px-3 py-3 text-xs text-slate-600"><div className="font-semibold text-slate-800">{r.usageDay} day(s)</div><div>{r.usageHr}h {r.usageMin}m</div><div>{r.usageKm} km</div></td>
-                            <td className="min-w-44 px-3 py-3"><div className="font-semibold text-slate-900">{r.customer}</div><div className="text-xs text-slate-600">{r.division}</div></td>
-                            <td className="min-w-32 px-3 py-3 text-slate-800">{r.guest ?? <span className="text-slate-400">—</span>}</td>
-                            <td className="whitespace-nowrap px-3 py-3"><div className="flex items-center gap-1.5 font-medium text-slate-800"><Car className="size-3.5 text-slate-400" />{r.vehicleNo ?? <span className="text-slate-400">Not recorded</span>}</div><div className="text-xs text-slate-500">{r.usedVehicleType ?? ""}</div></td>
-                            <td className="px-3 py-3 text-slate-800">{r.billingVehicleType ?? <span className="text-slate-400">—</span>}</td>
-                            <td className="min-w-32 px-3 py-3 text-slate-800">{r.dutyType ?? <span className="text-slate-400">—</span>}</td>
-                            <td className="whitespace-nowrap px-4 py-3 text-right font-semibold tabular-nums text-slate-900">{inr(r.total)}</td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-
-                <div className="flex justify-end border-t border-slate-100 p-5">
-                  <dl className="w-full max-w-md space-y-2 text-sm">
-                    <Line label="Gross invoice value" value={inr(totals.gross)} />
-                    <div className="flex items-center justify-between gap-4">
-                      <dt className="text-slate-600">Less / Discount</dt>
-                      <dd className="w-40">
-                        <input name="discount" inputMode="decimal" value={discount} onChange={(e) => setDiscount(e.target.value.replace(/[^0-9.]/g, ""))} placeholder="0.00" autoComplete="off" aria-label="Discount" aria-invalid={Boolean(errors.discount || totals.error)} className={`${inputClass(errors.discount || totals.error)} text-right tabular-nums`} />
-                      </dd>
-                    </div>
-                    {(errors.discount || totals.error) && <p role="alert" className="text-right text-xs font-medium text-red-600">{errors.discount || totals.error}</p>}
-                    <Line label="Taxable value" value={inr(totals.taxable)} bold />
-                    {address.gstApplicable ? (
-                      Number(address.stateCode) === options.homeStateCode
-                        ? <><Line label={`CGST @ ${address.gstPer / 2}%`} value={inr(totals.cgst)} /><Line label={`SGST @ ${address.gstPer / 2}%`} value={inr(totals.sgst)} /></>
-                        : <Line label={`IGST @ ${address.gstPer}%`} value={inr(totals.igst)} />
-                    ) : <Line label="GST" value="Not applicable" muted />}
-                    <Line label="Round off" value={inr(totals.roundOff)} muted />
-                    <Line label="Total invoice value" value={inr(totals.invoiceTotal)} bold />
-                    {address.tdsApplicable ? <Line label={`TDS @ ${address.tdsPer}%`} value={`− ${inr(totals.tds)}`} /> : <Line label="TDS" value="Not applicable" muted />}
-                    <div className="flex items-center justify-between gap-4 border-t border-slate-200 pt-3 text-base font-bold text-slate-900"><dt>Total payable amount</dt><dd className="tabular-nums">₹ {inr(totals.payable)}</dd></div>
-                  </dl>
-                </div>
-                {banner && !errors.bookings && <div role="alert" className="mx-5 mb-4 flex items-start gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{banner}</div>}
-                <div className="flex justify-end gap-3 border-t border-slate-100 px-5 py-3.5">
-                  <button type="button" onClick={() => void submit()} disabled={save.isPending || !selected.size} className={btnPrimary}>{save.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Create purchase invoice</button>
-                </div>
-              </section>
             )}
-          </>
-        ))}
+        </div>
+      )}
+      {banner && !draft && <p role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200">{banner}</p>}
+
+      {draft && (
+        <div ref={editorRef} className="scroll-mt-24 space-y-5">
+          <div className="flex items-center gap-3">
+            <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand"><FileText className="size-[18px]" /></span>
+            <div><h2 className="text-base font-bold text-slate-900">3. Invoice</h2><p className="text-xs text-slate-500">{draft.header.supplier.name} · {draft.header.address.city}</p></div>
+          </div>
+          {banner && <div role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200"><AlertTriangle className="mt-0.5 size-4 shrink-0" />{banner}</div>}
+          <PurchaseParties header={draft.header} meta={meta} onMeta={(p) => setMeta((m) => ({ ...m, ...p }))} errors={errors} today={options.today} maxBillNo={options.limits.maxLength.supplierInvoiceNo} />
+
+          <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:p-5">
+            <AddRowBar purchase onAdd={addExtras} onAddBooking={addBooking} presets={options.gstPresets} />
+            <InvoiceLines guestNames={guestNames} onGuest={(id, v) => setGuestNames((g) => ({ ...g, [id]: v }))} blocks={draft.blocks} edits={edits} onEdit={editRow} onRemoveBooking={removeBooking}
+              extras={extras} amounts={amounts} onExtra={(uid, p) => setExtras((xs) => xs.map((x) => (x.uid === uid ? { ...x, ...p } : x)))} onDeleteExtra={(uid) => setExtras((xs) => xs.filter((x) => x.uid !== uid))} errors={errors} maxDesc={options.limits.maxLength.description} />
+            {extras.length > 4 && <AddRowBar purchase onAdd={addExtras} onAddBooking={addBooking} presets={options.gstPresets} />}
+            {errors.extras && <p role="alert" className="text-sm font-medium text-red-600">{errors.extras}</p>}
+            <div className="grid gap-5 pt-2 lg:grid-cols-2">
+              <label className="text-sm"><span className="mb-1.5 block font-semibold text-slate-800">Notes <span className="font-normal text-slate-500">(optional)</span></span>
+                <textarea name="notes" value={notes} maxLength={options.limits.maxLength.notes} onChange={(e) => setNotes(e.target.value)} rows={4} placeholder="Anything to mention on the invoice, e.g. bank details or a remark" className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20" />
+                {errors.notes && <span role="alert" className="mt-1 block text-xs font-medium text-red-600">{errors.notes}</span>}
+              </label>
+              <PurchaseTotals totals={totals} extras={extras} amounts={amounts} />
+            </div>
+            {totals.error && <p role="alert" className="text-right text-sm font-medium text-red-600">{totals.error}</p>}
+          </section>
+
+          <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:px-6">
+            <div className="mx-auto flex max-w-[1800px] flex-wrap items-center gap-3">
+              <p className="mr-auto text-sm text-slate-600"><b className="text-slate-900">{draft.blocks.length}</b> duty(ies) · invoice value <b className="text-slate-900">₹ {inr(totals.invoiceTotal)}</b>{totals.tds > 0 && <> · payable <b className="text-slate-900">₹ {inr(totals.payable)}</b></>} · dated {showDate(meta.invoiceDate)}</p>
+              <button type="button" onClick={() => topRef.current?.scrollIntoView({ behavior: "smooth" })} className={btnOutline}><ArrowUp className="size-4" /> Top</button>
+              <button type="button" onClick={() => void submit()} disabled={save.isPending || Boolean(totals.error)} className={btnPrimary}>{save.isPending ? <Loader2 className="size-4 animate-spin" /> : <Save className="size-4" />} Save invoice</button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
-
-const Line = ({ label, value, bold, muted }: { label: string; value: string; bold?: boolean; muted?: boolean }) => (
-  <div className="flex items-center justify-between gap-4"><dt className={cn("text-slate-600", bold && "font-semibold text-slate-800")}>{label}</dt><dd className={cn("tabular-nums text-slate-900", bold && "font-semibold", muted && "text-slate-400")}>{value}</dd></div>
-);

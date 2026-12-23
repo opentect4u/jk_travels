@@ -27,7 +27,7 @@ export function useCancelReceived() {
 }
 
 // ---- Close sales duty ---------------------------------------------------------------------------------------------------------------------
-/** The rates a duty is priced with. The first three are fixed by the agreement; the rest the user may change before the bill is worked out. Times are "HH:MM". */
+/** The rates a duty is priced with. The first two (minimum hours / km) are fixed; the rest, the basic rate included, the user may change before the bill is worked out. Times are "HH:MM". */
 export interface RateSet {
   minHr: number; minKm: number; basicRate: number;
   extraHrRate: number; extraKmRate: number; outstationAllowance: number; outstationOvernightAllowance: number; sundayAllowance: number;
@@ -38,7 +38,7 @@ type Opt = { id: number; label: string };
 export interface CloseForm {
   booking: {
     id: number; bookingNo: string; customer: string; division: string; startDate: string; endDate: string; reportingTimeId: number; dropTimeId: number; /** the reporting-time entry of the garage-out time: the start time the form begins with */ garageStartTimeId: number | null;
-    reportingAddress: string; dropAddress: string; vehicleTypeId: number; dutyTypeId: number; vehicleType: string; dutyType: string; vehicleNo: string; driverName: string; guests: string[]; purchaseValue?: number; /** the other side's value: the purchase value on the sales screen, the sales value on the purchase screen */ otherValue: number; supplier?: string;
+    reportingAddress: string; dropAddress: string; vehicleTypeId: number; dutyTypeId: number; vehicleType: string; dutyType: string; vehicleNo: string; driverName: string; guests: string[]; /** the sales value (purchase screen only: sales data may flow into purchase, never the reverse) */ otherValue?: number; supplier?: string;
     detail: {
       city: string; bookedBy: string; guestList: { name: string; mobile: string }[]; startTime: string; endTime: string;
       rates: { minHr: number; minKm: number; basicRate: number; extraKmRate: number; extraHrRate: number; nextMoveKm: number; nextMoveHr: number; nextMove: string };
@@ -47,8 +47,12 @@ export interface CloseForm {
   };
   /** the rates the pricing section starts with, and where they come from: "booking" | "master" | "saved" */
   rates: RateSet; rateSource: RateSource;
+  /** set when no agreement rate was found (the minimum hours / km then come from the duty type master) */ rateNote?: string | null;
+  /** vehicle type + duty type pairs that have an applicable rate in the agreement; empty = no agreement, nothing is filtered */ applicable?: { vehicleTypeId: number; dutyTypeId: number }[];
   options: { reportingTimes: Opt[]; dropTimes: Opt[]; vehicleTypes: Opt[]; dutyTypes: (Opt & { categoryId: number })[]; billingItems: Opt[] };
-  /** only when editing: the saved duty slip */
+  /** purchase close only: closed = the sales duty is closed (null when editing), fetched = the trip fields below were filled from it */
+  sales?: { closed: boolean | null; fetched: boolean };
+  /** when editing: the saved duty slip; on a first purchase close: the trip as the sales close saved it (no files) */
   saved: null | {
     startDate: string; endDate: string; startTimeId: number; endTimeId: number; garageOutKm: number; garageInKm: number; parking: number; parkingFile: string; toll: number; tollFile: string;
     releasingPlace: string; remarks: string; slipFile: string; vehicleTypeId: number; dutyTypeId: number; lastDayWave: string; addValue?: number; discount?: number; items: { id: number; billingItemId: number; amount: number; file: string; label: string }[];
@@ -160,6 +164,6 @@ export function useCloseRates(mode: CloseMode = "close", side: DutySide = "sales
   const csrf = useCsrfToken();
   return useMutation({
     mutationFn: async (v: { id: number; vehicleTypeId: string; dutyTypeId: string; rateSource: RateSource }) =>
-      apiRequest<{ rates: RateSet; source: RateSource }>(`${BASE[side]}/${v.id}/${mode}/price`, { method: "POST", body: JSON.stringify({ ratesOnly: "1", vehicleTypeId: v.vehicleTypeId, dutyTypeId: v.dutyTypeId, rateSource: v.rateSource }), headers: { "X-CSRF-Token": await csrf() } }),
+      apiRequest<{ rates: RateSet; source: RateSource; note?: string | null }>(`${BASE[side]}/${v.id}/${mode}/price`, { method: "POST", body: JSON.stringify({ ratesOnly: "1", vehicleTypeId: v.vehicleTypeId, dutyTypeId: v.dutyTypeId, rateSource: v.rateSource }), headers: { "X-CSRF-Token": await csrf() } }),
   });
 }

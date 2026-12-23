@@ -60,11 +60,11 @@ function ToastCard({ item }: { item: ToastItem }) {
   );
 }
 
-/** The toasts of the whole admin portal, top centre. Mounted once in the admin layout; raise a toast with `toast.success(...)` from lib/toast/toast. */
+/** The toasts of the whole admin portal, bottom right. Mounted once in the admin layout; raise a toast with `toast.success(...)` from lib/toast/toast. */
 export function Toaster() {
   const items = useToasts();
   return (
-    <div aria-live="polite" className="pointer-events-none fixed inset-x-0 top-4 z-[100] flex flex-col items-center gap-3 px-4">
+    <div aria-live="polite" className="pointer-events-none fixed bottom-4 left-4 right-4 z-[100] flex flex-col items-end gap-3 sm:left-auto sm:right-6 sm:bottom-6 sm:w-[26rem]">
       {items.map((t) => <ToastCard key={t.id} item={t} />)}
     </div>
   );

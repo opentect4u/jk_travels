@@ -40,12 +40,12 @@ function Menu({ label, items }: { label: string; items: { label: string; hint?: 
 }
 const btn = "inline-flex h-10 items-center gap-1.5 whitespace-nowrap px-3.5 text-xs font-bold uppercase tracking-wide text-slate-700 hover:bg-slate-50 hover:text-brand";
 
-export function AddRowBar({ onAdd, onAddBooking, presets, disabled }: { onAdd: (x: Extra[]) => void; onAddBooking: () => void; presets: InvoiceOptions["gstPresets"]; disabled?: boolean }) {
+export function AddRowBar({ onAdd, onAddBooking, presets, disabled, purchase = false }: { onAdd: (x: Extra[]) => void; onAddBooking: () => void; presets: InvoiceOptions["gstPresets"]; disabled?: boolean; /** A purchase invoice: no advance, but a TDS row. */ purchase?: boolean }) {
   return (
     <div className={cn("flex flex-wrap divide-x divide-slate-200 overflow-visible rounded-xl bg-white shadow-sm ring-1 ring-slate-200", disabled && "pointer-events-none opacity-50")}>
       <Menu label="Add custom row" items={[{ label: "Custom item", hint: "A description with rate and quantity", onSelect: () => onAdd([newExtra("custom")]) }, { label: "Note / text line", hint: "A line of text, no amount", onSelect: () => onAdd([newExtra("note")]) }]} />
       <button type="button" onClick={onAddBooking} className={btn}>Add booking/duty</button>
-      <button type="button" onClick={() => onAdd([newExtra("advance", { description: "Advance received" })])} className={btn}>Add advance</button>
+      {purchase ? <button type="button" onClick={() => onAdd([newExtra("tds", { description: "TDS" })])} className={btn}>Add TDS</button> : <button type="button" onClick={() => onAdd([newExtra("advance", { description: "Advance received" })])} className={btn}>Add advance</button>}
       <Menu label="Add credit/debit note" items={[{ label: "Credit note", hint: "Reduces what the customer pays", onSelect: () => onAdd([newExtra("credit", { description: "Credit note" })]) }, { label: "Debit note", hint: "Adds to what the customer pays", onSelect: () => onAdd([newExtra("debit", { description: "Debit note" })]) }]} />
       <Menu label="Add tax" items={[...presets.map((p) => ({ label: p.label, hint: "Added as separate tax rows", onSelect: () => onAdd(p.taxes.map(([name, pct]) => newExtra("tax", { description: name, percent: String(pct) }))) })), { label: "Other tax", hint: "Type the name and the percent", onSelect: () => onAdd([newExtra("tax", { description: "Tax" })]) }]} />
       <Menu label="Add discount" items={[{ label: "Discount in ₹", onSelect: () => onAdd([newExtra("discount", { description: "Discount", mode: "amount" })]) }, { label: "Discount in %", onSelect: () => onAdd([newExtra("discount", { description: "Discount", mode: "percent" })]) }]} />
@@ -126,7 +126,7 @@ function BookingRows({ guestName, onGuest, sr, b, edits, onEdit, onRemove, canRe
 }
 
 // ---- the extra rows -----------------------------------------------------------------------------------------------------------------------
-const TITLES: Record<ExtraKind, string> = { custom: "Custom item", note: "Note", discount: "Discount", surcharge: "Surcharge", tax: "Tax", credit: "Credit note", debit: "Debit note", advance: "Advance" };
+const TITLES: Record<ExtraKind, string> = { custom: "Custom item", note: "Note", discount: "Discount", surcharge: "Surcharge", tax: "Tax", credit: "Credit note", debit: "Debit note", advance: "Advance", tds: "TDS" };
 
 function ExtraRow({ x, amount, onChange, onDelete, error, maxDesc }: { x: Extra; amount: number | undefined; onChange: (patch: Partial<Extra>) => void; onDelete: () => void; error?: string; maxDesc: number }) {
   const percentMode = x.mode === "percent";
@@ -135,7 +135,7 @@ function ExtraRow({ x, amount, onChange, onDelete, error, maxDesc }: { x: Extra;
       <td className="px-3 py-2 text-center"><button type="button" onClick={onDelete} aria-label={`Delete ${TITLES[x.kind]}`} className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="size-4" /></button></td>
       <td className="px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className={cn("shrink-0 rounded-md px-2 py-0.5 text-[11px] font-bold uppercase", x.kind === "discount" || x.kind === "credit" || x.kind === "advance" ? "bg-red-50 text-red-700" : x.kind === "tax" ? "bg-violet-50 text-violet-700" : "bg-slate-100 text-slate-600")}>{TITLES[x.kind]}</span>
+          <span className={cn("shrink-0 rounded-md px-2 py-0.5 text-[11px] font-bold uppercase", x.kind === "discount" || x.kind === "credit" || x.kind === "advance" || x.kind === "tds" ? "bg-red-50 text-red-700" : x.kind === "tax" ? "bg-violet-50 text-violet-700" : "bg-slate-100 text-slate-600")}>{TITLES[x.kind]}</span>
           <input aria-label={`${TITLES[x.kind]} description`} value={x.description} maxLength={maxDesc} onChange={(e) => onChange({ description: e.target.value })} placeholder={x.kind === "note" ? "Type the line of text" : "Description"} className={cn(textCell, "min-w-48 flex-1", error && "border-red-400")} />
           {x.kind === "custom" && <button type="button" onClick={() => onChange({ taxable: !x.taxable })} className={cn("rounded-md px-2 py-0.5 text-[11px] font-bold", x.taxable ? "bg-slate-200 text-slate-600" : "bg-amber-100 text-amber-800")}>{x.taxable ? "Taxable" : "Not taxable"}</button>}
         </div>
@@ -144,9 +144,9 @@ function ExtraRow({ x, amount, onChange, onDelete, error, maxDesc }: { x: Extra;
       {x.kind === "custom" ? (<>
         <td className="px-2 py-2"><input aria-label="Rate" inputMode="decimal" value={x.rate} onChange={(e) => onChange({ rate: clean(e.target.value) })} placeholder="0" className={cell} /></td>
         <td className="px-2 py-2"><input aria-label="Quantity" inputMode="decimal" value={x.qty} onChange={(e) => onChange({ qty: clean(e.target.value, 3) })} className={cell} /></td>
-      </>) : x.kind === "note" ? (<td colSpan={2} />) : x.kind === "tax" ? (<>
+      </>) : x.kind === "note" ? (<td colSpan={2} />) : x.kind === "tax" || x.kind === "tds" ? (<>
         <td className="px-2 py-2" />
-        <td className="px-2 py-2"><div className="relative"><input aria-label="Tax percent" inputMode="decimal" value={x.percent} onChange={(e) => onChange({ percent: clean(e.target.value, 3) })} placeholder="0" className={cn(cell, "pr-7")} /><Percent className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" /></div></td>
+        <td className="px-2 py-2"><div className="relative"><input aria-label={x.kind === "tds" ? "TDS percent" : "Tax percent"} inputMode="decimal" value={x.percent} onChange={(e) => onChange({ percent: clean(e.target.value, 3) })} placeholder="0" className={cn(cell, "pr-7")} /><Percent className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" /></div></td>
       </>) : (<>
         <td className="px-2 py-2 text-right">{(x.kind === "discount" || x.kind === "surcharge") && (
           <div className="inline-flex overflow-hidden rounded-lg ring-1 ring-slate-300" role="group" aria-label="Amount or percent">

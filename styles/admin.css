@@ -51,15 +51,15 @@ body {
 }
 .menu-in { animation: menu-in 0.16s ease-out; }
 
-/* ---------- Toasts (top centre) ---------- */
+/* ---------- Toasts (bottom right) ---------- */
 @keyframes toast-in {
-  0% { opacity: 0; transform: translateY(-28px) scale(0.94); }
-  60% { opacity: 1; transform: translateY(4px) scale(1.01); }
+  0% { opacity: 0; transform: translateX(36px) scale(0.94); }
+  60% { opacity: 1; transform: translateX(-4px) scale(1.01); }
   100% { opacity: 1; transform: none; }
 }
 @keyframes toast-out {
   from { opacity: 1; transform: none; }
-  to { opacity: 0; transform: translateY(-16px) scale(0.96); }
+  to { opacity: 0; transform: translateX(28px) scale(0.96); }
 }
 @keyframes toast-bar {
   from { transform: scaleX(1); }

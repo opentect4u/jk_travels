@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { Fragment, useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { Calculator, Check, CircleAlert, ChevronDown, ClipboardList, FileText, Loader2, Lock, MapPinned, Plus, ReceiptText, RotateCcw, SearchX, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
+import { Calculator, Check, CircleAlert, TriangleAlert, ChevronDown, ClipboardList, FileText, Loader2, Lock, MapPinned, Plus, ReceiptText, RotateCcw, SearchX, Trash2, TrendingDown, TrendingUp, X } from "lucide-react";
 import { FormField, SearchableSelect, inputClass } from "@/components/admin/form/controls";
 import { useBreadcrumbLabel } from "@/components/admin/layout/BreadcrumbContext";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
@@ -78,11 +78,13 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
   const [addError, setAddError] = useState<string | null>(null);
   const edit = mode === "edit";
   // the pricing section: the rates the bill is worked out with. `baseline` = what was last loaded, so a change shows up; `source` says where the fixed ones come from
-  const [fixed, setFixed] = useState({ minHr: data.rates.minHr, minKm: data.rates.minKm, basicRate: data.rates.basicRate });
+  const [fixed, setFixed] = useState({ minHr: data.rates.minHr, minKm: data.rates.minKm });
   const [rates, setRates] = useState<RateText>(() => toText(data.rates));
   const [baseline, setBaseline] = useState<RateText>(() => toText(data.rates));
   const [source, setSource] = useState<RateSource>(data.rateSource);
   const [ratesNote, setRatesNote] = useState<string | null>(null);
+  const [rateInfo, setRateInfo] = useState<string | null>(data.rateNote ?? null); // no agreement rate: minimums came from the duty type master
+  const pairs = data.applicable ?? [];
   const loadRates = useCloseRates(mode, side);
   const [addValue, setAddValue] = useState(String(sv?.addValue ?? 0)); // "add extra amount" and "less / discount" on the bill
   const [discount, setDiscount] = useState(String(sv?.discount ?? 0));
@@ -102,11 +104,18 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
   const reload = (vehicleTypeId: string, dutyTypeId: string, src: RateSource) => {
     setRatesNote(null);
     loadRates.mutate({ id, vehicleTypeId, dutyTypeId, rateSource: src }, {
-      onSuccess: (r) => { setFixed({ minHr: r.rates.minHr, minKm: r.rates.minKm, basicRate: r.rates.basicRate }); setRates(toText(r.rates)); setBaseline(toText(r.rates)); setSource(r.source); },
+      onSuccess: (r) => { setFixed({ minHr: r.rates.minHr, minKm: r.rates.minKm }); setRates(toText(r.rates)); setBaseline(toText(r.rates)); setSource(r.source); setRateInfo(r.note ?? null); },
       onError: (e) => setRatesNote(fieldErrors(e).dutyTypeId ?? fieldErrors(e).vehicleTypeId ?? errorText(e)),
     });
   };
-  const pickVehicle = (v: string) => { set({ vehicleTypeId: v }); reload(v, f.dutyTypeId, edit ? "saved" : "booking"); };
+  // only the vehicle / duty types that have an applicable rate in the agreement are offered (the one already chosen stays visible); with no agreement nothing is filtered
+  const vehicleOptions = pairs.length ? o.vehicleTypes.filter((v) => String(v.id) === f.vehicleTypeId || pairs.some((p) => p.vehicleTypeId === v.id)) : o.vehicleTypes;
+  const dutyOptions = pairs.length ? o.dutyTypes.filter((d) => String(d.id) === f.dutyTypeId || pairs.some((p) => p.vehicleTypeId === Number(f.vehicleTypeId) && p.dutyTypeId === d.id)) : o.dutyTypes;
+  const pickVehicle = (v: string) => {
+    let d = f.dutyTypeId;
+    if (pairs.length && !pairs.some((p) => p.vehicleTypeId === Number(v) && p.dutyTypeId === Number(d))) { const first = pairs.find((p) => p.vehicleTypeId === Number(v)); if (first) d = String(first.dutyTypeId); }
+    set({ vehicleTypeId: v, dutyTypeId: d }); reload(v, d, edit ? "saved" : "booking");
+  };
   const pickDuty = (v: string) => { set({ dutyTypeId: v }); reload(f.vehicleTypeId, v, edit ? "saved" : "booking"); };
   const changed = RATE_FIELDS.filter((x) => rates[x.key] !== baseline[x.key] || (x.time && rates[x.time] !== baseline[x.time]));
 
@@ -185,6 +194,11 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
     <>
       <PageHeader title={`${mode === "edit" ? "Edit duty slip" : purchase ? "Close purchase duty" : "Close sales duty"} – ${b.bookingNo}`} description={purchase ? `Supplier: ${b.supplier ?? "—"} | Customer: ${b.customer} | Division: ${b.division}` : `Customer: ${b.customer} | Division: ${b.division}`} actions={<Link href={mode === "edit" ? UNBILLED_HREF : LIST_HREF} className={btnDanger}>Back</Link>} />
       <div className="space-y-5">
+        {purchase && !edit && data.sales && (data.sales.closed
+          ? <div role="status" className="flex items-start gap-2.5 rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-900 ring-1 ring-sky-200"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <p>The trip details (dates, times, km, parking, toll, billing items, releasing place) are filled in from the <strong>sales</strong> close duty. Check and change them as the supplier&apos;s car ran. Prices come from the supplier&apos;s rate agreement, and this purchase duty is saved separately: later changes here never touch the sales duty.</p></div>
+          : <div role="alert" className="flex items-start gap-2.5 rounded-xl bg-amber-50 px-4 py-3 text-sm text-amber-900 ring-1 ring-amber-300"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <p><strong>The sales duty of this booking is not closed yet.</strong> You can still close the purchase duty now, but nothing is filled in from sales, so enter every trip detail yourself. Once this purchase duty is saved, sales details are not fetched into it later.</p></div>)}
         <section className="overflow-hidden rounded-2xl ring-1 ring-slate-200">
           <h2><button type="button" aria-expanded={details} onClick={() => setDetails(!details)} className="flex w-full items-center justify-between gap-3 bg-indigo-100 px-5 py-3 text-left text-base font-semibold text-indigo-700 hover:bg-indigo-200/70">
             <span className="min-w-0 flex-1">
@@ -258,28 +272,30 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
               aside={<div className="flex flex-wrap items-center gap-2"><SourceBadge source={source} purchase={purchase} />
                 <button type="button" onClick={() => reload(f.vehicleTypeId, f.dutyTypeId, "master")} disabled={loadRates.isPending} title={purchase ? "Load the rates saved in the supplier's rate agreement" : "Load the rates saved under customer › division › rate details"} className={cn(btnPrimary, "h-9 px-3.5 text-sm")}>{loadRates.isPending ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <RotateCcw className="size-4" aria-hidden />}Get price</button></div>}>
               <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 2xl:grid-cols-3">
-                <FormField label="Vehicle type" required error={errors.vehicleTypeId}>{(a) => <SearchableSelect {...a} name="vehicleTypeId" value={f.vehicleTypeId} onChange={pickVehicle} options={opt(o.vehicleTypes)} />}</FormField>
-                <FormField label="Duty type" required error={errors.dutyTypeId}>{(a) => <SearchableSelect {...a} name="dutyTypeId" value={f.dutyTypeId} onChange={pickDuty} options={opt(o.dutyTypes)} />}</FormField>
+                <FormField label="Vehicle type" required error={errors.vehicleTypeId}>{(a) => <SearchableSelect {...a} name="vehicleTypeId" value={f.vehicleTypeId} onChange={pickVehicle} options={opt(vehicleOptions)} />}</FormField>
+                <FormField label="Duty type" required error={errors.dutyTypeId}>{(a) => <SearchableSelect {...a} name="dutyTypeId" value={f.dutyTypeId} onChange={pickDuty} options={opt(dutyOptions)} />}</FormField>
                 {!purchase && isOutstation && (<FormField label="Last day wave" required>{(a) => <SearchableSelect {...a} name="lastDayWave" value={f.lastDayWave} onChange={(v) => set({ lastDayWave: v })} options={[{ value: "0", label: "No" }, { value: "1", label: "Yes" }]} />}</FormField>)}
               </div>
               {ratesNote && <p role="alert" className="flex items-start gap-2 rounded-xl bg-red-50 px-3.5 py-2.5 text-sm font-medium text-red-700 ring-1 ring-red-200"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{ratesNote}</p>}
 
+              {rateInfo && <p role="status" className="flex items-start gap-2 rounded-xl bg-amber-50 px-3.5 py-2.5 text-sm font-medium text-amber-900 ring-1 ring-amber-200"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />{rateInfo}</p>}
+
               <div>
-                <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500"><Lock className="size-3.5" aria-hidden />Fixed by the agreement</p>
-                <div className="grid gap-x-6 gap-y-3 sm:grid-cols-3">
-                  {([["Min. hour", fixed.minHr, "hr"], ["Min. KM", fixed.minKm, "km"], ["Base rate", fixed.basicRate, "₹"]] as [string, number, string][]).map(([label, v, unit]) => (
+                <p className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-slate-500"><Lock className="size-3.5" aria-hidden />Minimum (read only)</p>
+                <div className="grid gap-x-6 gap-y-3 sm:grid-cols-2">
+                  {([["Min. hour", fixed.minHr, "hr"], ["Min. KM", fixed.minKm, "km"]] as [string, number, string][]).map(([label, v, unit]) => (
                     <div key={label}><span className="mb-1 block text-sm font-semibold text-slate-700">{label}</span>
-                      <div className="flex h-10 items-center justify-between rounded-xl bg-slate-100 px-3.5 text-sm font-semibold tabular-nums text-slate-700 ring-1 ring-slate-200"><span>{unit === "₹" ? `₹ ${inr(v)}` : v}</span><span className="text-xs font-medium text-slate-400">{unit === "₹" ? "locked" : `${unit} · locked`}</span></div></div>
+                      <div className="flex h-10 items-center justify-between rounded-xl bg-slate-100 px-3.5 text-sm font-semibold tabular-nums text-slate-700 ring-1 ring-slate-200"><span>{v}</span><span className="text-xs font-medium text-slate-400">{unit} · locked</span></div></div>
                   ))}
                 </div>
               </div>
 
               <div>
                 <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Extra rates <span className="font-medium normal-case tracking-normal text-slate-400">· change them and the bill on the right follows</span></p>
+                  <p className="text-xs font-bold uppercase tracking-wider text-slate-500">Rates <span className="font-medium normal-case tracking-normal text-slate-400">· change them and the bill on the right follows</span></p>
                   {changed.length > 0 && <button type="button" onClick={() => setRates(baseline)} className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 ring-1 ring-amber-200 hover:bg-amber-100"><RotateCcw className="size-3.5" aria-hidden />{changed.length} changed · reset all</button>}
                 </div>
-                <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2">
+                <div className="grid gap-x-4 gap-y-4 sm:grid-cols-3">
                   {RATE_FIELDS.map((x) => (
                     <RateInput key={x.key} spec={x} value={rates[x.key]} time={x.time ? rates[x.time] : undefined} was={baseline[x.key]} wasTime={x.time ? baseline[x.time] : undefined}
                       error={errors[`rates.${x.key}`] ?? (x.time ? errors[`rates.${x.time}`] : undefined)}
@@ -351,8 +367,9 @@ type RateKey = keyof RateSet;
 type RateText = Record<RateKey, string>;
 const toText = (r: RateSet): RateText => Object.fromEntries(Object.entries(r).map(([k, v]) => [k, String(v)])) as RateText;
 interface RateSpec { key: RateKey; label: string; unit: string; decimals?: boolean; time?: RateKey; timeLabel?: string }
-/** The rates the user may change (the minimum hours, minimum km and base rate are fixed by the agreement). */
+/** The rates the user may change (only the minimum hours and minimum km are locked). */
 const RATE_FIELDS: RateSpec[] = [
+  { key: "basicRate", label: "Basic rate", unit: "per day" },
   { key: "extraHrRate", label: "Extra hour rate", unit: "per hour" },
   { key: "extraKmRate", label: "Extra KM rate", unit: "per km", decimals: true },
 ];
@@ -413,7 +430,7 @@ function PricePanel({ purchase, edit, result, updating, tripReady, hints, change
   purchase: boolean; edit: boolean; result: PriceResult | null; updating: boolean; tripReady: boolean; hints: string[]; changedKeys: RateKey[]; baseline: RateText;
   lines: Record<string, LineState>; seed: Record<string, LineState>; linesEdited: boolean; setLine: (key: string, patch: Partial<LineState>) => void; onResetLines: () => void;
   addValue: string; setAddValue: (v: string) => void; discount: string; setDiscount: (v: string) => void; overrideErrors: Errors; vehicle: { from: string; type: string; no: string };
-  fixedRates: { minHr: number; minKm: number; basicRate: number }; onSubmit: () => void; submitting: boolean; canSubmit: boolean; releasingMissing: boolean; submitError: string | null;
+  fixedRates: { minHr: number; minKm: number }; onSubmit: () => void; submitting: boolean; canSubmit: boolean; releasingMissing: boolean; submitError: string | null;
 }) {
   const c = result?.calc;
   const fixed = result?.fixed;
@@ -422,8 +439,10 @@ function PricePanel({ purchase, edit, result, updating, tripReady, hints, change
   const subtotal = c && fixed ? round2(amounts.reduce((t, a) => t + a, 0) + fixed.parking + fixed.toll + fixed.others) : 0;
   const extra = Number(addValue || 0) - Number(discount || 0);
   const total = round2(subtotal + extra);
-  const other = c ? (purchase ? (c.salesValue ?? 0) : c.purchaseValue) : 0;
-  const profit = c ? round2(purchase ? other - total : total - other) : 0;
+  // sales data flows into the purchase screen, never the other way: the comparison exists on the purchase side only, and only once a sales value is saved
+  const other = c && purchase ? (c.salesValue ?? 0) : 0;
+  const showCompare = purchase && other > 0;
+  const profit = c ? round2(other - total) : 0;
   const hrs = result ? Math.floor(result.usageHours) : 0, mins = result ? Math.round((result.usageHours - hrs) * 60) : 0;
   const bad = (key: string) => overrideErrors[`override.${key}`];
   const box = "h-10 rounded-lg bg-white px-2 text-right text-sm font-semibold tabular-nums text-slate-900 ring-1 ring-slate-300 outline-none focus:ring-2 focus:ring-brand/40";
@@ -439,7 +458,7 @@ function PricePanel({ purchase, edit, result, updating, tripReady, hints, change
         <div className="mt-1 flex flex-wrap items-end justify-between gap-x-6 gap-y-2">
           <div><p className="text-xs text-slate-300">Total {word.toLowerCase()} value</p>
             <p className={cn("text-3xl font-extrabold tabular-nums tracking-tight transition-opacity", (updating || !c) && "opacity-60")}>{c ? `₹ ${inr(total)}` : "₹ —"}</p></div>
-          {c && <p className={cn("text-right text-xs font-semibold", profit >= 0 ? "text-emerald-300" : "text-red-300")}>{otherWord} ₹ {inr(other)}<br />Profit &amp; loss {profit > 0 ? "+" : ""}{inr(profit)}</p>}
+          {c && showCompare && <p className={cn("text-right text-xs font-semibold", profit >= 0 ? "text-emerald-300" : "text-red-300")}>{otherWord} ₹ {inr(other)}<br />Profit &amp; loss {profit > 0 ? "+" : ""}{inr(profit)}</p>}
         </div>
         {result && <div className="mt-3 flex flex-wrap gap-2 text-[11px] font-semibold">{[`${result.usageDay} day(s)`, `${hrs}h ${String(mins).padStart(2, "0")}m`, `${inr(result.usageKm)} km`].map((t) => <span key={t} className="rounded-full bg-white/15 px-2.5 py-0.5">{t}</span>)}</div>}
       </div>
@@ -493,12 +512,12 @@ function PricePanel({ purchase, edit, result, updating, tripReady, hints, change
             {bad("discount") && <p role="alert" className="text-right text-xs text-red-600">{bad("discount")}</p>}
             <div className="flex items-baseline justify-between border-t border-slate-200 pt-2.5"><dt className="font-bold text-slate-900">Total {word.toLowerCase()} value</dt><dd className="text-lg font-extrabold tabular-nums text-brand">₹ {inr(total)}</dd></div>
           </dl>
-          <div className="grid grid-cols-2 gap-3 border-t border-slate-100 p-5 text-sm">
+          {showCompare && <div className="grid grid-cols-2 gap-3 border-t border-slate-100 p-5 text-sm">
             <div className="rounded-xl bg-slate-50 p-3 ring-1 ring-slate-200"><p className="text-xs font-semibold text-slate-500">Total {otherWord.toLowerCase()} value</p><p className="font-bold tabular-nums text-slate-900">₹ {inr(other)}</p></div>
             <div className={cn("rounded-xl p-3 ring-1", profit >= 0 ? "bg-emerald-50 ring-emerald-200" : "bg-red-50 ring-red-200")}>
               <p className={cn("flex items-center gap-1 text-xs font-semibold", profit >= 0 ? "text-emerald-700" : "text-red-600")}>{profit >= 0 ? <TrendingUp className="size-3.5" aria-hidden /> : <TrendingDown className="size-3.5" aria-hidden />}Total profit &amp; loss</p>
               <p className={cn("font-bold tabular-nums", profit >= 0 ? "text-emerald-700" : "text-red-600")}>{profit > 0 ? "+" : ""}{inr(profit)}</p></div>
-          </div>
+          </div>}
           <p className="border-t border-slate-100 px-5 py-3 text-xs text-slate-500"><FileText className="mr-1.5 inline size-3.5 align-text-bottom" aria-hidden />Vehicle from {vehicle.from} · {vehicle.type || "—"} · {vehicle.no || "—"} · Min. {fixedRates.minHr} hr / {fixedRates.minKm} km</p>
         </div>
       )}

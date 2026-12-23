@@ -61,11 +61,18 @@ export const useInvoiceSearch = (submitted: Filters | null, invoiceId?: number) 
 export interface Address { id: number; address: string; gstin: string | null; pan: string | null; gstApplicable: string; stateId: number; state: string | null; cityId: number; city: string | null }
 export interface BlockRow { key: string; label: string; unit: string; mode: "rateQty" | "amount"; rate?: number; qty?: number; amount: number; sign: 1 | -1 }
 export interface BookingBlock {
-  id: number; bookingNo: string; salesId: number; dutyTotal: number; rowsTotal: number; matchesDuty: boolean; taxable: boolean; rows: BlockRow[];
+  id: number; bookingNo: string; salesId?: number; dutyTotal: number; rowsTotal: number; matchesDuty: boolean; taxable: boolean; rows: BlockRow[];
   detail: { bookingNo: string; guests: string; guestOptions: string[]; date: string; vehicleNo: string; vehicleType: string; dutyType: string; city: string; usage: string };
 }
+/** B2B = billed to the customer's division; B2C = billed to a guest (name, reporting address, phone, PAN, GSTIN typed on the invoice). */
+export type InvoiceType = "B2B" | "B2C";
+export interface BillGuest { name: string; address: string; phone: string; pan: string; gstin: string }
+export const UNREGISTERED = "Un-Registered";
+/** The guest block as the screen shows it: an empty PAN / GSTIN reads "Un-Registered". */
+export const showGuest = (g: BillGuest): BillGuest => ({ ...g, pan: g.pan || UNREGISTERED, gstin: g.gstin || UNREGISTERED });
 export interface InvoiceDraft {
   header: {
+    invoiceType: InvoiceType; guest: BillGuest | null;
     customer: { name: string; division: string; phone: string }; addresses: Address[]; addressId: number; billing: { value: string; code: string; label: string };
     invoiceNo: string; invoiceDate: string; periodFrom: string; periodTo: string;
   };
@@ -80,7 +87,7 @@ export function useInvoiceDraft() {
 }
 
 /** The extra rows the user adds under the bookings. */
-export type ExtraKind = "custom" | "note" | "discount" | "surcharge" | "tax" | "credit" | "debit" | "advance";
+export type ExtraKind = "custom" | "note" | "discount" | "surcharge" | "tax" | "credit" | "debit" | "advance" | "tds";
 export interface Extra {
   uid: string; kind: ExtraKind; description: string;
   rate: string; qty: string; taxable: boolean; // custom
@@ -88,6 +95,7 @@ export interface Extra {
   percent: string; // tax
 }
 export interface SavePayload extends Filters {
+  invoiceType: InvoiceType; guest?: BillGuest;
   /** Editing only: the BILL TO company and division (the bookings keep their own customer). */
   billCustomerId?: number; billDivisionId?: number;
   addressId: number; invoiceDate: string; dueDate: string; periodFrom: string; periodTo: string; poNumber: string; notes: string;
@@ -112,7 +120,7 @@ export interface InvoiceLineRow {
 }
 export interface SavedInvoiceView {
   id: number; invoiceNo: string; billingFrom: string; billingLabel: string; billingName: string; invoiceDate: string; dueDate: string | null; periodFrom: string | null; periodTo: string | null; poNumber: string; notes: string; status: string;
-  billName: string; billDivision: string; billAddress: string; billPhone: string; billPan: string; billGstin: string;
+  billName: string; billDivision: string; billAddress: string; billPhone: string; billPan: string; billGstin: string; invoiceType?: InvoiceType;
   taxable: number; nonTaxable: number; discount: number; surcharge: number; tax: number; notesTotal: number; advance: number; roundOff: number; total: number; payable: number;
   branchName: string | null; branchAddress: string | null; branchPhone: string | null; branchEmail: string | null; branchGstin: string | null; branchPan: string | null;
   billState: string | null; billStateCode: number | null;
@@ -125,7 +133,7 @@ export const useSavedInvoice = (id: number | null) =>
 // ---- the invoice list (Unpaid / Paid / Cancelled / All) -----------------------------------------------------------------------------------
 export type InvoiceStage = "unpaid" | "paid" | "cancelled" | "all";
 export interface InvoiceListRow {
-  id: number; invoiceNo: string; billingFrom: string; billingLabel: string; status: "1" | "0"; customer: string; division: string; gstin: string; city: string | null;
+  id: number; invoiceNo: string; billingFrom: string; billingLabel: string; status: "1" | "0"; invoiceType: InvoiceType; customer: string; division: string; gstin: string; city: string | null;
   invoiceDate: string; dueDate: string | null; taxable: number; tax: number; total: number; payable: number; received: number; balance: number; settled: boolean; settlementNo: string | null; bookings: number; cancelledAt: string | null; cancelledBy: string | null;
 }
 export interface InvoiceListSums { taxable: number; tax: number; amount: number; received: number; balance: number }
@@ -173,7 +181,7 @@ export function useSendInvoiceEmail() {
 
 /** Everything the Add screen needs to open a saved invoice for editing (backend: GET /sales-invoices/:id/edit). */
 export interface EditData {
-  invoiceNo: string; bookingIds: number[]; filters: Filters;
+  invoiceType: InvoiceType; invoiceNo: string; bookingIds: number[]; filters: Filters;
   meta: { addressId: number; invoiceDate: string; dueDate: string; periodFrom: string; periodTo: string; poNumber: string };
   billTo: { customerId: number; divisionId: number };
   notes: string; draft: InvoiceDraft; edits: Record<number, Record<string, { rate?: string; qty?: string; amount?: string }>>; guestNames: Record<number, string>; extras: Omit<Extra, "uid">[];

@@ -96,9 +96,9 @@ export const adminMenu: MenuGroup[] = [
       { label: "Sales – Receipts", links: payments("/admin/operations/sales-receipts", "Add Sales Receipt", "Receipts").map((l) => ({ ...l, perm: "sales-receipts" })) },
       { label: "Sales – Settlement", links: settlements("/admin/operations/sales-settlement", "Sales").map((l) => ({ ...l, perm: "sales-settlements" })) },
       { label: "Purchase – Duties", links: duties("/admin/operations/purchase-duties").map((l) => (/\/(received|unbilled|billed|all)$/.test(l.href) ? { ...l, perm: "purchase-duty-slips" } : l)) },
-      { label: "Purchase – Invoice", links: invoices("/admin/operations/purchase-invoice", "Purchase").map((l) => (l.href.endsWith("/new") ? { ...l, perm: "purchase-invoices" } : l)) },
-      { label: "Purchase – Payment", links: payments("/admin/operations/purchase-payment", "Add Purchase Payment", "Payments") },
-      { label: "Purchase – Settlement", links: settlements("/admin/operations/purchase-settlement", "Purchase") },
+      { label: "Purchase – Invoice", links: invoices("/admin/operations/purchase-invoice", "Purchase").map((l) => ({ ...l, perm: "purchase-invoices" })) },
+      { label: "Purchase – Payment", links: payments("/admin/operations/purchase-payment", "Add Purchase Payment", "Payments").map((l) => ({ ...l, perm: "purchase-payments" })) },
+      { label: "Purchase – Settlement", links: settlements("/admin/operations/purchase-settlement", "Purchase").map((l) => ({ ...l, perm: "purchase-settlements" })) },
     ],
   },
 
