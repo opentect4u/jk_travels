@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { encodeId } from "@/lib/utils/idToken";
-import { useCallback, useMemo, useState } from "react";
-import { Ban, Download, History, Loader2, Mail, Paperclip, Pencil, Plus, Receipt, RotateCcw, Search, TriangleAlert, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { Ban, Download, FileSpreadsheet, History, Loader2, Mail, MapPin, Paperclip, Pencil, Plus, Receipt, RotateCcw, Search, Truck, TriangleAlert, X } from "lucide-react";
 import { ServerDataTable, type Column } from "@/components/admin/table/ServerDataTable";
 import { FormField, SearchableSelect, inputClass } from "@/components/admin/form/controls";
 import { DateRangePicker } from "@/components/admin/form/DateRangePicker";
@@ -13,6 +13,7 @@ import { Modal } from "@/components/admin/ui/Modal";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { btnOutline, btnPrimary, btnDanger } from "@/components/admin/ui/buttons";
 import { InvoiceView } from "@/components/admin/operations/invoice/InvoiceView";
+import { DispatchDialog, TrackDialog } from "@/components/admin/operations/invoice/DispatchDialogs";
 import { ActivityDialog, AttachmentDialog, EmailDialog } from "@/components/admin/operations/invoice/InvoiceActionDialogs";
 import { errorText } from "@/components/admin/booking/upcoming/shared";
 import { useCan } from "@/lib/admin/permissions";
@@ -32,8 +33,42 @@ const TABS: { value: InvoiceStage; label: string }[] = [{ value: "unpaid", label
 
 interface F { status: string; billingFrom: string; customerId: string; divisionId: string; cityId: string; invoiceNo: string; from: string; to: string }
 const blank: F = { status: "", billingFrom: "", customerId: "", divisionId: "", cityId: "", invoiceNo: "", from: "", to: "" };
+/** Downloads the filtered list (every page) as an Excel file: the screen's stage, filters, search and sort. */
+function ExcelButton({ extra }: { extra: Record<string, string> }) {
+  const params = useSearchParams();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function run() {
+    setBusy(true); setError("");
+    try {
+      const qs = new URLSearchParams(extra);
+      const search = params.get("q"); if (search) qs.set("search", search);
+      const sort = params.get("sort"); if (sort) qs.set("sort", sort);
+      const dir = params.get("dir"); if (dir) qs.set("dir", dir);
+      const res = await fetch(`/api/sales-invoices/export?${qs.toString()}`, { credentials: "same-origin" });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null) as { error?: { message?: string } } | null;
+        throw new Error(body?.error?.message ?? "Could not prepare the download. Please try again.");
+      }
+      const name = /filename="([^"]+)"/.exec(res.headers.get("content-disposition") ?? "")?.[1] ?? "sales-invoices.xlsx";
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url; a.download = name; document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    } catch (err) { setError(err instanceof Error ? err.message : "Could not prepare the download."); } finally { setBusy(false); }
+  }
+  return (
+    <div className="relative">
+      <button type="button" onClick={() => void run()} disabled={busy} className={btnPrimary.replace("bg-brand", "bg-emerald-600").replace("hover:bg-brand-dark", "hover:bg-emerald-700")}>
+        {busy ? <Loader2 className="size-4 animate-spin" aria-hidden /> : <FileSpreadsheet className="size-4" aria-hidden />}{busy ? "Preparing…" : "Download Excel"}
+      </button>
+      {error && <p role="alert" className="absolute right-0 z-40 mt-2 w-72 rounded-xl bg-red-50 px-3 py-2 text-xs font-medium text-red-700 shadow ring-1 ring-red-200">{error}</p>}
+    </div>
+  );
+}
+
 const MAX_FRAME_DAYS = 3660;
-type DialogKind = "view" | "cancel" | "activity" | "email" | "attachment";
+type DialogKind = "view" | "cancel" | "activity" | "email" | "attachment" | "dispatch" | "track";
 
 function StatusPill({ r }: { r: InvoiceListRow }) {
   const s = r.status === "0" ? { label: "Cancelled", tone: "bg-red-50 text-red-700 ring-red-200" } : r.balance > 0 && r.received <= 0 ? { label: "Unpaid", tone: "bg-amber-50 text-amber-800 ring-amber-200" } : r.balance > 0 ? { label: "Part paid", tone: "bg-sky-50 text-sky-800 ring-sky-200" } : { label: "Paid", tone: "bg-emerald-50 text-emerald-800 ring-emerald-200" };
@@ -53,7 +88,8 @@ function Screen({ options, stage }: { options: InvoiceOptions; stage: InvoiceSta
   const router = useRouter();
   const [initial] = useState<F>(() => ({ ...blank, from: options.invoiceDate, to: options.invoiceDate })); // default frame: today
   const [draft, setDraft] = useState<F>(initial); // what is typed
-  const [applied, setApplied] = useState<F>(initial); // what the list uses (after Search)
+  const [applied, setApplied] = useState<F>(initial); // what the list uses: follows what is typed after a short pause (Search applies it at once)
+  useEffect(() => { const t = setTimeout(() => setApplied(draft), 350); return () => clearTimeout(t); }, [draft]);
   const [dialog, setDialog] = useState<{ kind: DialogKind; row: InvoiceListRow } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [downloading, setDownloading] = useState<number | null>(null);
@@ -107,6 +143,10 @@ function Screen({ options, stage }: { options: InvoiceOptions; stage: InvoiceSta
           { label: downloading === r.id ? "Preparing PDF…" : "Download", icon: <Download className="size-4" />, onSelect: () => download(r), disabled: downloading === r.id, perm: { page: "sales-invoices", op: "view" } },
         ];
         if (live) items.push({ label: "Email", icon: <Mail className="size-4" />, onSelect: at("email"), perm: { page: "sales-invoices", op: "email" } });
+        if (live && r.balance > 0) {
+          items.push({ label: "Dispatch", icon: <Truck className="size-4" />, onSelect: at("dispatch"), perm: { page: "sales-invoices", op: "dispatch" } });
+          items.push({ label: "Track", icon: <MapPin className="size-4" />, onSelect: at("track"), perm: { page: "sales-invoices", op: "view" } });
+        }
         if (open) items.push({ label: "Edit", icon: <Pencil className="size-4" />, onSelect: () => edit(r), perm: { page: "sales-invoices", op: "edit" } });
         if (open) items.push({ label: "Cancel", icon: <Ban className="size-4" />, onSelect: at("cancel"), perm: { page: "sales-invoices", op: "cancel" }, danger: true });
         items.push({ label: "Attachment", icon: <Paperclip className="size-4" />, onSelect: at("attachment"), perm: { page: "sales-invoices", op: "view" } });
@@ -139,7 +179,7 @@ function Screen({ options, stage }: { options: InvoiceOptions; stage: InvoiceSta
     <>
       <PageHeader
         title={TEXT[stage].title} description={TEXT[stage].description}
-        actions={can("sales-invoices", "add") ? <Link href="/admin/operations/sales-invoice/new" className={btnPrimary}><Plus className="size-4" /> Add sales invoice</Link> : undefined}
+        actions={<div className="flex flex-wrap items-center gap-2"><ExcelButton extra={extra} />{can("sales-invoices", "add") && <Link href="/admin/operations/sales-invoice/new" className={btnPrimary}><Plus className="size-4" /> Add sales invoice</Link>}</div>}
       />
       <nav aria-label="Invoice stage" className="mb-4 grid rounded-2xl bg-white p-1.5 ring-1 ring-slate-200" style={{ gridTemplateColumns: `repeat(${TABS.length}, minmax(0, 1fr))` }}>
         {TABS.map((t) => (
@@ -182,10 +222,10 @@ function Screen({ options, stage }: { options: InvoiceOptions; stage: InvoiceSta
               )}
             </FormField>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 px-5 py-3.5">
-          <button type="button" onClick={() => { setDraft(initial); setApplied(initial); }} className={btnOutline}><RotateCcw className="size-4" /> Reset</button>
-          <button type="submit" className={btnPrimary}><Search className="size-4" /> Search</button>
+          <div className="flex items-end justify-end gap-2 sm:col-span-2 xl:col-span-1">
+            <button type="button" onClick={() => { setDraft(initial); setApplied(initial); }} className={cn(btnDanger, "h-10")}><RotateCcw className="size-4" /> Reset</button>
+            <button type="submit" className={cn(btnPrimary, "h-10")}><Search className="size-4" /> Search</button>
+          </div>
         </div>
       </form>
 
@@ -200,6 +240,8 @@ function Screen({ options, stage }: { options: InvoiceOptions; stage: InvoiceSta
       {dialog?.kind === "cancel" && <CancelInvoiceDialog row={dialog.row} onClose={() => setDialog(null)} />}
       {dialog?.kind === "activity" && <ActivityDialog row={dialog.row} onClose={() => setDialog(null)} />}
       {dialog?.kind === "email" && <EmailDialog row={dialog.row} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "dispatch" && <DispatchDialog row={dialog.row} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "track" && <TrackDialog row={dialog.row} onClose={() => setDialog(null)} />}
       {dialog?.kind === "attachment" && <AttachmentDialog row={dialog.row} onClose={() => setDialog(null)} />}
     </>
   );

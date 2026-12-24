@@ -3,6 +3,8 @@
  * A screen's address decides the operation: ".../new" = add, ".../edit" = edit, anything else = view.
  * Screens that are not listed (and not open to everybody) are only for the Superadmin.
  */
+import { REPORTS } from "./reports";
+
 export type Operation = "view" | "add" | "edit" | "delete" | "lock" | "reset" | "labels" | "remarks" | "dutyslip" | "placard" | "clone" | "details" | "cancel" | "confirm" | "allot" | "dispatch" | "notify" | "export" | "email" | "attach";
 
 /** Opened by everybody who is signed in. */
@@ -16,6 +18,7 @@ const PAGE_OF_PATH: [RegExp, string][] = [
   [/^\/admin\/master\/supplier-rate-details(\/|$)/, "supplier-rate-view"],
   [/^\/admin\/master\/supplier-rates(\/|$)/, "supplier-rates"],
   [/^\/admin\/report\/vendor-rates(\/|$)/, "supplier-rate-view"],
+  ...REPORTS.map((r) => [new RegExp(`^/admin/report/${r.key}(/|$)`), r.perm] as [RegExp, string]),
   [/^\/admin\/master\/division-rates(\/|$)/, "division-rates"],
   [/^\/admin\/master\/divisions(\/|$)/, "divisions"],
   [/^\/admin\/master\/customers(\/|$)/, "customers"],

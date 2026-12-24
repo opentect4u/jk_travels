@@ -13,13 +13,13 @@ const TYPE_SUGGESTIONS = ["Head Office", "Branch Office", "Regional Office", "Fr
 const ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp";
 const FILE_OK = /\.(pdf|jpe?g|png|webp)$/i;
 
-const BLANK: BranchValues = { type: "", name: "", code: "", stateId: "", cityId: "", mobile: "", email: "", registeredAddress: "", workingAddress: "", gstNo: "", panNo: "" };
+const BLANK: BranchValues = { type: "", name: "", code: "", stateId: "", cityId: "", mobile: "", email: "", registeredAddress: "", workingAddress: "", gstNo: "", panNo: "", msmeNo: "" };
 const fromBranch = (b: BranchDetail): BranchValues => ({
   type: b.type, name: b.name, code: b.code, stateId: String(b.stateId), cityId: String(b.cityId), mobile: b.mobile, email: b.email,
-  registeredAddress: b.registeredAddress, workingAddress: b.workingAddress, gstNo: b.gstNo, panNo: b.panNo,
+  registeredAddress: b.registeredAddress, workingAddress: b.workingAddress, gstNo: b.gstNo, panNo: b.panNo, msmeNo: b.msmeNo ?? "",
 });
 
-type Errors = Partial<Record<keyof BranchValues | "gstAttach" | "panAttach", string>>;
+type Errors = Partial<Record<keyof BranchValues | "gstAttach" | "panAttach" | "msmeAttach", string>>;
 
 const GST = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;
 const PAN = /^[A-Z]{5}\d{4}[A-Z]$/;
@@ -42,8 +42,10 @@ export function BranchForm({ branch }: { branch?: BranchDetail }) {
   const [sameAddress, setSameAddress] = useState(Boolean(branch && branch.registeredAddress && branch.registeredAddress === branch.workingAddress));
   const [gstFile, setGstFile] = useState<File | null>(null);
   const [panFile, setPanFile] = useState<File | null>(null);
+  const [msmeFile, setMsmeFile] = useState<File | null>(null);
   const [removeGst, setRemoveGst] = useState(false);
   const [removePan, setRemovePan] = useState(false);
+  const [removeMsme, setRemoveMsme] = useState(false);
   const formRef = useRef<HTMLFormElement>(null);
 
   const opts = options.data;
@@ -59,12 +61,12 @@ export function BranchForm({ branch }: { branch?: BranchDetail }) {
   // while "same as registered" is ticked, the working address IS the registered one
   const workingAddress = sameAddress ? values.registeredAddress : values.workingAddress;
 
-  const pickFile = (kind: "gst" | "pan", file: File | null) => {
-    const key = kind === "gst" ? "gstAttach" : "panAttach";
+  const pickFile = (kind: "gst" | "pan" | "msme", file: File | null) => {
+    const key = kind === "gst" ? "gstAttach" : kind === "pan" ? "panAttach" : "msmeAttach";
     if (file && !FILE_OK.test(file.name)) return setErrors((e) => ({ ...e, [key]: "Only PDF, JPG, PNG or WEBP files are allowed." }));
     if (file && file.size > maxBytes) return setErrors((e) => ({ ...e, [key]: `File is larger than ${Math.round(maxBytes / 1048576)} MB.` }));
     setErrors((e) => { const n = { ...e }; delete n[key]; return n; });
-    (kind === "gst" ? setGstFile : setPanFile)(file);
+    (kind === "gst" ? setGstFile : kind === "pan" ? setPanFile : setMsmeFile)(file);
   };
 
   function validate(): Errors {
@@ -101,14 +103,14 @@ export function BranchForm({ branch }: { branch?: BranchDetail }) {
     ev.preventDefault();
     if (save.isPending) return;
     setFormError(null);
-    const e = { ...validate(), ...(errors.gstAttach && { gstAttach: errors.gstAttach }), ...(errors.panAttach && { panAttach: errors.panAttach }) };
+    const e = { ...validate(), ...(errors.gstAttach && { gstAttach: errors.gstAttach }), ...(errors.panAttach && { panAttach: errors.panAttach }), ...(errors.msmeAttach && { msmeAttach: errors.msmeAttach }) };
     setErrors(e);
     if (Object.keys(e).length) return focusFirst(e);
 
     try {
       await save.mutateAsync({
-        values: { ...values, workingAddress, code: values.code.trim().toUpperCase(), gstNo: values.gstNo.trim().toUpperCase(), panNo: values.panNo.trim().toUpperCase() },
-        gstFile, panFile, removeGst, removePan,
+        values: { ...values, workingAddress, code: values.code.trim().toUpperCase(), gstNo: values.gstNo.trim().toUpperCase(), panNo: values.panNo.trim().toUpperCase(), msmeNo: values.msmeNo.trim().toUpperCase().replace(/\s/g, "") },
+        gstFile, panFile, msmeFile, removeGst, removePan, removeMsme,
       });
       router.push(`${BRANCHES_HREF}?saved=${editing ? "updated" : "created"}`);
     } catch (err) {
@@ -117,7 +119,7 @@ export function BranchForm({ branch }: { branch?: BranchDetail }) {
     }
   }
 
-  const viewer = (kind: "gst" | "pan") => (branch && (kind === "gst" ? branch.hasGstAttach : branch.hasPanAttach) ? () => openBranchAttachment(branch.id, kind) : null);
+  const viewer = (kind: "gst" | "pan" | "msme") => (branch && (kind === "gst" ? branch.hasGstAttach : kind === "pan" ? branch.hasPanAttach : branch.hasMsmeAttach) ? () => openBranchAttachment(branch.id, kind) : null);
 
   return (
     <form ref={formRef} onSubmit={onSubmit} noValidate className="space-y-5 pb-24">
@@ -212,6 +214,10 @@ export function BranchForm({ branch }: { branch?: BranchDetail }) {
           {(a) => <input {...a} name="panNo" value={values.panNo} onChange={(e) => set({ panNo: e.target.value.toUpperCase().replace(/\s/g, "") })} maxLength={10} placeholder="ABCDE1234F" className={cn(inputClass(errors.panNo), "font-mono uppercase tracking-wide")} autoComplete="off" />}
         </FormField>
         <FileField label="PAN card" accept={ACCEPT} file={panFile} onFile={(f) => pickFile("pan", f)} onViewExisting={viewer("pan")} removed={removePan} onRemoveExisting={setRemovePan} error={errors.panAttach} />
+        <FormField label="MSME (Udyam) number" error={errors.msmeNo} hint="e.g. UDYAM-WB-00-0000000">
+          {(a) => <input {...a} name="msmeNo" value={values.msmeNo} onChange={(e) => set({ msmeNo: e.target.value.toUpperCase().replace(/\s/g, "") })} maxLength={30} placeholder="UDYAM-WB-00-0000000" className={cn(inputClass(errors.msmeNo), "font-mono uppercase tracking-wide")} autoComplete="off" />}
+        </FormField>
+        <FileField label="MSME certificate" accept={ACCEPT} file={msmeFile} onFile={(f) => pickFile("msme", f)} onViewExisting={viewer("msme")} removed={removeMsme} onRemoveExisting={setRemoveMsme} error={errors.msmeAttach} />
       </FormSection>
 
       </div>

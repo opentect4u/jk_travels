@@ -16,7 +16,7 @@ import { AddRowBar, InvoiceLines, newExtra } from "./InvoiceLines";
 import { BillToDialog, type BillTo } from "./BillToDialog";
 import { InvoiceParties, type Meta } from "./InvoiceParties";
 import { InvoiceTotals } from "./InvoiceTotals";
-import { type Edits, type RowEdit, inr, showDate, totalsOf } from "./invoiceMath";
+import { type Edits, type RowEdit, gstPlan, inr, showDate, totalsOf, withTaxes } from "./invoiceMath";
 
 type Errors = Record<string, string>;
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Please try again.");
@@ -97,7 +97,12 @@ function Screen({ options, edit }: { options: NonNullable<ReturnType<typeof useI
   const rows: BookingRow[] = search.data?.rows ?? [];
   const dirty = draft !== null && (Object.keys(edits).length > 0 || extras.length > 0 || meta.poNumber !== "" || meta.dueDate !== "" || notes !== "");
 
-  const { totals, amounts } = useMemo(() => totalsOf(draft?.blocks ?? [], () => true, edits, extras), [draft, edits, extras]);
+  // the taxes follow the bill-to address (CGST + SGST in West Bengal, IGST elsewhere, none when GST is not applicable to it) and cannot be added or removed by hand
+  const addressList = edit && bill ? bill.addresses : draft?.header.addresses ?? [];
+  const taxAddress = addressList.find((a) => a.id === meta.addressId) ?? addressList[0] ?? null;
+  const gst = useMemo(() => gstPlan(taxAddress, options), [taxAddress, options]);
+  const shownExtras = useMemo(() => withTaxes(extras, gst.taxes), [extras, gst]);
+  const { totals, amounts } = useMemo(() => totalsOf(draft?.blocks ?? [], () => gst.applicable, edits, shownExtras), [draft, edits, shownExtras, gst]);
 
   // ---- step 1 ----
   const doSearch = () => {
@@ -251,16 +256,17 @@ function Screen({ options, edit }: { options: NonNullable<ReturnType<typeof useI
             billing={edit ? { value: billingFrom, original: edit.data.filters.billingFrom, options: options.billingFrom.map((b) => ({ value: b.value, label: b.label })), onChange: setBillingFrom } : undefined} />
 
           <section className="space-y-3 rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:p-5">
-            <AddRowBar onAdd={addExtras} onAddBooking={addBooking} presets={options.gstPresets} />
+            <AddRowBar onAdd={addExtras} onAddBooking={addBooking} presets={options.gstPresets} noTax />
+            {!gst.applicable && <p role="status" className="rounded-xl bg-amber-50 px-4 py-3 text-sm font-medium text-amber-900 ring-1 ring-amber-200">GST is not applicable to this bill-to address: no tax is added and nothing is taxable. The invoice will say it is under reverse charge (RCM).</p>}
             <InvoiceLines guestNames={guestNames} onGuest={(id, v) => setGuestNames((g) => ({ ...g, [id]: v }))} blocks={draft.blocks} edits={edits} onEdit={editRow} onRemoveBooking={removeBooking}
-              extras={extras} amounts={amounts} onExtra={(uid, p) => setExtras((xs) => xs.map((x) => (x.uid === uid ? { ...x, ...p } : x)))} onDeleteExtra={(uid) => setExtras((xs) => xs.filter((x) => x.uid !== uid))} errors={errors} maxDesc={options.limits.maxLength.description} />
-            {extras.length > 4 && <AddRowBar onAdd={addExtras} onAddBooking={addBooking} presets={options.gstPresets} />}
+              extras={shownExtras} amounts={amounts} onExtra={(uid, p) => setExtras((xs) => xs.map((x) => (x.uid === uid ? { ...x, ...p } : x)))} onDeleteExtra={(uid) => setExtras((xs) => xs.filter((x) => x.uid !== uid))} errors={errors} maxDesc={options.limits.maxLength.description} />
+            {extras.length > 4 && <AddRowBar onAdd={addExtras} onAddBooking={addBooking} presets={options.gstPresets} noTax />}
             {errors.extras && <p role="alert" className="text-sm font-medium text-red-600">{errors.extras}</p>}
             <div className="grid gap-5 pt-2 lg:grid-cols-2">
               <label className="text-sm"><span className="mb-1.5 block font-semibold text-slate-800">Notes <span className="font-normal text-slate-500">(optional)</span></span>
                 <textarea name="notes" value={notes} maxLength={options.limits.maxLength.notes} onChange={(e) => setNotes(e.target.value)} rows={4} placeholder="Anything to mention on the invoice, e.g. bank details or a remark" className="w-full rounded-xl border border-slate-300 bg-white p-3 text-sm outline-none focus:border-brand focus:ring-2 focus:ring-brand/20" />
               </label>
-              <InvoiceTotals totals={totals} extras={extras} amounts={amounts} />
+              <InvoiceTotals totals={totals} extras={shownExtras} amounts={amounts} />
             </div>
             {totals.error && <p role="alert" className="text-right text-sm font-medium text-red-600">{totals.error}</p>}
           </section>

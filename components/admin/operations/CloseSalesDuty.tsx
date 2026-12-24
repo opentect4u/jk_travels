@@ -38,6 +38,7 @@ export function CloseSalesDutyPage({ mode = "close", side = "sales" }: { mode?: 
   const { token } = useParams<{ token: string }>();
   const decoded = useDecodedId("booking", token);
   const { data, error, isPending } = useCloseForm(decoded.id, mode, side);
+  const [round, setRound] = useState(0); // Reset = the form starts again from what was loaded
   useBreadcrumbLabel(`/admin/operations/${side}-duties/${token}`, data?.booking.bookingNo);
 
   if (decoded.status === "loading" || (decoded.status === "ready" && isPending)) return <div className="space-y-4" aria-busy aria-label="Loading">{[0, 1, 2].map((i) => <div key={i} className="h-44 animate-pulse rounded-2xl bg-white ring-1 ring-slate-200" />)}</div>;
@@ -52,10 +53,10 @@ export function CloseSalesDutyPage({ mode = "close", side = "sales" }: { mode?: 
       </div>
     );
   }
-  return <Body id={decoded.id} data={data} mode={mode} side={side} />;
+  return <Body key={round} id={decoded.id} data={data} mode={mode} side={side} onReset={() => setRound((r) => r + 1)} />;
 }
 
-function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: CloseMode; side: DutySide }) {
+function Body({ id, data, mode, side, onReset }: { id: number; data: CloseForm; mode: CloseMode; side: DutySide; onReset: () => void }) {
   const { list: LIST_HREF, unbilled: UNBILLED_HREF } = hrefs(side);
   const purchase = side === "purchase";
   const router = useRouter();
@@ -67,7 +68,7 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
     startDate: sv.startDate, endDate: sv.endDate, startTimeId: String(sv.startTimeId), endTimeId: String(sv.endTimeId), garageOutKm: String(sv.garageOutKm), garageInKm: String(sv.garageInKm), parkingAmount: String(sv.parking), tollAmount: String(sv.toll),
     vehicleTypeId: String(sv.vehicleTypeId), dutyTypeId: String(sv.dutyTypeId), lastDayWave: sv.lastDayWave, releasingPlace: sv.releasingPlace, remarks: sv.remarks,
   } : {
-    startDate: b.startDate, endDate: b.endDate, startTimeId: String(b.garageStartTimeId ?? b.reportingTimeId), endTimeId: String(b.dropTimeId), garageOutKm: "", garageInKm: "", parkingAmount: "0", tollAmount: "0",
+    startDate: b.startDate, endDate: b.endDate, startTimeId: String(b.garageStartTimeId ?? b.reportingTimeId), endTimeId: String(o.dropTimes.find((t) => hhmm(t.label) === "00:00")?.id ?? b.dropTimeId), garageOutKm: "", garageInKm: "", parkingAmount: "0", tollAmount: "0",
     vehicleTypeId: String(b.vehicleTypeId), dutyTypeId: String(b.dutyTypeId), lastDayWave: "0", releasingPlace: "", remarks: "",
   });
   const [parking, setParking] = useState<File | null>(null);
@@ -88,6 +89,7 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
   const loadRates = useCloseRates(mode, side);
   const [addValue, setAddValue] = useState(String(sv?.addValue ?? 0)); // "add extra amount" and "less / discount" on the bill
   const [discount, setDiscount] = useState(String(sv?.discount ?? 0));
+  useEffect(() => { document.querySelector<HTMLInputElement>('input[name="startDate"]')?.focus(); }, []); // the first field to fill
   const [tried, setTried] = useState(false); // Submit was pressed: every missing field is marked
   const [details, setDetails] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
@@ -165,10 +167,11 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
     rates: JSON.stringify(rates), rateSource: source,
     ...(priced && (adjusted || linesEdited) ? { override: JSON.stringify({ lines: Object.fromEntries(Object.entries(lines).map(([k, l]) => [k, { n: l.n, hr: l.hr, min: l.min, rate: l.rate }])), addValue, discount }) } : {}),
   });
+  const submitError = save.isError && !Object.keys(fieldErrors(save.error)).length ? errorText(save.error) : null;
   const ready = priced !== null && !updating && f.releasingPlace.trim() !== "";
   const submit = () => {
     if (!priced || updating || !f.releasingPlace.trim()) { setTried(true); return; }
-    save.mutate({ id, fields: fields(), files: { parking, toll, slip, items: items.map((i) => i.file) } }, { onSuccess: () => router.push(UNBILLED_HREF) });
+    save.mutate({ id, fields: fields(), files: { parking, toll, slip, items: items.map((i) => i.file) } }, { onSuccess: () => router.push(mode === "edit" ? UNBILLED_HREF : LIST_HREF) });
   };
 
   const addItem = () => {
@@ -177,6 +180,7 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
     if (!(Number(add.amount) > 0)) return setAddError("Enter an amount above 0.");
     if (items.length >= L.maxItems) return setAddError(`At most ${L.maxItems} billing items.`);
     setAddError(null); setItems([...items, { billingItemId: found.id, label: found.label, amount: add.amount, file: add.file }]); setAdd({ billingItemId: "", amount: "0", file: null });
+    setTimeout(() => document.querySelector<HTMLElement>('[name="billingItem"]')?.focus(), 0); // the empty row for the next item
   };
 
   const viewLink = (kind: string, text = "View saved file") => (
@@ -193,7 +197,7 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
   return (
     <>
       <PageHeader title={`${mode === "edit" ? "Edit duty slip" : purchase ? "Close purchase duty" : "Close sales duty"} – ${b.bookingNo}`} description={purchase ? `Supplier: ${b.supplier ?? "—"} | Customer: ${b.customer} | Division: ${b.division}` : `Customer: ${b.customer} | Division: ${b.division}`} actions={<Link href={mode === "edit" ? UNBILLED_HREF : LIST_HREF} className={btnDanger}>Back</Link>} />
-      <div className="space-y-5">
+      <div className="space-y-5 pb-20">
         {purchase && !edit && data.sales && (data.sales.closed
           ? <div role="status" className="flex items-start gap-2.5 rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-900 ring-1 ring-sky-200"><CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
               <p>The trip details (dates, times, km, parking, toll, billing items, releasing place) are filled in from the <strong>sales</strong> close duty. Check and change them as the supplier&apos;s car ran. Prices come from the supplier&apos;s rate agreement, and this purchase duty is saved separately: later changes here never touch the sales duty.</p></div>
@@ -256,15 +260,15 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
           <div className="min-w-0 space-y-5">
             <Card icon={<MapPinned className="size-5" aria-hidden />} title="Trip as it ran" hint="Dates, times and kilometres of the duty">
 <div className="grid gap-x-6 gap-y-4 sm:grid-cols-2 2xl:grid-cols-3">
-            <FormField label="Start date" required error={errors.startDate}>{(a) => <input {...a} type="date" value={f.startDate} onChange={(e) => set({ startDate: e.target.value })} className={inputClass(errors.startDate)} />}</FormField>
+            <FormField label="Start date" required error={errors.startDate}>{(a) => <input {...a} name="startDate" type="date" value={f.startDate} onChange={(e) => set({ startDate: e.target.value })} className={inputClass(errors.startDate)} />}</FormField>
             <FormField label="End date" required error={errors.endDate}>{(a) => <input {...a} type="date" value={f.endDate} min={f.startDate} onChange={(e) => set({ endDate: e.target.value })} className={inputClass(errors.endDate)} />}</FormField>
-            <FormField label="Usage day" required>{(a) => <div className="flex"><input {...a} readOnly value={days} className={cn(inputClass(), ro, "rounded-r-none")} /><span className="grid place-items-center rounded-r-xl border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">Day(s)</span></div>}</FormField>
+            <FormField label="Usage day" required>{(a) => <div className="flex"><input {...a} readOnly tabIndex={-1} value={days} className={cn(inputClass(), ro, "rounded-r-none")} /><span className="grid place-items-center rounded-r-xl border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">Day(s)</span></div>}</FormField>
             <FormField label="Start time" required error={errors.startTimeId}>{(a) => <SearchableSelect {...a} name="startTimeId" value={f.startTimeId} onChange={(v) => set({ startTimeId: v })} options={opt(o.reportingTimes)} placeholder="Select start time" />}</FormField>
-            <FormField label="End time" required error={errors.endTimeId}>{(a) => <SearchableSelect {...a} name="endTimeId" value={f.endTimeId} onChange={(v) => set({ endTimeId: v })} options={opt(o.dropTimes)} placeholder="Select end time" />}</FormField>
-            <FormField label="Usage time" required>{(a) => <div className="flex"><input {...a} readOnly value={Math.floor(totalMin / 60)} className={cn(inputClass(), ro, "rounded-r-none")} /><span className="grid place-items-center border-y border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">Hour</span><input readOnly aria-label="Minutes" value={totalMin % 60} className={cn(inputClass(), ro, "rounded-none border-l-0")} /><span className="grid place-items-center rounded-r-xl border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">Minute</span></div>}</FormField>
+            <FormField label="End time" required error={errors.endTimeId}>{(a) => <SearchableSelect {...a} name="endTimeId" value={f.endTimeId} onChange={(v) => set({ endTimeId: v })} options={opt(o.dropTimes.filter((t) => hhmm(t.label) !== "23:59" || String(t.id) === f.endTimeId))} placeholder="Select end time" />}</FormField>
+            <FormField label="Usage time" required>{(a) => <div className="flex"><input {...a} readOnly tabIndex={-1} value={Math.floor(totalMin / 60)} className={cn(inputClass(), ro, "rounded-r-none")} /><span className="grid place-items-center border-y border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">Hour</span><input readOnly tabIndex={-1} aria-label="Minutes" value={totalMin % 60} className={cn(inputClass(), ro, "rounded-none border-l-0")} /><span className="grid place-items-center rounded-r-xl border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">Minute</span></div>}</FormField>
             <FormField label="Garage out KM" required error={errors.garageOutKm}>{(a) => <div className="flex"><input {...a} inputMode="decimal" value={f.garageOutKm} onChange={(e) => set({ garageOutKm: digits(e.target.value) })} className={cn(inputClass(errors.garageOutKm), "rounded-r-none")} /><span className="grid place-items-center rounded-r-xl border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">KM</span></div>}</FormField>
             <FormField label="Garage in KM" required error={errors.garageInKm}>{(a) => <div className="flex"><input {...a} inputMode="decimal" value={f.garageInKm} onChange={(e) => set({ garageInKm: digits(e.target.value) })} className={cn(inputClass(errors.garageInKm), "rounded-r-none")} /><span className="grid place-items-center rounded-r-xl border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">KM</span></div>}</FormField>
-            <FormField label="Usage KM" required>{(a) => <div className="flex"><input {...a} readOnly value={usageKm || ""} className={cn(inputClass(), ro, "rounded-r-none")} /><span className="grid place-items-center rounded-r-xl border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">KM</span></div>}</FormField>
+            <FormField label="Usage KM" required>{(a) => <div className="flex"><input {...a} readOnly tabIndex={-1} value={usageKm || ""} className={cn(inputClass(), ro, "rounded-r-none")} /><span className="grid place-items-center rounded-r-xl border border-l-0 border-slate-300 bg-slate-50 px-3 text-sm text-slate-600">KM</span></div>}</FormField>
           </div>
             </Card>
 
@@ -351,13 +355,21 @@ function Body({ id, data, mode, side }: { id: number; data: CloseForm; mode: Clo
             </Card>
           </div>
 
-          <PricePanel purchase={purchase} edit={edit} result={priced} updating={updating} tripReady={tripReady} hints={tripReady && price.isError ? (Object.values(priceErrors).length ? Object.values(priceErrors) : [errorText(price.error)]) : []}
+          <PricePanel purchase={purchase} result={priced} updating={updating} tripReady={tripReady} hints={tripReady && price.isError ? (Object.values(priceErrors).length ? Object.values(priceErrors) : [errorText(price.error)]) : []}
             changedKeys={changed.map((x) => x.key)} baseline={baseline} lines={lines} seed={seed} linesEdited={linesEdited} setLine={setLine} onResetLines={() => setLineEdit(null)} addValue={addValue} setAddValue={setAddValue} discount={discount} setDiscount={setDiscount} overrideErrors={errors}
-            vehicle={{ from: b.supplier || "JK Travels", type: b.vehicleType, no: b.vehicleNo }} fixedRates={fixed}
-            onSubmit={submit} submitting={save.isPending} canSubmit={ready} releasingMissing={f.releasingPlace.trim() === ""} submitError={save.isError && !Object.keys(fieldErrors(save.error)).length ? errorText(save.error) : null} />
+            vehicle={{ from: b.supplier || "JK Travels", type: b.vehicleType, no: b.vehicleNo }} fixedRates={fixed} />
         </div>
       </div>
       <p className="mt-3 text-xs text-slate-400">Dates shown as {showDate(b.startDate)}.</p>
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-slate-200 bg-white/95 px-4 py-3 backdrop-blur sm:px-6">
+        <div className="mx-auto flex max-w-[1800px] flex-wrap items-center justify-end gap-3">
+          <p role={submitError ? "alert" : "status"} className={cn("mr-auto text-sm", submitError ? "font-medium text-red-600" : "text-slate-500")}>
+            {submitError ?? (ready || save.isPending ? "" : !priced ? "Waiting for a price" : updating ? "Waiting for the price to update" : "Enter the releasing place to submit")}
+          </p>
+          <button type="button" onClick={() => { if (window.confirm("Refresh the form back to the values it opened with?")) onReset(); }} disabled={save.isPending} title="Start again from the values the screen opened with" className="inline-flex h-10 items-center gap-2 rounded-xl bg-red-600 px-5 text-sm font-semibold text-white shadow-sm hover:bg-red-700 disabled:opacity-60"><RotateCcw className="size-4" aria-hidden /> Refresh</button>
+          <button type="button" onClick={submit} disabled={save.isPending} className={cn(btnPrimary, !ready && "opacity-60")}>{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}{edit ? "Save changes" : "Submit"}</button>
+        </div>
+      </div>
     </>
   );
 }
@@ -426,11 +438,11 @@ const LINE_RATE_KEY: Record<string, RateKey> = { extraKm: "extraKmRate", extraHr
 const LINE_LABEL: Record<string, string> = { basic: "Basic Rate", extraKm: "Extra KM", extraHr: "Extra Hour", overTime: "Over Time", outstation: "Outstation Allowance", overnight: "Outstation Overnight Allowance", sunday: "Sunday Allowance", early: "Early Start Allowance", night: "Night Allowance", extraDuty: "Extra Duty Allowance", driverDaily: "Driver Daily Allowance" };
 
 /** The right side: the bill for what is typed on the left. Every line is a count x a rate and both can be corrected; the amounts, the total and the profit / loss follow at once. */
-function PricePanel({ purchase, edit, result, updating, tripReady, hints, changedKeys, baseline, lines, seed, linesEdited, setLine, onResetLines, addValue, setAddValue, discount, setDiscount, overrideErrors, vehicle, fixedRates, onSubmit, submitting, canSubmit, releasingMissing, submitError }: {
-  purchase: boolean; edit: boolean; result: PriceResult | null; updating: boolean; tripReady: boolean; hints: string[]; changedKeys: RateKey[]; baseline: RateText;
+function PricePanel({ purchase, result, updating, tripReady, hints, changedKeys, baseline, lines, seed, linesEdited, setLine, onResetLines, addValue, setAddValue, discount, setDiscount, overrideErrors, vehicle, fixedRates }: {
+  purchase: boolean; result: PriceResult | null; updating: boolean; tripReady: boolean; hints: string[]; changedKeys: RateKey[]; baseline: RateText;
   lines: Record<string, LineState>; seed: Record<string, LineState>; linesEdited: boolean; setLine: (key: string, patch: Partial<LineState>) => void; onResetLines: () => void;
   addValue: string; setAddValue: (v: string) => void; discount: string; setDiscount: (v: string) => void; overrideErrors: Errors; vehicle: { from: string; type: string; no: string };
-  fixedRates: { minHr: number; minKm: number }; onSubmit: () => void; submitting: boolean; canSubmit: boolean; releasingMissing: boolean; submitError: string | null;
+  fixedRates: { minHr: number; minKm: number };
 }) {
   const c = result?.calc;
   const fixed = result?.fixed;
@@ -522,11 +534,6 @@ function PricePanel({ purchase, edit, result, updating, tripReady, hints, change
         </div>
       )}
 
-      <div className="space-y-2 border-t border-slate-200 bg-white p-5">
-        <button type="button" onClick={onSubmit} disabled={submitting} className={cn(btnPrimary, "w-full", !canSubmit && "opacity-60")}>{submitting && <Loader2 className="size-4 animate-spin" aria-hidden />}{edit ? "Save changes" : "Submit"}</button>
-        {!canSubmit && !submitting && <p className="text-center text-xs text-slate-500">{!c ? "Waiting for a price" : updating ? "Waiting for the price to update" : releasingMissing ? "Enter the releasing place to submit" : ""}</p>}
-        {submitError && <p role="alert" className="text-center text-sm font-medium text-red-600">{submitError}</p>}
-      </div>
     </aside>
   );
 }

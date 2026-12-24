@@ -137,7 +137,7 @@ function DriverTable({ drivers, vehicle, selectedId, onSelect, error }: { driver
         <div className="relative w-56"><Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-slate-400" aria-hidden /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search drivers" aria-label="Search drivers" className={cn(inputClass(), "h-9 pl-9")} /></div>
       </div>
       <div className="max-h-56 overflow-y-auto rounded-xl bg-white ring-1 ring-slate-200">
-        <div className="sticky top-0 grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.2fr)_7.5rem] gap-3 border-b border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span>Driver</span><span>Contact number</span><span>Assigned vehicle</span><span>Status</span></div>
+        <div className="sticky top-0 z-10 grid grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1.2fr)_7.5rem] gap-3 border-b border-slate-200 bg-slate-50 px-3.5 py-2 text-[11px] font-bold uppercase tracking-wider text-slate-500"><span>Driver</span><span>Contact number</span><span>Assigned vehicle</span><span>Status</span></div>
         {list.length === 0 ? <p className="p-6 text-center text-sm text-slate-500">No driver matches.</p> : (
           <ul role="listbox" aria-label="Drivers" className="divide-y divide-slate-100">
             {list.map((d) => {
@@ -180,8 +180,11 @@ function OwnTab({ row, data, onClose, onDone, re }: { row: UpcomingRow; data: Al
   const shown = data.vehicles.filter((v) => (!typeIds.length || typeIds.includes(String(v.typeId))) && (!search.trim() || `${v.carNo} ${v.driverName ?? ""}`.toLowerCase().includes(search.trim().toLowerCase())));
   const picked = data.vehicles.find((v) => v.id === pickedId) ?? null;
   const next = useReveal(pickedId);
-  const pick = (v: AllotVehicle) => { setPickedId(v.id); setDriverId(v.driverId ? String(v.driverId) : ""); };
+  // a click only selects the vehicle; nothing is saved until the Allot button is pressed. The vehicle's own driver (from the vehicle master) goes with it;
+  // the driver of an allotted booking is changed later with "Edit driver".
+  const pick = (v: AllotVehicle) => { if (save.isPending) return; setPickedId(v.id); setDriverId(v.driverId ? String(v.driverId) : ""); };
   const submit = () => picked && save.mutate({ id: row.id, vehicleId: picked.id, driverId: Number(driverId), reallot: re || undefined }, { onSuccess: onDone });
+  const needsDriver = Boolean(picked && !picked.driverId);
 
   return (
     <>
@@ -212,19 +215,63 @@ function OwnTab({ row, data, onClose, onDone, re }: { row: UpcomingRow; data: Al
         </div>
 
         {picked && (
-          <div ref={next} tabIndex={-1} aria-label="Next step: choose the driver" className="space-y-3 rounded-xl bg-slate-50 p-4 outline-none ring-2 ring-brand/50">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-brand">Next step</p>
+          <div ref={next} tabIndex={-1} aria-label={needsDriver ? "Next step: choose the driver" : "Confirm the allotment"} className="space-y-3 rounded-xl bg-slate-50 p-4 outline-none ring-2 ring-brand/50">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-brand">{needsDriver ? "Next step" : "Selected"}</p>
             <p className="flex items-center gap-2 text-sm font-semibold text-slate-900"><CheckCircle2 className="size-4 text-brand" aria-hidden />Allot <span className="font-mono">{picked.carNo}</span> ({picked.type ?? "—"})</p>
-            <DriverTable drivers={data.drivers} vehicle={picked} selectedId={driverId} onSelect={setDriverId} error={errors.driverId} />
+            {needsDriver ? <DriverTable drivers={data.drivers} vehicle={picked} selectedId={driverId} onSelect={setDriverId} error={errors.driverId} />
+              : <p className="text-sm text-slate-700">Driver: <b>{picked.driverName}</b>{picked.driverPhone ? ` (${picked.driverPhone})` : ""}</p>}
             <p className="text-xs text-slate-500">{!picked.driverId ? "This vehicle has no regular driver yet; the driver you choose becomes its driver." : driverId && String(picked.driverId) !== driverId ? "The driver you choose replaces the current regular driver of this vehicle in the vehicle master." : "To change the driver, choose another one from the list."}</p>
             {picked.busyWith && <p className="flex items-start gap-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900 ring-1 ring-amber-200"><TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden /><span>This vehicle is already {picked.busyStatus === "4" ? "dispatched on" : "allotted to"} booking <b className="font-mono">{picked.busyWith}</b> on overlapping dates. You can still allot it.</span></p>}
           </div>
         )}
-        <Banner text={save.isError && !errors.driverId && !errors.vehicleId ? errorText(save.error) : null} />
+        <Banner text={save.isError && (!needsDriver || (!errors.driverId && !errors.vehicleId)) ? errorText(save.error) : null} />
       </div>
       <Footer>
         <button type="button" className={btnOutline} onClick={onClose}>Close</button>
         <button type="button" className={btnPrimary} disabled={!picked || !driverId || save.isPending} onClick={submit}>{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}{re ? "Re-allot vehicle" : "Allot vehicle"}</button>
+      </Footer>
+    </>
+  );
+}
+
+/**
+ * Own-vehicle allotment: change the driver of the vehicle the booking is already allotted to. The drivers are listed with their status for the booking's dates
+ * (Selected / Assigned / Busy / Available); the one chosen also becomes the vehicle's regular driver in the vehicle master.
+ */
+export function EditDriverDialog({ row, onClose, onDone }: { row: UpcomingRow; onClose: () => void; onDone: () => void }) {
+  const q = useAllotOptions(row.id, true);
+  return (
+    <Modal open onClose={onClose} size="xl" title={`Edit driver · booking ${row.bookingNo}`}>
+      {q.isPending ? <p className="p-10 text-center text-sm text-slate-500">Loading drivers…</p>
+        : q.isError || !q.data ? <><p role="alert" className="p-10 text-center text-sm font-medium text-red-600">{errorText(q.error)}</p><Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button></Footer></>
+        : <EditDriverBody row={row} data={q.data} onClose={onClose} onDone={onDone} />}
+    </Modal>
+  );
+}
+
+function EditDriverBody({ row, data, onClose, onDone }: { row: UpcomingRow; data: AllotOptions; onClose: () => void; onDone: () => void }) {
+  const vehicle = data.vehicles.find((v) => v.carNo === row.carNo) ?? null;
+  const current = data.drivers.find((d) => d.phone === row.driverPhone && d.name === row.driverName) ?? data.drivers.find((d) => d.id === vehicle?.driverId) ?? null;
+  const [driverId, setDriverId] = useState(current ? String(current.id) : "");
+  const save = useAllotOwn();
+  const errors = fieldErrors(save.error);
+  const changed = Boolean(driverId) && driverId !== String(current?.id ?? "");
+  if (!vehicle) return <><p role="alert" className="p-10 text-center text-sm font-medium text-red-600">The vehicle of this booking ({row.carNo ?? "none"}) is not one of your active vehicles, so its driver cannot be changed here. Use Re-allot instead.</p><Footer><button type="button" className={btnOutline} onClick={onClose}>Close</button></Footer></>;
+  const submit = () => save.mutate({ id: row.id, vehicleId: vehicle.id, driverId: Number(driverId), reallot: true, driverOnly: true }, { onSuccess: onDone });
+  return (
+    <>
+      <div className="space-y-4 p-5">
+        <p className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl bg-slate-50 px-4 py-3 text-sm ring-1 ring-slate-200">
+          <Truck className="size-4 text-brand" aria-hidden /><span className="font-mono font-bold text-slate-900">{vehicle.carNo}</span><span className="text-slate-600">{vehicle.type ?? ""}</span>
+          <span className="text-slate-500">Driver now: <b className="text-slate-800">{current ? `${current.name} (${current.phone})` : "none"}</b></span>
+        </p>
+        <DriverTable drivers={data.drivers} vehicle={vehicle} selectedId={driverId} onSelect={setDriverId} error={errors.driverId} />
+        <p className="text-xs text-slate-500">The driver you choose is also saved as the regular driver of {vehicle.carNo} in the vehicle master.</p>
+        <Banner text={save.isError && !errors.driverId ? errorText(save.error) : null} />
+      </div>
+      <Footer>
+        <button type="button" className={btnOutline} onClick={onClose}>Close</button>
+        <button type="button" className={btnPrimary} disabled={!changed || save.isPending} onClick={submit}>{save.isPending && <Loader2 className="size-4 animate-spin" aria-hidden />}Save driver</button>
       </Footer>
     </>
   );

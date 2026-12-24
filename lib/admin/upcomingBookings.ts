@@ -134,6 +134,10 @@ export const upcomingKeys = {
 export const useUpcomingOptions = () =>
   useQuery({ queryKey: upcomingKeys.options, queryFn: () => apiRequest<UpcomingOptions>("/booking-list/form-options"), staleTime: 60_000, refetchOnWindowFocus: false });
 
+/** The guest names saved for one customer (the Guest filter's list); nothing is asked until a customer is chosen. */
+export const useGuestNames = (customerId: string, base = "/booking-list") =>
+  useQuery({ queryKey: [...upcomingKeys.all, "guest-names", base, customerId] as const, queryFn: () => apiRequest<string[]>(`${base}/guest-names?customerId=${customerId}`), enabled: Boolean(customerId), staleTime: 60_000, refetchOnWindowFocus: false });
+
 /** The full booking for the View / Print dialogs; always fresh when the dialog opens. */
 /** `base` = the endpoint that serves the booking (the booking list, or another screen that shows bookings read only). */
 export const useBookingDetail = (id: number | null, base = "/booking-list") =>
@@ -196,7 +200,7 @@ export const useAllotOptions = (id: number, re = false) =>
   useQuery({ queryKey: [...upcomingKeys.all, "allot", id, re] as const, queryFn: () => apiRequest<AllotOptions>(`/booking-list/${id}/allot-options${re ? "?reallot=1" : ""}`), gcTime: 0, staleTime: 0, refetchOnWindowFocus: false });
 export const useSupplierDetails = (id: number, supplierId: number | null, re = false) =>
   useQuery({ queryKey: [...upcomingKeys.all, "allot", id, "supplier", supplierId, re] as const, queryFn: () => apiRequest<SupplierDetails>(`/booking-list/${id}/allot-suppliers/${supplierId}${re ? "?reallot=1" : ""}`), enabled: supplierId !== null, gcTime: 0, staleTime: 0, refetchOnWindowFocus: false });
-export const useAllotOwn = () => useAction((v: { id: number; vehicleId: number; driverId: number; reallot?: boolean }) => ({ path: `/${v.id}/allot/own`, method: "POST", body: { vehicleId: v.vehicleId, driverId: v.driverId, reallot: v.reallot } }));
+export const useAllotOwn = () => useAction((v: { id: number; vehicleId: number; driverId: number; reallot?: boolean; driverOnly?: boolean }) => ({ path: `/${v.id}/allot/own`, method: "POST", body: { vehicleId: v.vehicleId, driverId: v.driverId, reallot: v.reallot, driverOnly: v.driverOnly } }));
 export interface SupplierParts extends SupplierDetails { supplier: { id: number; name: string }; vehicleTypeId: number; currentVehicleId: number; currentDriverId: number }
 /** The supplier of an Allotted booking with its vehicles and drivers, and what is on the booking now. */
 export const useSupplierParts = (id: number) =>

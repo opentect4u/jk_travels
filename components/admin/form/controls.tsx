@@ -31,9 +31,9 @@ export function FormField({ label, required, hint, error, className, aside, chil
 }
 
 /** A titled card that groups related fields. */
-export function FormSection({ icon, title, description, children }: { icon: ReactNode; title: string; description?: string; children: ReactNode }) {
+export function FormSection({ icon, title, description, children, fill = false }: { icon: ReactNode; title: string; description?: string; children: ReactNode; /** stretch to the height of the row it sits in */ fill?: boolean }) {
   return (
-    <section className="rounded-2xl bg-white ring-1 ring-slate-200">
+    <section className={cn("rounded-2xl bg-white ring-1 ring-slate-200", fill && "h-full")}>
       <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
         <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand">{icon}</span>
         <div>

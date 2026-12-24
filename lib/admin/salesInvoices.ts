@@ -16,6 +16,8 @@ export interface InvoiceOptions {
   divisionCities: { divisionId: number; cityId: number }[];
   from: string; to: string; invoiceDate: string;
   gstPresets: { key: string; label: string; taxes: [string, number][] }[];
+  /** An address in this state is taxed CGST + SGST; any other state IGST. */
+  homeState: string;
   limits: { maxRows: number; maxBookings: number; maxExtraRows: number; maxAmount: number; maxQty: number; maxLength: { description: number; poNumber: number; notes: number } };
 }
 /**
@@ -62,7 +64,7 @@ export interface Address { id: number; address: string; gstin: string | null; pa
 export interface BlockRow { key: string; label: string; unit: string; mode: "rateQty" | "amount"; rate?: number; qty?: number; amount: number; sign: 1 | -1 }
 export interface BookingBlock {
   id: number; bookingNo: string; salesId?: number; dutyTotal: number; rowsTotal: number; matchesDuty: boolean; taxable: boolean; rows: BlockRow[];
-  detail: { bookingNo: string; guests: string; guestOptions: string[]; date: string; vehicleNo: string; vehicleType: string; dutyType: string; city: string; usage: string };
+  detail: { remarks?: string; bookingNo: string; guests: string; guestOptions: string[]; date: string; vehicleNo: string; vehicleType: string; dutyType: string; city: string; usage: string };
 }
 /** B2B = billed to the customer's division; B2C = billed to a guest (name, reporting address, phone, PAN, GSTIN typed on the invoice). */
 export type InvoiceType = "B2B" | "B2C";
@@ -93,6 +95,8 @@ export interface Extra {
   rate: string; qty: string; taxable: boolean; // custom
   mode: "amount" | "percent"; value: string; // discount, surcharge, credit, debit, advance
   percent: string; // tax
+  /** An automatic row (the taxes): it cannot be typed over or deleted. */
+  auto?: boolean;
 }
 export interface SavePayload extends Filters {
   invoiceType: InvoiceType; guest?: BillGuest;
@@ -116,11 +120,11 @@ export function useSaveInvoice() {
 // ---- a saved invoice (view / print) ---------------------------------------------------------------------------------------------------
 export interface InvoiceLineRow {
   sr: number | null; kind: ExtraKind | "booking" | "extra"; key: string; description: string; rate: number | null; qty: number | null; unit: string; percent: number | null; amount: number; taxable: boolean;
-  detail: { bookingNo: string; guests: string; date: string; vehicleNo: string; vehicleType: string; dutyType: string; city: string; usage: string } | null;
+  detail: { remarks?: string; bookingNo: string; guests: string; date: string; vehicleNo: string; vehicleType: string; dutyType: string; city: string; usage: string } | null;
 }
 export interface SavedInvoiceView {
   id: number; invoiceNo: string; billingFrom: string; billingLabel: string; billingName: string; invoiceDate: string; dueDate: string | null; periodFrom: string | null; periodTo: string | null; poNumber: string; notes: string; status: string;
-  billName: string; billDivision: string; billAddress: string; billPhone: string; billPan: string; billGstin: string; invoiceType?: InvoiceType;
+  billName: string; billDivision: string; billAddress: string; billPhone: string; billPan: string; billGstin: string; invoiceType?: InvoiceType; gstApplicable?: boolean;
   taxable: number; nonTaxable: number; discount: number; surcharge: number; tax: number; notesTotal: number; advance: number; roundOff: number; total: number; payable: number;
   branchName: string | null; branchAddress: string | null; branchPhone: string | null; branchEmail: string | null; branchGstin: string | null; branchPan: string | null;
   billState: string | null; billStateCode: number | null;
@@ -245,4 +249,29 @@ export async function openInvoiceAttachment(id: number, attachmentId: number) {
     tab?.close();
     throw err;
   }
+}
+
+// ---- Dispatch / Track ------------------------------------------------------------------------------------------------------------------
+export type DispatchStatus = "NOT_DISPATCHED" | "DISPATCHED" | "IN_TRANSIT" | "DELIVERED" | "RETURNED";
+export interface DispatchEvent { id: number; type: Exclude<DispatchStatus, "NOT_DISPATCHED">; date: string; mode: string; courier: string; trackingNo: string; person: string; remarks: string; at: string; by: string | null }
+export interface TrackData { invoiceNo: string; invoiceDate: string; live: boolean; status: DispatchStatus; events: DispatchEvent[]; next: ("DISPATCH" | "IN_TRANSIT" | "DELIVERED" | "RETURNED")[]; modes: string[] }
+export const useInvoiceTrack = (id: number | null) =>
+  useQuery({ queryKey: [...salesInvoiceKeys.all, "track", id] as const, queryFn: () => apiRequest<TrackData>(`/sales-invoices/${id}/track`), enabled: id !== null, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false });
+export function useDispatchInvoice() {
+  const csrf = useCsrfToken();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { id: number; date: string; mode: string; courier: string; trackingNo: string; person: string; remarks: string }) =>
+      apiRequest<{ id: number }>(`/sales-invoices/${v.id}/dispatch`, { method: "POST", body: JSON.stringify(v), headers: { "X-CSRF-Token": await csrf() } }),
+    onSuccess: () => refreshList(qc),
+  });
+}
+export function useTrackUpdate() {
+  const csrf = useCsrfToken();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { id: number; status: string; date: string; person: string; remarks: string }) =>
+      apiRequest<{ id: number }>(`/sales-invoices/${v.id}/track`, { method: "POST", body: JSON.stringify(v), headers: { "X-CSRF-Token": await csrf() } }),
+    onSuccess: () => refreshList(qc),
+  });
 }

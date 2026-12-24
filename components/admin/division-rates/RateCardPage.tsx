@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useMemo, useRef, useState, type FormEvent } from "react";
-import { ArrowLeft, CalendarPlus, CalendarRange, CheckCircle2, CircleAlert, Clock, IndianRupee, ListChecks, Loader2, Lock, Pencil, Receipt, Save } from "lucide-react";
+import { createPortal } from "react-dom";
+import { ArrowLeft, MapPin, CalendarPlus, CalendarRange, CheckCircle2, CircleAlert, Clock, IndianRupee, ListChecks, Loader2, Lock, Pencil, Receipt, Save } from "lucide-react";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { btnOutline, btnPrimary, btnSmall } from "@/components/admin/ui/buttons";
 import { FormField, FormSection, SearchableSelect, SegmentedField, inputClass } from "@/components/admin/form/controls";
@@ -56,6 +57,7 @@ function Loaded({ data }: { data: DivisionContracts }) {
   const [panel, setPanel] = useState<Panel>("none");
   const [vehicle, setVehicle] = useState<string | null>(null);
   const [city, setCity] = useState("0"); // 0 = all cities
+  const [slot, setSlot] = useState<HTMLElement | null>(null); // where the billing pattern card is drawn (beside vehicle group + city)
   const [notice, setNotice] = useState<string | null>(null);
   const [copied, setCopied] = useState<(CopyResult & { contractId: number }) | null>(null); // where the last copy came from (shown until another contract is chosen)
 
@@ -117,23 +119,31 @@ function Loaded({ data }: { data: DivisionContracts }) {
         {panel === "add" && lastEnd && <div className="mt-4 border-t border-slate-100 pt-4"><DatesPanel key="add" mode="add" divisionId={division.id} lastEnd={lastEnd} onCancel={() => setPanel("none")} onDone={(id) => { setPicked(String(id)); setPanel("none"); setNotice("New contract dates saved. Enter its rates below."); }} /></div>}
       </section>
 
-      <ContractDocuments key={`docs-${contract.id}`} api="division-rates" agreementId={contract.id} />
-      <RatePrintSection key={`print-${contract.id}`} api="division-rates" agreementId={contract.id} />
+      <div className="mb-5 grid items-stretch gap-4 lg:grid-cols-2 [&>section]:mb-0">
+        <ContractDocuments key={`docs-${contract.id}`} api="division-rates" agreementId={contract.id} />
+        <RatePrintSection key={`print-${contract.id}`} api="division-rates" agreementId={contract.id} />
+      </div>
 
-      <section className="mb-5 grid gap-4 rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:grid-cols-2 sm:p-5" aria-label="Vehicle group and city">
+      <div className="mb-5 grid items-stretch gap-4 lg:grid-cols-2">
+      <FormSection fill icon={<MapPin className="size-5" />} title="Vehicle group & city" description="Choose whose rates you are entering.">
         <FormField label="Vehicle group" required>
           {(a) => <SearchableSelect {...a} name="vehicleGroup" value={vehicleId} onChange={(v) => { setVehicle(v); setNotice(null); }} options={vehicleOptions} placeholder={opts ? "Select vehicle group" : "Loading…"} searchPlaceholder="Search vehicle group…" disabled={!opts} />}
         </FormField>
         <FormField label="City" required hint="All cities = one rate for every city.">
           {(a) => <SearchableSelect {...a} name="city" value={city} onChange={(v) => { setCity(v); setNotice(null); }} options={cityOptions} placeholder="Select city" searchPlaceholder="Search city…" disabled={!opts} />}
         </FormField>
-      </section>
+      </FormSection>
+      {/* the billing pattern of the chosen vehicle group + city is drawn here by the rates form below, so both sit on one line */}
+      <div ref={setSlot} className="[&>section]:h-full">
+        {!(card.data && vehicleId) && <p className="rounded-2xl bg-white p-5 text-sm text-slate-500 ring-1 ring-slate-200">Choose the vehicle group and city to set the billing pattern.</p>}
+      </div>
+      </div>
 
       {card.isError && <div role="alert" className="rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200">Could not load the rates. Reload the page to try again.</div>}
       {card.data && vehicleId && (
         <CardForm
           key={`${contract.id}-${city}-${vehicleId}-${card.dataUpdatedAt}`}
-          agreementId={contract.id} cityId={city} vehicleTypeId={vehicleId} card={card.data}
+          agreementId={contract.id} cityId={city} vehicleTypeId={vehicleId} card={card.data} billingSlot={slot}
           saved={notice === "Rates saved."} onSaved={() => setNotice("Rates saved.")}
         />
       )}
@@ -224,8 +234,8 @@ function initial(card: RateCard) {
   return { values, duties };
 }
 
-function CardForm({ agreementId, cityId, vehicleTypeId, card, saved, onSaved }: {
-  agreementId: number; cityId: string; vehicleTypeId: string; card: RateCard; saved: boolean; onSaved: () => void;
+function CardForm({ agreementId, cityId, vehicleTypeId, card, saved, onSaved, billingSlot }: {
+  billingSlot: HTMLElement | null; agreementId: number; cityId: string; vehicleTypeId: string; card: RateCard; saved: boolean; onSaved: () => void;
 }) {
   const save = useSaveRateCard(agreementId);
   const formRef = useRef<HTMLFormElement>(null);
@@ -258,7 +268,7 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, saved, onSaved }: 
   }
   const focusFirst = (e: Record<string, string>) => {
     const first = Object.keys(e)[0];
-    if (first) formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`)?.focus();
+    if (first) (formRef.current?.querySelector<HTMLElement>(`[name="${first}"]`) ?? billingSlot?.querySelector<HTMLElement>(`[name="${first}"]`))?.focus();
   };
 
   async function onSubmit(ev: FormEvent) {
@@ -299,11 +309,12 @@ function CardForm({ agreementId, cityId, vehicleTypeId, card, saved, onSaved }: 
       {formError && <div role="alert" className="flex items-start gap-3 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200"><CircleAlert className="mt-0.5 size-5 shrink-0" /> {formError}</div>}
       {!card.set && <p className="rounded-xl bg-sky-50 px-4 py-3 text-sm text-sky-800 ring-1 ring-sky-200">No rates are saved for this vehicle group and city in this contract yet. Fill them in below.</p>}
 
-      <FormSection icon={<Receipt className="size-5" />} title="Billing pattern" description="How the bills for this vehicle group and city are prepared.">
-        <FormField label="Billing pattern" required error={errors.billingPatternId} className="sm:col-span-2">
-          {(a) => <SegmentedField {...a} name="billingPatternId" value={billingPatternId} onChange={(v) => { setBillingPatternId(v); clear("billingPatternId"); }} options={patternOptions} error={errors.billingPatternId} />}
-        </FormField>
-      </FormSection>
+      {billingSlot && createPortal(
+        <FormSection fill icon={<Receipt className="size-5" />} title="Billing pattern" description="How the bills for this vehicle group and city are prepared.">
+          <FormField label="Billing pattern" required error={errors.billingPatternId} className="sm:col-span-2">
+            {(a) => <SegmentedField {...a} name="billingPatternId" value={billingPatternId} onChange={(v) => { setBillingPatternId(v); clear("billingPatternId"); }} options={patternOptions} error={errors.billingPatternId} />}
+          </FormField>
+        </FormSection>, billingSlot)}
 
       <section className="rounded-2xl bg-white ring-1 ring-slate-200" aria-labelledby="duty-chart">
         <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">

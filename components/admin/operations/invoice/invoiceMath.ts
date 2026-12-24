@@ -1,4 +1,4 @@
-import type { BookingBlock, Extra } from "@/lib/admin/salesInvoices";
+import type { Address, BookingBlock, Extra, InvoiceOptions } from "@/lib/admin/salesInvoices";
 
 /** The arithmetic of the invoice screen. The server (backend utils/invoiceCalc.js) works the saved figures out again with the same rules. */
 export const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
@@ -55,6 +55,22 @@ export function totalsOf(blocks: BookingBlock[], taxableOf: (id: number) => bool
   const payable = round2(invoiceTotal - advance);
   const error = taxable < 0 ? "The discount is more than the taxable value." : invoiceTotal < 0 ? "The credit notes are more than the invoice value." : payable < 0 ? "The advances are more than the invoice value." : undefined;
   return { totals: { grossTaxable: gross, nonTaxable: non, discount, surcharge, taxable, tax, notes, advance, roundOff: round2(invoiceTotal - exact), invoiceTotal, payable, error }, amounts };
+}
+
+/**
+ * The taxes of a sales invoice come from the bill-to address (the server decides the same way): GST applicable = No, or no address: nothing is taxable and no tax is added
+ * (the invoice carries the reverse charge narration); in West Bengal CGST + SGST; any other state IGST.
+ */
+export function gstPlan(address: Address | null, o: Pick<InvoiceOptions, "gstPresets" | "homeState">): { applicable: boolean; taxes: Extra[] } {
+  if (!address || address.gstApplicable !== "1") return { applicable: false, taxes: [] };
+  const home = (address.state ?? "").trim().toLowerCase() === o.homeState.trim().toLowerCase();
+  const preset = o.gstPresets.find((p) => p.key === (home ? "gst" : "igst"));
+  return { applicable: true, taxes: (preset?.taxes ?? []).map(([name, pct]) => ({ uid: `auto-${name}`, kind: "tax" as const, description: name, rate: "", qty: "1", taxable: true, mode: "amount" as const, value: "", percent: String(pct), auto: true })) };
+}
+/** The extra rows as they print: the user's rows, the automatic taxes, then credit / debit notes and advances. */
+export function withTaxes(extras: Extra[], taxes: Extra[]): Extra[] {
+  const last = (x: Extra) => x.kind === "credit" || x.kind === "debit" || x.kind === "advance";
+  return [...extras.filter((x) => !last(x)), ...taxes, ...extras.filter(last)];
 }
 
 /** The amount in words for rupees ("Rupees One Thousand Two Hundred Only"), Indian grouping. */

@@ -114,3 +114,32 @@ export async function openSupplierBill(id: number) {
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
   } catch (err) { tab?.close(); throw err; }
 }
+
+// ---- View Activity, Download, Email ----------------------------------------------------------------------------------------------------
+export interface PurchaseActivityRow { activity: string; at: string; by: string | null }
+export const usePurchaseInvoiceActivity = (id: number | null) =>
+  useQuery({ queryKey: [...purchaseInvoiceKeys.all, "activity", id] as const, queryFn: () => apiRequest<{ invoiceNo: string; rows: PurchaseActivityRow[] }>(`/purchase-invoices/${id}/activity`), enabled: id !== null, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false });
+
+/** Downloads the invoice as a PDF file (fetched with the session cookie, saved through a temporary link). */
+export async function downloadPurchaseInvoicePdf(id: number, invoiceNo: string) {
+  const res = await fetch(`/api/purchase-invoices/${id}/pdf`);
+  if (!res.ok) throw new Error(res.status === 403 ? "You are not allowed to download this invoice." : "The PDF could not be made. Please try again.");
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url; a.download = `${invoiceNo}.pdf`;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+export interface PurchaseEmailDefaults { invoiceNo: string; to: string[]; subject: string; message: string; limits: { maxRecipients: number; maxSubject: number; maxMessage: number } }
+export const usePurchaseEmailDefaults = (id: number | null) =>
+  useQuery({ queryKey: [...purchaseInvoiceKeys.all, "email", id] as const, queryFn: () => apiRequest<PurchaseEmailDefaults>(`/purchase-invoices/${id}/email`), enabled: id !== null, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false, retry: false });
+export function useSendPurchaseInvoiceEmail() {
+  const csrf = useCsrfToken();
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (v: { id: number; to: string[]; subject: string; message: string }) =>
+      apiRequest<{ sent: number; simulated: boolean }>(`/purchase-invoices/${v.id}/email`, { method: "POST", body: JSON.stringify({ to: v.to, subject: v.subject, message: v.message }), headers: { "X-CSRF-Token": await csrf() } }),
+    onSuccess: () => { void qc.invalidateQueries({ queryKey: purchaseInvoiceKeys.all }); },
+  });
+}

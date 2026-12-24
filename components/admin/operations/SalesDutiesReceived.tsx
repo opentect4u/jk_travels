@@ -13,8 +13,10 @@ import { btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
 import { CancelDialog, GuestsDialog, RemarksDialog } from "@/components/admin/booking/upcoming/Dialogs";
 import { DutySlipDialog, FilledDutySlipDialog } from "@/components/admin/booking/upcoming/Prints";
 import { BookingView } from "@/components/admin/booking/upcoming/BookingView";
-import { splitWide, BookingCell, CustomerCell, DateCell, DriverCell, GuestCell, LocationCell, RemarksCell, VehicleCell } from "@/components/admin/booking/upcoming/Cells";
-import { FilterBar, blankFilters, filtersToExtra, frameProblem } from "@/components/admin/booking/upcoming/FilterBar";
+import { splitWide, BookingCell, CustomerCell, DateCell, DriverCell, GuestCell, LocationCell, PhoneLink, RemarksCell, VehicleCell } from "@/components/admin/booking/upcoming/Cells";
+import { LabelChips, showDate } from "@/components/admin/booking/upcoming/shared";
+import { blankFilters, filtersToExtra, frameProblem } from "@/components/admin/booking/upcoming/FilterBar";
+import { BookingFilters } from "@/components/admin/booking/upcoming/BookingFilters";
 import { useKeptFilters } from "@/components/admin/booking/upcoming/FiltersKeeper";
 import { InvoiceView } from "@/components/admin/operations/invoice/InvoiceView";
 import { cn } from "@/lib/utils/cn";
@@ -23,7 +25,7 @@ import { useCan } from "@/lib/admin/permissions";
 import { dutyBase, openDutyFile, useCancelReceived, useDutyFiles, useRemoveUnbilled, useSalesDutyOptions, type DutySide } from "@/lib/admin/salesDuties";
 import type { UpcomingOptions, UpcomingRow } from "@/lib/admin/upcomingBookings";
 
-type Row = UpcomingRow & { usage: { days: number; hr: number; min: number; km: number; pv?: number; sv: number; saved: boolean; billType: string; hasSlip: boolean; hasFiles: boolean; invoiceNo?: string | null; invoiceId?: number | null } };
+type Row = UpcomingRow & { usage: { startAt?: string | null; endAt?: string | null; days: number; hr: number; min: number; km: number; pv?: number; sv: number; saved: boolean; billType: string; hasSlip: boolean; hasFiles: boolean; invoiceNo?: string | null; invoiceId?: number | null } };
 const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 /** What the duty slip says: days, hours, km and the purchase / sales value (zeros until the duty slip is entered). */
@@ -102,6 +104,36 @@ const baseMenu = (r: Row, open: (a: Action, r: Row) => void, stage: Stage, side:
   ...(side === "sales" ? [{ label: "Cancel duty slip received", icon: <Undo2 className="size-4" />, onSelect: () => open("undo", r), perm: { page: "sales-duty-slips", op: "cancel" }, danger: true } as ActionItem] : []),
 ];
 
+/** "2026-12-24 09:30" -> date over time. `fallback` = the booking's own date and time, shown muted until the duty slip says otherwise. */
+function When({ at, date, time }: { at?: string | null; date: string; time: string | null }) {
+  const d = at ? at.slice(0, 10) : date, t = at ? at.slice(11) : time;
+  return <div className={cn("space-y-0.5 text-xs leading-snug", at ? "text-slate-900" : "text-slate-500")}><p className="font-semibold">{showDate(d)}</p><p>{t || "—"}</p></div>;
+}
+const Txt = ({ children }: { children: React.ReactNode }) => (children ? <span className="block break-words text-xs leading-snug text-slate-800">{children}</span> : <span className="text-slate-300">—</span>);
+const Lines = ({ rows }: { rows: (React.ReactNode | null | undefined | false)[] }) => <div className="space-y-0.5 text-xs leading-snug">{rows.filter(Boolean).map((x, i) => <p key={i} className={i === 0 ? "break-words font-semibold text-slate-900" : "break-words text-slate-700"}>{x}</p>)}</div>;
+
+/** Purchase duties on a wide screen (2xl and more): one column for each fact the client asked for, in the client's order. */
+const purchaseWide = (showBranch: boolean): Column<Row>[] => [
+  { key: "w-date", header: "Start date time", sortable: true, sortKey: "date", showFrom: "2xl", width: "w-[5.5%]", cell: (r) => <When at={r.usage.startAt} date={r.startDate} time={r.reportingTime} /> },
+  { key: "w-end", header: "End date time", showFrom: "2xl", width: "w-[5.5%]", cell: (r) => <When at={r.usage.endAt} date={r.endDate} time={r.dropTime} /> },
+  { key: "w-usage", header: "Usage", showFrom: "2xl", width: "w-[5%]", cell: (r) => <UsageCell r={r} side="purchase" /> },
+  { key: "w-customer", header: "Customer", sortable: true, sortKey: "customer", showFrom: "2xl", width: "w-[6.5%]", cell: (r) => <Lines rows={[r.customer, r.division, showBranch && r.branch, r.personName && `Booked by ${r.personName}`]} /> },
+  { key: "w-guest", header: "Guest details", showFrom: "2xl", width: "w-[6%]", cell: (r) => (r.guests[0] ? <Lines rows={[r.guests[0].name + (r.guestCount > 1 ? ` +${r.guestCount - 1}` : ""), r.guests[0].phone && <PhoneLink key="p" phone={r.guests[0].phone} className="text-xs" />]} /> : <Txt>{null}</Txt>) },
+  { key: "w-billing", header: "Billing guest details", showFrom: "2xl", width: "w-[6%]", cell: (r) => (r.billTo === "2" && r.guests[0] ? <Lines rows={["Personal: " + r.guests[0].name, r.guests[0].phone]} /> : <Txt>{r.billTo === "2" ? "Personal" : "Company / Customer"}</Txt>) },
+  { key: "w-vehicleType", header: "Vehicle type", showFrom: "2xl", width: "w-[4.5%]", cell: (r) => <Lines rows={[r.vehicleType, r.carNo && r.allotVehicleType && r.allotVehicleType !== r.vehicleType ? `Allotted ${r.allotVehicleType}` : null]} /> },
+  { key: "w-carNo", header: "Vehicle no.", showFrom: "2xl", width: "w-[5%]", cell: (r) => (r.carNo ? <span className="break-all font-mono text-xs font-bold text-slate-900">{r.carNo}</span> : <span className="text-xs italic text-slate-400">Not allotted</span>) },
+  { key: "w-driver", header: "Driver details", showFrom: "2xl", width: "w-[5.5%]", cell: (r) => (r.driverName || r.driverPhone ? <Lines rows={[r.driverName, r.driverPhone]} /> : <span className="text-xs italic text-slate-400">Not allotted</span>) },
+  { key: "w-supplier", header: "Supplier details", showFrom: "2xl", width: "w-[6%]", cell: (r) => (r.supplier ? <Lines rows={[r.supplier, r.supplierOwner && `Owner ${r.supplierOwner}`, r.supplierPhone]} /> : r.carNo ? <span className="text-xs italic text-slate-400">Own car</span> : <Txt>{null}</Txt>) },
+  { key: "w-duty", header: "Duty type", showFrom: "2xl", width: "w-[4.5%]", cell: (r) => <Txt>{r.duty}</Txt> },
+  { key: "w-city", header: "City", sortable: true, sortKey: "city", showFrom: "2xl", width: "w-[4%]", cell: (r) => <Txt>{r.city}</Txt> },
+  { key: "w-pickup", header: "Rep. address", showFrom: "2xl", width: "w-[6%]", cell: (r) => <Txt>{r.reportingAddress}</Txt> },
+  { key: "w-drop", header: "Drop address", showFrom: "2xl", width: "w-[6%]", cell: (r) => <Txt>{r.dropAddress}</Txt> },
+  { key: "w-labels", header: "Labels", showFrom: "2xl", width: "w-[4.5%]", cell: (r) => (r.labels.length ? <LabelChips labels={r.labels} /> : <Txt>{null}</Txt>) },
+  { key: "w-remarks", header: "Customer remarks", showFrom: "2xl", width: "w-[5.5%]", cell: (r) => <Txt>{r.remarks}</Txt> },
+  { key: "w-jk", header: "JK Travels remarks", showFrom: "2xl", width: "w-[5.5%]", cell: (r) => <Txt>{r.operatorNotes}</Txt> },
+  { key: "w-bookingNo", header: "Booking no.", sortable: true, sortKey: "bookingNo", showFrom: "2xl", width: "w-[6%]", cell: (r) => <span className="break-all font-mono text-xs font-bold text-slate-900">{r.bookingNo}</span> },
+];
+
 const columnsFor = (open: (a: Action, r: UpcomingRow) => void, showBranch: boolean, stage: Stage, side: DutySide): Column<Row>[] => [
   { key: "bookingNo", header: "Booking", sortable: true, width: "sm:w-[13%]", cell: (r) => <BookingCell r={r} /> },
   { key: "date", header: "Date & time", sortable: true, width: "sm:w-[13%]", cell: (r) => <DateCell r={r} /> },
@@ -128,6 +160,7 @@ function Screen({ options, stage, side }: { options: UpcomingOptions; stage: Sta
   const TEXT = textFor(side);
   const [kept, setFilters] = useKeptFilters();
   const filters = kept ?? blankFilters(options);
+  const [round, setRound] = useState(0);
   const [dialog, setDialog] = useState<{ action: Action; row: UpcomingRow } | null>(null);
   const router = useRouter();
   const open = useCallback((action: Action, row: UpcomingRow) => {
@@ -135,16 +168,21 @@ function Screen({ options, stage, side }: { options: UpcomingOptions; stage: Sta
     setDialog({ action, row });
   }, [router, side, stage]);
   const close = () => setDialog(null);
-  const columns = useMemo(() => splitWide(columnsFor(open, options.showBranch, stage, side), options.showBranch), [open, options.showBranch, stage, side]);
+  const columns = useMemo(() => {
+    const merged = columnsFor(open, options.showBranch, stage, side);
+    if (side !== "purchase") return splitWide(merged, options.showBranch);
+    // purchase: the merged columns (with their hover cards) up to 2xl, the client's own column per fact from 2xl; Status and Edit stay for both
+    const tail = merged.filter((c) => c.key === "status" || c.key === "actions").map((c) => (c.key === "status" ? { ...c, width: "w-[6.5%]" } : c));
+    return [...merged.filter((c) => c.key !== "status" && c.key !== "actions").map((c) => ({ ...c, hideFrom: "2xl" as const })), ...purchaseWide(options.showBranch), ...tail.map((c) => (c.key === "actions" ? { ...c, header: <span className="sr-only sm:not-sr-only">Edit</span> } : c))];
+  }, [open, options.showBranch, stage, side]);
   const problem = frameProblem(filters, options.maxRangeDays);
-  const isDefault = JSON.stringify(filters) === JSON.stringify(blankFilters(options));
   const extra = useMemo((): Record<string, string> => (problem ? { from: "", to: "" } : { ...filtersToExtra(filters), ...(stage !== "received" ? { billing: stage } : {}) }), [filters, problem, stage]);
 
   return (
     <>
       <PageHeader title={TEXT[stage].title} description={TEXT[stage].description} />
       <StageTabs side={side} value={stage} />
-      <FilterBar value={filters} onChange={setFilters} options={options} onReset={() => setFilters(null)} isDefault={isDefault} />
+      <BookingFilters key={`${side}:${stage}:${round}`} applied={filters} options={options} tab={stage} onSearch={setFilters} guestNamesBase={dutyBase(side)} onRefresh={() => { setFilters(null); setRound((r) => r + 1); }} />
       <ServerDataTable<Row>
         queryKey={`${side}-duties`} endpoint={dutyBase(side)} columns={columns} rowKey={(r) => r.id} defaultSort="date" defaultDir="desc"
         searchPlaceholder="Search booking no., customer, guest, car, driver…" extra={extra} enabled={!problem} disabledMessage={problem ?? ""} dense

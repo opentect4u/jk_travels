@@ -1,7 +1,7 @@
 "use client";
 
 import { type ReactNode, useEffect, useRef, useState } from "react";
-import { ChevronDown, Percent, Plus, Trash2, X } from "lucide-react";
+import { ChevronDown, Lock, Percent, Plus, Trash2, X } from "lucide-react";
 import type { BookingBlock, Extra, ExtraKind, InvoiceOptions } from "@/lib/admin/salesInvoices";
 import { cn } from "@/lib/utils/cn";
 import { type Edits, type RowEdit, blockTotal, inr, num, rowAmount, rowAmountText, rowQty, rowRate } from "./invoiceMath";
@@ -40,14 +40,14 @@ function Menu({ label, items }: { label: string; items: { label: string; hint?: 
 }
 const btn = "inline-flex h-10 items-center gap-1.5 whitespace-nowrap px-3.5 text-xs font-bold uppercase tracking-wide text-slate-700 hover:bg-slate-50 hover:text-brand";
 
-export function AddRowBar({ onAdd, onAddBooking, presets, disabled, purchase = false }: { onAdd: (x: Extra[]) => void; onAddBooking: () => void; presets: InvoiceOptions["gstPresets"]; disabled?: boolean; /** A purchase invoice: no advance, but a TDS row. */ purchase?: boolean }) {
+export function AddRowBar({ onAdd, onAddBooking, presets, disabled, purchase = false, noTax = false }: { /** Sales invoices: the taxes come from the address by themselves, so there is no Add tax. */ noTax?: boolean; onAdd: (x: Extra[]) => void; onAddBooking: () => void; presets: InvoiceOptions["gstPresets"]; disabled?: boolean; /** A purchase invoice: no advance, but a TDS row. */ purchase?: boolean }) {
   return (
     <div className={cn("flex flex-wrap divide-x divide-slate-200 overflow-visible rounded-xl bg-white shadow-sm ring-1 ring-slate-200", disabled && "pointer-events-none opacity-50")}>
       <Menu label="Add custom row" items={[{ label: "Custom item", hint: "A description with rate and quantity", onSelect: () => onAdd([newExtra("custom")]) }, { label: "Note / text line", hint: "A line of text, no amount", onSelect: () => onAdd([newExtra("note")]) }]} />
       <button type="button" onClick={onAddBooking} className={btn}>Add booking/duty</button>
       {purchase ? <button type="button" onClick={() => onAdd([newExtra("tds", { description: "TDS" })])} className={btn}>Add TDS</button> : <button type="button" onClick={() => onAdd([newExtra("advance", { description: "Advance received" })])} className={btn}>Add advance</button>}
       <Menu label="Add credit/debit note" items={[{ label: "Credit note", hint: "Reduces what the customer pays", onSelect: () => onAdd([newExtra("credit", { description: "Credit note" })]) }, { label: "Debit note", hint: "Adds to what the customer pays", onSelect: () => onAdd([newExtra("debit", { description: "Debit note" })]) }]} />
-      <Menu label="Add tax" items={[...presets.map((p) => ({ label: p.label, hint: "Added as separate tax rows", onSelect: () => onAdd(p.taxes.map(([name, pct]) => newExtra("tax", { description: name, percent: String(pct) }))) })), { label: "Other tax", hint: "Type the name and the percent", onSelect: () => onAdd([newExtra("tax", { description: "Tax" })]) }]} />
+      {!noTax && <Menu label="Add tax" items={[...presets.map((p) => ({ label: p.label, hint: "Added as separate tax rows", onSelect: () => onAdd(p.taxes.map(([name, pct]) => newExtra("tax", { description: name, percent: String(pct) }))) })), { label: "Other tax", hint: "Type the name and the percent", onSelect: () => onAdd([newExtra("tax", { description: "Tax" })]) }]} />}
       <Menu label="Add discount" items={[{ label: "Discount in ₹", onSelect: () => onAdd([newExtra("discount", { description: "Discount", mode: "amount" })]) }, { label: "Discount in %", onSelect: () => onAdd([newExtra("discount", { description: "Discount", mode: "percent" })]) }]} />
       <Menu label="Add surcharge" items={[{ label: "Surcharge in ₹", onSelect: () => onAdd([newExtra("surcharge", { description: "Surcharge", mode: "amount" })]) }, { label: "Surcharge in %", onSelect: () => onAdd([newExtra("surcharge", { description: "Surcharge", mode: "percent" })]) }]} />
     </div>
@@ -96,6 +96,7 @@ function BookingRows({ guestName, onGuest, sr, b, edits, onEdit, onRemove, canRe
             <Detail label="Vehicle No"><span>{d.vehicleNo || "—"}</span><span className="mx-2 text-slate-300">|</span><b>Vehicle Type</b><span className="mx-2 text-slate-400">:</span>{d.vehicleType || "—"}</Detail>
             <Detail label="Duty Type">{d.dutyType || "—"}<span className="mx-2 text-slate-300">|</span><b>City</b><span className="mx-2 text-slate-400">:</span>{d.city || "—"}</Detail>
             <Detail label="Total Usage">{d.usage}</Detail>
+            {d.remarks && <Detail label="Remarks"><span className="whitespace-pre-line">{d.remarks}</span></Detail>}
           </dl>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             {!b.matchesDuty && <span className="rounded-md bg-amber-50 px-2 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-amber-200" title={`Duty slip total ₹${inr(b.dutyTotal)}, rows add up to ₹${inr(b.rowsTotal)}`}>Differs from the duty slip total</span>}
@@ -132,11 +133,11 @@ function ExtraRow({ x, amount, onChange, onDelete, error, maxDesc }: { x: Extra;
   const percentMode = x.mode === "percent";
   return (
     <tr className="border-t border-slate-100 align-middle">
-      <td className="px-3 py-2 text-center"><button type="button" onClick={onDelete} aria-label={`Delete ${TITLES[x.kind]}`} className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="size-4" /></button></td>
+      <td className="px-3 py-2 text-center">{x.auto ? <span title="Added automatically from the bill-to address" className="grid size-8 place-items-center text-slate-300"><Lock className="size-3.5" /></span> : <button type="button" onClick={onDelete} aria-label={`Delete ${TITLES[x.kind]}`} className="grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-red-50 hover:text-red-600"><Trash2 className="size-4" /></button>}</td>
       <td className="px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
           <span className={cn("shrink-0 rounded-md px-2 py-0.5 text-[11px] font-bold uppercase", x.kind === "discount" || x.kind === "credit" || x.kind === "advance" || x.kind === "tds" ? "bg-red-50 text-red-700" : x.kind === "tax" ? "bg-violet-50 text-violet-700" : "bg-slate-100 text-slate-600")}>{TITLES[x.kind]}</span>
-          <input aria-label={`${TITLES[x.kind]} description`} value={x.description} maxLength={maxDesc} onChange={(e) => onChange({ description: e.target.value })} placeholder={x.kind === "note" ? "Type the line of text" : "Description"} className={cn(textCell, "min-w-48 flex-1", error && "border-red-400")} />
+          <input aria-label={`${TITLES[x.kind]} description`} readOnly={x.auto} tabIndex={x.auto ? -1 : undefined} value={x.description} maxLength={maxDesc} onChange={(e) => onChange({ description: e.target.value })} placeholder={x.kind === "note" ? "Type the line of text" : "Description"} className={cn(textCell, "min-w-48 flex-1", error && "border-red-400")} />
           {x.kind === "custom" && <button type="button" onClick={() => onChange({ taxable: !x.taxable })} className={cn("rounded-md px-2 py-0.5 text-[11px] font-bold", x.taxable ? "bg-slate-200 text-slate-600" : "bg-amber-100 text-amber-800")}>{x.taxable ? "Taxable" : "Not taxable"}</button>}
         </div>
         {error && <p role="alert" className="mt-1 text-xs font-medium text-red-600">{error}</p>}
@@ -146,7 +147,7 @@ function ExtraRow({ x, amount, onChange, onDelete, error, maxDesc }: { x: Extra;
         <td className="px-2 py-2"><input aria-label="Quantity" inputMode="decimal" value={x.qty} onChange={(e) => onChange({ qty: clean(e.target.value, 3) })} className={cell} /></td>
       </>) : x.kind === "note" ? (<td colSpan={2} />) : x.kind === "tax" || x.kind === "tds" ? (<>
         <td className="px-2 py-2" />
-        <td className="px-2 py-2"><div className="relative"><input aria-label={x.kind === "tds" ? "TDS percent" : "Tax percent"} inputMode="decimal" value={x.percent} onChange={(e) => onChange({ percent: clean(e.target.value, 3) })} placeholder="0" className={cn(cell, "pr-7")} /><Percent className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" /></div></td>
+        <td className="px-2 py-2"><div className="relative"><input aria-label={x.kind === "tds" ? "TDS percent" : "Tax percent"} readOnly={x.auto} tabIndex={x.auto ? -1 : undefined} inputMode="decimal" value={x.percent} onChange={(e) => onChange({ percent: clean(e.target.value, 3) })} placeholder="0" className={cn(cell, "pr-7")} /><Percent className="pointer-events-none absolute right-2 top-1/2 size-3.5 -translate-y-1/2 text-slate-400" /></div></td>
       </>) : (<>
         <td className="px-2 py-2 text-right">{(x.kind === "discount" || x.kind === "surcharge") && (
           <div className="inline-flex overflow-hidden rounded-lg ring-1 ring-slate-300" role="group" aria-label="Amount or percent">
@@ -178,10 +179,10 @@ export function InvoiceLines({ guestNames, onGuest, blocks, edits, onEdit, onRem
         ))}
         {extras.length > 0 && (
           <tbody className="bg-slate-50/50">
-            {extras.map((x, i) => <ExtraRow key={x.uid} x={x} amount={amounts.get(x.uid)} onChange={(p) => onExtra(x.uid, p)} onDelete={() => onDeleteExtra(x.uid)} error={errors[`extra.${i}`]} maxDesc={maxDesc} />)}
+            {extras.map((x, i) => <ExtraRow key={x.uid} x={x} amount={amounts.get(x.uid)} onChange={(p) => onExtra(x.uid, p)} onDelete={() => onDeleteExtra(x.uid)} error={x.auto ? undefined : errors[`extra.${extras.slice(0, i).filter((y) => !y.auto).length}`]} maxDesc={maxDesc} />)}
           </tbody>
         )}
-        {extras.length === 0 && <tbody><tr><td colSpan={5} className="px-4 py-3 text-center text-xs text-slate-400"><Plus className="mr-1 inline size-3.5" />Use the buttons above to add taxes, discounts, an advance or your own rows.</td></tr></tbody>}
+        {extras.length === 0 && <tbody><tr><td colSpan={5} className="px-4 py-3 text-center text-xs text-slate-400"><Plus className="mr-1 inline size-3.5" />Use the buttons above to add discounts, an advance or your own rows. Taxes are added by themselves.</td></tr></tbody>}
       </table>
     </div>
   );

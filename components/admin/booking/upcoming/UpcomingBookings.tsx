@@ -12,7 +12,7 @@ import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { btnPrimary } from "@/components/admin/ui/buttons";
 import { useUpcomingOptions, type UpcomingOptions, type UpcomingRow } from "@/lib/admin/upcomingBookings";
 import { cn } from "@/lib/utils/cn";
-import { AllotDialog, ClearAllotmentDialog, SupplierPartsDialog } from "./AllotDialog";
+import { AllotDialog, ClearAllotmentDialog, EditDriverDialog, SupplierPartsDialog } from "./AllotDialog";
 import { BookingView } from "./BookingView";
 import { SlipReceivedDialog, CancelDialog, ConfirmDialog, DispatchDialog, UndispatchDialog, CloneDialog, GuestsDialog, LabelsDialog, RemarksDialog } from "./Dialogs";
 import { DownloadMenu } from "./DownloadMenu";
@@ -26,7 +26,7 @@ import { DutySlipDialog, PlacardDialog } from "./Prints";
 import { rowTint } from "./shared";
 import { splitWide, BookingCell, CustomerCell, DateCell, DriverCell, GuestCell, LocationCell, RemarksCell, StatusCell, VehicleCell } from "./Cells";
 
-type Action = "view" | "allot" | "reallot" | "clearAllot" | "parts" | "dispatch" | "undispatch" | "slipReceived" | "sendConfirmation" | "sendDetails" | "sendVehicle" | "unconfirm" | "confirm" | "labels" | "remarks" | "guests" | "dutyslip" | "placard" | "clone" | "cancel" | "edit";
+type Action = "view" | "allot" | "reallot" | "editDriver" | "clearAllot" | "parts" | "dispatch" | "undispatch" | "slipReceived" | "sendConfirmation" | "sendDetails" | "sendVehicle" | "unconfirm" | "confirm" | "labels" | "remarks" | "guests" | "dutyslip" | "placard" | "clone" | "cancel" | "edit";
 
 /** An own-vehicle booking sends its details to the driver only; a supplier booking to the supplier and the driver. */
 const detailsLabel = (r: UpcomingRow) => (r.supplier ? "Send details to supplier & driver" : "Send details to driver");
@@ -56,7 +56,8 @@ const menuItems = (r: UpcomingRow, open: (a: Action, r: UpcomingRow) => void): A
       { label: "Send details to customer & guest", icon: <Mail className="size-4" />, onSelect: () => open("sendVehicle", r), disabled: !r.hasVehicle || !r.hasDriver, hint: !r.hasVehicle || !r.hasDriver ? "Add the vehicle and driver first" : undefined, perm: { page: P, op: "notify" } } as ActionItem,
       { label: "Dispatch", icon: <Send className="size-4" />, onSelect: () => open("dispatch", r), disabled: !r.hasVehicle || !r.hasDriver, hint: !r.hasVehicle || !r.hasDriver ? "Add the vehicle and driver first" : undefined, perm: { page: P, op: "dispatch" } } as ActionItem,
       // edit what was allotted: a supplier booking changes its vehicle / driver in place; an own-vehicle booking picks the vehicle and driver again
-      ...(r.supplier ? [{ label: "Edit vehicle & driver", icon: <Truck className="size-4" />, onSelect: () => open("parts", r), perm: { page: P, op: "allot" } } as ActionItem] : []),
+      ...(r.supplier ? [{ label: "Edit vehicle & driver", icon: <Truck className="size-4" />, onSelect: () => open("parts", r), perm: { page: P, op: "allot" } } as ActionItem]
+        : [{ label: "Edit driver", icon: <UsersRound className="size-4" />, onSelect: () => open("editDriver", r), perm: { page: P, op: "allot" } } as ActionItem]),
       { label: r.supplier ? "Change supplier / own vehicle" : "Edit vehicle & driver / supplier", icon: r.supplier ? <Repeat2 className="size-4" /> : <Truck className="size-4" />, onSelect: () => open("reallot", r), perm: { page: P, op: "allot" } } as ActionItem,
       { label: "Clear allotment", icon: <Eraser className="size-4" />, onSelect: () => open("clearAllot", r), perm: { page: P, op: "allot" }, danger: true } as ActionItem,
     ] : []),
@@ -131,7 +132,7 @@ function Screen({ options, tab }: { options: UpcomingOptions; tab: string }) {
         </div>
       ) : undefined} />
       <StatusTabs tabs={options.tabs} value={tab} />
-      <BookingFilters key={`${tab}:${round}:${JSON.stringify(filters)}`} applied={filters} options={options} tab={tab} onSearch={setFilters}
+      <BookingFilters key={`${tab}:${round}`} applied={filters} options={options} tab={tab} onSearch={setFilters}
         onRefresh={() => { setFilters(null); setRound((r) => r + 1); void qc.invalidateQueries({ queryKey: ["admin", "upcoming-bookings"] }); }} />
       <Legend soon={options.soonMinutes} />
       <ServerDataTable<UpcomingRow>
@@ -142,6 +143,7 @@ function Screen({ options, tab }: { options: UpcomingOptions; tab: string }) {
       />
       <BookingView id={dialog?.action === "view" ? dialog.row.id : null} onClose={close} />
       {dialog?.action === "allot" && <AllotDialog row={dialog.row} options={options} onClose={close} onDone={allotted} />}
+      {dialog?.action === "editDriver" && <EditDriverDialog row={dialog.row} onClose={close} onDone={allotted} />}
       {dialog?.action === "reallot" && <AllotDialog row={dialog.row} options={options} onClose={close} onDone={allotted} re />}
       {dialog?.action === "sendVehicle" && <ConfirmationDialog kind="vehicle" row={dialog.row} onClose={close} />}
       {dialog?.action === "sendDetails" && <GuestDetailsDialog row={dialog.row} onClose={close} />}

@@ -37,8 +37,10 @@ export interface BranchDetail {
   workingAddress: string;
   gstNo: string;
   panNo: string;
+  msmeNo: string;
   hasGstAttach: boolean;
   hasPanAttach: boolean;
+  hasMsmeAttach: boolean;
 }
 
 export interface FormOptions {
@@ -61,6 +63,7 @@ export interface BranchValues {
   workingAddress: string;
   gstNo: string;
   panNo: string;
+  msmeNo: string;
 }
 
 export const branchKeys = {
@@ -74,7 +77,7 @@ export const useBranch = (id: number | null) =>
   useQuery({ queryKey: branchKeys.detail(id ?? 0), queryFn: () => apiRequest<BranchDetail>(`/branches/${id}`), enabled: id !== null, retry: false, gcTime: 0, staleTime: Infinity, refetchOnWindowFocus: false });
 
 /** Open a saved attachment in a new tab WITHOUT putting the record id in a visible URL (it is fetched and shown from a temporary blob). */
-export async function openBranchAttachment(id: number, kind: "gst" | "pan") {
+export async function openBranchAttachment(id: number, kind: "gst" | "pan" | "msme") {
   const tab = window.open("", "_blank"); // opened first, in the click, so the browser does not treat it as a pop-up
   try {
     const res = await fetch(`/api/branches/${id}/files/${kind}`);
@@ -99,8 +102,10 @@ export interface SaveInput {
   values: BranchValues;
   gstFile: File | null;
   panFile: File | null;
+  msmeFile: File | null;
   removeGst: boolean;
   removePan: boolean;
+  removeMsme: boolean;
 }
 
 /** Create (no id) or update (id) a branch. Sends multipart/form-data so the GST / PAN files travel with the fields. */
@@ -108,13 +113,15 @@ export function useSaveBranch(id?: number) {
   const qc = useQueryClient();
   const csrf = useCsrfToken();
   return useMutation({
-    mutationFn: async ({ values, gstFile, panFile, removeGst, removePan }: SaveInput) => {
+    mutationFn: async ({ values, gstFile, panFile, msmeFile, removeGst, removePan, removeMsme }: SaveInput) => {
       const body = new FormData();
       for (const [k, v] of Object.entries(values)) body.append(k, v);
       if (gstFile) body.append("gstAttach", gstFile);
       if (panFile) body.append("panAttach", panFile);
+      if (msmeFile) body.append("msmeAttach", msmeFile);
       if (removeGst) body.append("removeGstAttach", "1");
       if (removePan) body.append("removePanAttach", "1");
+      if (removeMsme) body.append("removeMsmeAttach", "1");
       return apiRequest<{ id: number }>(id ? `/branches/${id}` : "/branches", { method: id ? "PUT" : "POST", body, headers: { "X-CSRF-Token": await csrf() } });
     },
     onSuccess: () => qc.invalidateQueries({ queryKey: branchKeys.all }), // lists + details re-fetch next time they are shown

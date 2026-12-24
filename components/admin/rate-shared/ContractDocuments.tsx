@@ -56,24 +56,24 @@ export function ContractDocuments({ api, agreementId }: { api: RateApi; agreemen
   }
 
   return (
-    <section className="mb-5 rounded-2xl bg-white ring-1 ring-slate-200" aria-labelledby="contract-docs">
-      <header className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
-        <div className="flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-brand/10 text-brand" aria-hidden><Paperclip className="size-5" /></span>
+    <section className="mb-5 h-full rounded-2xl bg-white ring-1 ring-slate-200" aria-labelledby="contract-docs">
+      <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand" aria-hidden><Paperclip className="size-[18px]" /></span>
           <div>
-            <h2 id="contract-docs" className="font-bold text-slate-900">Contract documents</h2>
+            <h2 id="contract-docs" className="text-base font-bold text-slate-900">Contract documents</h2>
             <p className="text-xs text-slate-500">PDF or image{data ? ` · up to ${sizeMb} MB each · up to ${data.max} files` : ""}. These belong to the contract dates selected above.</p>
           </div>
-        </div>
-        <Can page={page} op="add">
-          <input ref={input} type="file" multiple hidden accept={(data?.extensions ?? [".pdf", ".jpg", ".jpeg", ".png", ".webp"]).join(",")} onChange={(e) => void onPick(e.target.files)} aria-label="Choose documents to upload" />
-          <button type="button" onClick={() => input.current?.click()} disabled={!data || busy || full} className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-brand ring-1 ring-brand/30 hover:bg-brand/10 disabled:cursor-not-allowed disabled:opacity-50">
-            {busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}{busy ? "Uploading…" : "Upload documents"}
-          </button>
-        </Can>
       </header>
 
       <div className="p-4 sm:p-5">
+        <div className="mb-3 flex">
+          <Can page={page} op="add">
+            <input ref={input} type="file" multiple hidden accept={(data?.extensions ?? [".pdf", ".jpg", ".jpeg", ".png", ".webp"]).join(",")} onChange={(e) => void onPick(e.target.files)} aria-label="Choose documents to upload" />
+            <button type="button" onClick={() => input.current?.click()} disabled={!data || busy || full} className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-brand ring-1 ring-brand/30 hover:bg-brand/10 disabled:cursor-not-allowed disabled:opacity-50">
+              {busy ? <Loader2 className="size-4 animate-spin" /> : <Upload className="size-4" />}{busy ? "Uploading…" : "Upload documents"}
+            </button>
+          </Can>
+        </div>
         {errors.length > 0 && (
           <div role="alert" className="mb-4 space-y-1 rounded-xl bg-red-50 px-4 py-3 text-sm font-medium text-red-700 ring-1 ring-red-200">
             {errors.map((e, i) => <p key={i} className="flex items-start gap-2"><CircleAlert className="mt-0.5 size-4 shrink-0" />{e}</p>)}
@@ -81,7 +81,7 @@ export function ContractDocuments({ api, agreementId }: { api: RateApi; agreemen
         )}
         {docs.isError ? <p role="alert" className="text-sm font-medium text-red-600">Could not load the documents. Reload the page to try again.</p>
           : !data ? <div className="h-14 animate-pulse rounded-xl bg-slate-100" aria-busy aria-label="Loading documents" />
-          : data.documents.length === 0 ? <p className="rounded-xl bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">No documents uploaded for this contract yet.</p>
+          : data.documents.length === 0 ? <p className="rounded-xl bg-slate-50 px-4 py-4 text-center text-sm text-slate-500">No documents uploaded for this contract yet.</p>
           : (
             <ul className="divide-y divide-slate-100 rounded-xl border border-slate-200">
               {data.documents.map((d) => (

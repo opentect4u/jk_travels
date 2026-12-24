@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { Ban, Loader2, Paperclip, Plus, Receipt, RotateCcw, Search, TriangleAlert, X } from "lucide-react";
+import { Ban, Download, History, Loader2, Mail, Paperclip, Plus, Receipt, RotateCcw, Search, TriangleAlert, X } from "lucide-react";
 import { ServerDataTable, type Column } from "@/components/admin/table/ServerDataTable";
 import { FormField, SearchableSelect, inputClass } from "@/components/admin/form/controls";
 import { DateRangePicker } from "@/components/admin/form/DateRangePicker";
@@ -11,9 +11,10 @@ import { Modal } from "@/components/admin/ui/Modal";
 import { PageHeader } from "@/components/admin/ui/PageHeader";
 import { btnDanger, btnOutline, btnPrimary } from "@/components/admin/ui/buttons";
 import { errorText } from "@/components/admin/booking/upcoming/shared";
+import { PurchaseActivityDialog, PurchaseEmailDialog } from "@/components/admin/operations/purchase-invoice/PurchaseInvoiceDialogs";
 import { PurchaseInvoicePrint } from "@/components/admin/operations/purchase-invoice/PurchaseInvoiceView";
 import { useCan } from "@/lib/admin/permissions";
-import { openSupplierBill, useCancelPurchaseInvoice, usePurchaseOptions, useSupplierCities, type PurchaseListRow, type PurchaseListSums, type PurchaseOptions, type PurchaseStage } from "@/lib/admin/purchaseInvoices";
+import { downloadPurchaseInvoicePdf, openSupplierBill, useCancelPurchaseInvoice, usePurchaseOptions, useSupplierCities, type PurchaseListRow, type PurchaseListSums, type PurchaseOptions, type PurchaseStage } from "@/lib/admin/purchaseInvoices";
 import { cn } from "@/lib/utils/cn";
 
 const money = (n: number) => n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -31,7 +32,7 @@ const TABS: { value: PurchaseStage; label: string }[] = [{ value: "unpaid", labe
 interface F { status: string; supplierId: string; cityId: string; invoiceNo: string; supplierInvoiceNo: string; from: string; to: string }
 const blank: F = { status: "", supplierId: "", cityId: "", invoiceNo: "", supplierInvoiceNo: "", from: "", to: "" };
 const MAX_FRAME_DAYS = 3660;
-type DialogKind = "view" | "cancel";
+type DialogKind = "view" | "cancel" | "activity" | "email";
 
 function StatusPill({ r }: { r: PurchaseListRow }) {
   const s = r.status === "0" ? { label: "Cancelled", tone: "bg-red-50 text-red-700 ring-red-200" } : r.settled ? { label: "Paid", tone: "bg-emerald-50 text-emerald-800 ring-emerald-200" } : r.paid > 0 ? { label: "Part paid", tone: "bg-sky-50 text-sky-800 ring-sky-200" } : { label: "Unpaid", tone: "bg-amber-50 text-amber-800 ring-amber-200" };
@@ -53,6 +54,7 @@ function Screen({ options, stage }: { options: PurchaseOptions; stage: PurchaseS
   const [applied, setApplied] = useState<F>(initial); // what the list uses (after Search)
   const [dialog, setDialog] = useState<{ kind: DialogKind; row: PurchaseListRow } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState<number | null>(null);
   const cityQuery = useSupplierCities(draft.supplierId ? Number(draft.supplierId) : null);
   const cities = useMemo(() => (cityQuery.data?.cities ?? []).map((c) => ({ value: String(c.cityId), label: c.city })), [cityQuery.data]);
   const set = (p: Partial<F>) => setDraft((d) => ({ ...d, ...p }));
@@ -67,27 +69,32 @@ function Screen({ options, stage }: { options: PurchaseOptions; stage: PurchaseS
     { key: "status", header: "Status", width: "w-[7%]", cell: (r) => <StatusPill r={r} /> },
     ...(stage === "cancelled" ? [{ key: "cancelled", header: "Cancelled", width: "w-[10%]", cell: (r: PurchaseListRow) => <div className="text-xs leading-snug"><p className="whitespace-nowrap font-semibold text-slate-900">{r.cancelledAt ? `${showDate(r.cancelledAt.slice(0, 10))} ${r.cancelledAt.slice(11)}` : "—"}</p><p className="text-slate-500">{r.cancelledBy || ""}</p></div> }] as Column<PurchaseListRow>[] : []),
     { key: "supplier", header: "Supplier", sortable: true, width: "w-[16%]", cell: (r) => <div><p className="font-semibold text-slate-900">{r.supplier}</p>{r.gstin && <p className="break-all font-mono text-[11px] text-slate-500">{r.gstin}</p>}</div> },
-    { key: "city", header: "City", hideBelow: "lg", width: "w-[7%]", cell: (r) => r.city || "—" },
     { key: "invoiceNo", header: "Invoice no.", sortable: true, width: "w-[13%]", cell: (r) => <div><p className="break-all font-mono text-xs font-semibold text-slate-900">{r.invoiceNo}</p><p className="text-[11px] text-slate-500">{r.bookings} duty(ies)</p></div> },
     { key: "invoiceDate", header: "Invoice date", sortable: true, width: "w-[8%]", cell: (r) => <span className="whitespace-nowrap">{showDate(r.invoiceDate)}</span> },
-    { key: "bill", header: "Supplier bill", hideBelow: "xl", width: "w-[10%]", cell: (r) => (r.supplierInvoiceNo ? <div className="text-xs"><p className="break-all font-semibold text-slate-800">{r.supplierInvoiceNo}</p><p className="text-slate-500">{showDate(r.supplierInvoiceDate)}</p></div> : <span className="text-slate-400">—</span>) },
-    { key: "taxable", header: "Taxable amt.", sortable: true, align: "right", hideBelow: "md", width: "w-[8%]", cell: (r) => <span className="tabular-nums">{money(r.taxable)}</span> },
-    { key: "gst", header: "GST", sortable: true, align: "right", hideBelow: "md", width: "w-[7%]", cell: (r) => <span className="tabular-nums">{money(r.gst)}</span> },
+    { key: "bill", header: "Sup. inv. date", width: "w-[9%]", cell: (r) => (r.supplierInvoiceDate || r.supplierInvoiceNo ? <div className="text-xs"><p className="whitespace-nowrap font-semibold text-slate-800">{r.supplierInvoiceDate ? showDate(r.supplierInvoiceDate) : "—"}</p>{r.supplierInvoiceNo && <p className="break-all text-slate-500">{r.supplierInvoiceNo}</p>}</div> : <span className="text-slate-400">—</span>) },
+    { key: "taxable", header: "Taxable amt.", sortable: true, align: "right", width: "w-[8%]", cell: (r) => <span className="tabular-nums">{money(r.taxable)}</span> },
+    { key: "gst", header: "GST", sortable: true, align: "right", width: "w-[7%]", cell: (r) => <span className="tabular-nums">{money(r.gst)}</span> },
     { key: "total", header: "Inv. amount", sortable: true, align: "right", width: "w-[8%]", cell: (r) => <span className="font-semibold tabular-nums text-slate-900">{money(r.total)}</span> },
-    { key: "tds", header: "TDS", align: "right", hideBelow: "lg", width: "w-[6%]", cell: (r) => <span className="tabular-nums">{money(r.tds)}</span> },
-    { key: "payable", header: "Payable", sortable: true, align: "right", hideBelow: "lg", width: "w-[8%]", cell: (r) => <span className="font-semibold tabular-nums text-slate-900">{money(r.payable)}</span> },
+    { key: "tds", header: "TDS", align: "right", width: "w-[6%]", cell: (r) => <span className="tabular-nums">{money(r.tds)}</span> },
+    { key: "payable", header: "Payable", sortable: true, align: "right", width: "w-[8%]", cell: (r) => <span className="font-semibold tabular-nums text-slate-900">{money(r.payable)}</span> },
     {
-      key: "actions", header: <span className="sr-only sm:not-sr-only">Action</span>, align: "right", width: "w-28 sm:w-32",
+      key: "actions", header: "Action", align: "center", width: "w-20",
       cell: (r) => {
         const open = r.status === "1" && r.paid === 0; // live and nothing settled against it: it can still be cancelled
         const at = (kind: DialogKind) => () => setDialog({ kind, row: r });
-        const items: ActionItem[] = [{ label: "Print & View", icon: <Receipt className="size-4" />, onSelect: at("view"), perm: { page: "purchase-invoices", op: "view" } }];
+        const items: ActionItem[] = [
+          { label: "View Activity", icon: <History className="size-4" />, onSelect: at("activity"), perm: { page: "purchase-invoices", op: "view" } },
+          { label: "Print & View", icon: <Receipt className="size-4" />, onSelect: at("view"), perm: { page: "purchase-invoices", op: "view" } },
+          { label: downloading === r.id ? "Preparing PDF…" : "Download", icon: <Download className="size-4" />, disabled: downloading === r.id, perm: { page: "purchase-invoices", op: "view" },
+            onSelect: () => { setNotice(null); setDownloading(r.id); downloadPurchaseInvoicePdf(r.id, r.invoiceNo).catch((e: Error) => setNotice(e.message)).finally(() => setDownloading(null)); } },
+        ];
+        if (r.status === "1") items.push({ label: "Email", icon: <Mail className="size-4" />, onSelect: at("email"), perm: { page: "purchase-invoices", op: "email" } });
         if (r.hasFile) items.push({ label: "Supplier bill", icon: <Paperclip className="size-4" />, onSelect: () => { setNotice(null); openSupplierBill(r.id).catch((e: Error) => setNotice(e.message)); }, perm: { page: "purchase-invoices", op: "view" } });
         if (open) items.push({ label: "Cancel", icon: <Ban className="size-4" />, onSelect: at("cancel"), perm: { page: "purchase-invoices", op: "cancel" }, danger: true });
-        return <div className="flex justify-end"><ActionMenu items={items} label="Action" ariaLabel={`Actions for invoice ${r.invoiceNo}`} /></div>;
+        return <div className="flex justify-center"><ActionMenu items={items} label="Action" ariaLabel={`Actions for invoice ${r.invoiceNo}`} /></div>;
       },
     },
-  ], [stage]);
+  ], [stage, downloading]);
 
   // the closing row: the totals of the WHOLE filtered list (every page), cancelled invoices not counted
   const footer = useMemo(() => function Footer(data: { sums?: PurchaseListSums }) {
@@ -97,11 +104,11 @@ function Screen({ options, stage }: { options: PurchaseOptions; stage: PurchaseS
     return (
       <tr className="text-sm font-bold text-slate-900">
         <td colSpan={Math.max(lead, 1)} className="px-3 py-3 text-right">Total (all pages{stage === "all" ? ", cancelled not counted" : ""})</td>
-        <td className="hidden px-3 py-3 text-right tabular-nums md:table-cell">{money(s.taxable)}</td>
-        <td className="hidden px-3 py-3 text-right tabular-nums md:table-cell">{money(s.gst)}</td>
+        <td className="px-3 py-3 text-right tabular-nums">{money(s.taxable)}</td>
+        <td className="px-3 py-3 text-right tabular-nums">{money(s.gst)}</td>
         <td className="px-3 py-3 text-right tabular-nums">{money(s.amount)}</td>
-        <td className="hidden px-3 py-3 text-right tabular-nums lg:table-cell">{money(s.tds)}</td>
-        <td className="hidden px-3 py-3 text-right tabular-nums lg:table-cell">{money(s.payable)}</td>
+        <td className="px-3 py-3 text-right tabular-nums">{money(s.tds)}</td>
+        <td className="px-3 py-3 text-right tabular-nums">{money(s.payable)}</td>
         <td />
       </tr>
     );
@@ -151,10 +158,10 @@ function Screen({ options, stage }: { options: PurchaseOptions; stage: PurchaseS
               )}
             </FormField>
           </div>
-        </div>
-        <div className="flex flex-wrap items-center justify-end gap-3 border-t border-slate-100 px-5 py-3.5">
-          <button type="button" onClick={() => { setDraft(initial); setApplied(initial); }} className={btnOutline}><RotateCcw className="size-4" /> Reset</button>
-          <button type="submit" className={btnPrimary}><Search className="size-4" /> Search</button>
+          <div className="flex items-end justify-end gap-2 sm:col-span-2">
+            <button type="button" onClick={() => { setDraft(initial); setApplied(initial); }} className={`${btnDanger} h-10`}><RotateCcw className="size-4" /> Reset</button>
+            <button type="submit" className={`${btnPrimary} h-10`}><Search className="size-4" /> Search</button>
+          </div>
         </div>
       </form>
 
@@ -166,6 +173,8 @@ function Screen({ options, stage }: { options: PurchaseOptions; stage: PurchaseS
       />
 
       <PurchaseInvoicePrint invoiceId={dialog?.kind === "view" ? dialog.row.id : null} onClose={() => setDialog(null)} />
+      {dialog?.kind === "activity" && <PurchaseActivityDialog row={dialog.row} onClose={() => setDialog(null)} />}
+      {dialog?.kind === "email" && <PurchaseEmailDialog row={dialog.row} onClose={() => setDialog(null)} />}
       {dialog?.kind === "cancel" && <CancelDialog row={dialog.row} onClose={() => setDialog(null)} />}
     </>
   );

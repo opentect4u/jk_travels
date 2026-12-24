@@ -10,6 +10,7 @@
  * `permission` the legacy per-employee permission key. Not enforced yet (the permission module is a later step).
  */
 import { looksLikeToken } from "@/lib/utils/idToken";
+import { REPORT_SECTIONS } from "./reports";
 import { BarChart3, Building2, CalendarCheck, CarFront, ClipboardList, Database, Landmark, Layers, LayoutDashboard, MapPin, Settings2, ShieldCheck, Truck, UsersRound, type LucideIcon } from "lucide-react";
 
 export type RoleCode = "SUPERADMIN" | "ADMIN" | "EMPLOYEE" | "OTHER";
@@ -106,8 +107,11 @@ export const adminMenu: MenuGroup[] = [
     key: "report",
     label: "Report",
     icon: BarChart3,
+    wide: true,
     sections: [
+      ...REPORT_SECTIONS.map((s) => ({ label: s.label, links: s.reports.map((r) => ({ label: r.title, href: `/admin/report/${r.key}`, perm: s.perm, description: r.description })) })),
       {
+        label: "Others",
         links: [
           { label: "Expense List", href: "/admin/report/expenses", module: "expenses", permission: "expence_list" },
           { label: "Suppliers / Vendor Rate Details", href: "/admin/report/vendor-rates", perm: "supplier-rate-view", description: "What a supplier charges, by city and vehicle" },

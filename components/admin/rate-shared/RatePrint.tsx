@@ -22,12 +22,12 @@ export function RatePrintSection({ api, agreementId }: { api: RateApi; agreement
   const [open, setOpen] = useState(false);
   return (
     <>
-      <section className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-white p-4 ring-1 ring-slate-200 sm:p-5" aria-label="Print or download the rate chart">
-        <div className="flex items-center gap-3">
-          <span className="grid size-10 place-items-center rounded-xl bg-brand/10 text-brand" aria-hidden><Printer className="size-5" /></span>
-          <div><h2 className="font-bold text-slate-900">Print or download</h2><p className="text-xs text-slate-500">The complete rate chart of the selected contract: every city and vehicle group, with all saved figures.</p></div>
-        </div>
-        <div className="flex gap-2">
+      <section className="mb-5 h-full rounded-2xl bg-white ring-1 ring-slate-200" aria-label="Print or download the rate chart">
+        <header className="flex items-center gap-3 border-b border-slate-100 px-5 py-4">
+          <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-brand/10 text-brand" aria-hidden><Printer className="size-[18px]" /></span>
+          <div><h2 className="text-base font-bold text-slate-900">Print or download</h2><p className="text-xs text-slate-500">The complete rate chart of the selected contract: every city and vehicle group, with all saved figures.</p></div>
+        </header>
+        <div className="flex gap-2 p-4 sm:p-5">
           <button type="button" onClick={() => setOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-white px-4 text-sm font-semibold text-brand ring-1 ring-brand/30 hover:bg-brand/10"><Printer className="size-4" /> Print</button>
           <button type="button" onClick={() => setOpen(true)} className="inline-flex h-10 items-center gap-2 rounded-xl bg-brand px-4 text-sm font-semibold text-white shadow-sm hover:bg-brand-dark"><Download className="size-4" /> Download PDF</button>
         </div>

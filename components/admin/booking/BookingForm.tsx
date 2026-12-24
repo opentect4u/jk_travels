@@ -87,7 +87,7 @@ function BookingFormBody({ opts, group, header, edit, backHref, onAnother }: { o
     if (el instanceof HTMLInputElement && el.type === "date") {
       // a date field opens its calendar as soon as Tab reaches it; the page is moved first, without animation, so the calendar opens where the field ends up
       el.scrollIntoView({ block: "center" });
-      if (el.value) return; // already filled (the end date follows the start date): Tab just moves on, an open calendar would keep Tab inside itself
+      if (el.value && el.name !== "endDate") return; // a filled start date (edit) lets Tab move on; the end date always opens, even though it follows the start date
       try { el.showPicker(); } catch { /* the browser has no picker or refused: the field still works by typing */ }
       return;
     }
@@ -160,6 +160,8 @@ function BookingFormBody({ opts, group, header, edit, backHref, onAnother }: { o
     const own = edit && cityId === String(edit.cityId) && vehicleTypeId === String(edit.vehicleTypeId) ? opts.dutyTypes.find((d) => d.id === edit.dutyTypeId) : undefined;
     return own && !list.some((d) => d.value === String(own.id)) ? [...list, { value: String(own.id), label: own.label }] : list;
   }, [tree, cityId, vehicleTypeId, edit, opts.dutyTypes]);
+  // everything the rate lookup needs is chosen and loaded, yet the agreement has no applicable duty type for this vehicle group + city
+  const noDuty = Boolean(f.divisionId && startOk && cityId && vehicleTypeId && tree && !rates.isFetching && dutyOptions.length === 0);
   const dutyTypeId = dutyOptions.some((d) => d.value === f.dutyTypeId) ? f.dutyTypeId : "";
   const dutyNode = opts.dutyTypes.find((d) => String(d.id) === dutyTypeId); // the master record: its Min Hr / Min KM are the ones used
   const dropTimeId = f.dropTimeId || (opts.defaultDropTimeId ? String(opts.defaultDropTimeId) : "");
@@ -349,12 +351,10 @@ function BookingFormBody({ opts, group, header, edit, backHref, onAnother }: { o
         flightTrainNumber: f.flightTrainNumber.trim(), dispatchCityId, rates: Object.fromEntries(RATE_KEYS.map((k) => [k, Number(rateValue(k))])), billTo: f.billTo, bookingType: f.bookingType, labelIds: f.labelIds, remarks: f.remarks.trim(), operatorNotes: f.operatorNotes.trim(),
       });
       window.scrollTo({ top: 0, behavior: "smooth" });
-      if (can("upcoming-bookings", "notify")) {
-        // a confirmed booking gets the confirmation popup first; an unconfirmed one has nothing to confirm yet
-        const send = f.bookingType === "1";
-        setQueue(send ? result.bookings.map((b) => ({ id: b.id, bookingNo: b.bookingNo })) : []);
-        setPhase(send ? "popup" : "land");
-      }
+      // a confirmed booking gets the confirmation popup first (when the user may send it); after it is sent or skipped, or when there is nothing to send, the Upcoming list opens
+      const send = f.bookingType === "1" && can("upcoming-bookings", "notify");
+      setQueue(send ? result.bookings.map((b) => ({ id: b.id, bookingNo: b.bookingNo })) : []);
+      setPhase(send ? "popup" : "land");
       await runUploads(result, files.map((x) => ({ name: x.name, size: x.size, status: "waiting" as const })));
     } catch (err) {
       if (err instanceof ApiError && Object.keys(err.fields).length) { setErrors(err.fields); focusFirst(err.fields); setFormError("Please correct the highlighted fields."); }
@@ -467,7 +467,7 @@ function BookingFormBody({ opts, group, header, edit, backHref, onAnother }: { o
           <FormField label="Vehicle type" required error={errors.vehicleTypeId}>
             {(a) => <SearchableSelect {...a} {...ctl("vehicleTypeId")} value={vehicleTypeId} onChange={(v) => set({ vehicleTypeId: v }, "price")} options={asOptions(opts.vehicleTypes)} placeholder="Select vehicle type" searchPlaceholder="Search vehicle type…" />}
           </FormField>
-          <FormField label="Duty type" required error={errors.dutyTypeId}>
+          <FormField label="Duty type" required error={errors.dutyTypeId} aside={noDuty ? <span role="alert" className="text-amber-600">No applicable data found for the selected vehicle group and city</span> : null}>
             {(a) => <SearchableSelect {...a} {...ctl("dutyTypeId")} value={dutyTypeId} onChange={(v) => set({ dutyTypeId: v }, "price")} options={dutyOptions} disabled={dutyOptions.length === 0}
               placeholder={!cityId || !vehicleTypeId || !startOk || !f.divisionId ? "Choose division, date, city and vehicle first" : rates.isFetching ? "Loading…" : "No applicable duty type for this choice"} searchPlaceholder="Search duty type…" />}
           </FormField>

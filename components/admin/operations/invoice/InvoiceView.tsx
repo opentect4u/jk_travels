@@ -99,6 +99,7 @@ function Paper({ v }: { v: SavedInvoiceView }) {
                         <Detail label="Vehicle No">{d.vehicleNo || "—"}<span className="mx-2 text-slate-400">|</span><b>Vehicle Type</b><span className="mx-2 text-slate-500">:</span>{d.vehicleType || "—"}</Detail>
                         <Detail label="Duty Type">{d.dutyType || "—"}<span className="mx-2 text-slate-400">|</span><b>City</b><span className="mx-2 text-slate-500">:</span>{d.city || "—"}</Detail>
                         <Detail label="Total Usage">{d.usage}</Detail>
+                        {d.remarks && <Detail label="Remarks"><span className="whitespace-pre-line">{d.remarks}</span></Detail>}
                       </dl>)}</td>
                     <td className={`${td} text-right tabular-nums`}>{b[0].rate !== null ? inr(b[0].rate) : ""}</td>
                     <td className={`${td} text-center tabular-nums`}>{b[0].qty ?? ""}</td>
@@ -156,6 +157,7 @@ function Paper({ v }: { v: SavedInvoiceView }) {
           <div className={`border-b ${EDGE} p-3 sm:border-b-0 sm:border-r`}>
             <h4 className="mb-2 text-center text-[13px] font-extrabold uppercase tracking-wide">Company Details</h4>
             <div className="space-y-1"><Fact label="GST No" value={c?.gstin} /><Fact label="PAN No" value={c?.pan} /><Fact label="SAC Code" value={c?.sac} /><Fact label="Note" value={c?.note} /></div>
+            {v.gstApplicable === false && <p className="mt-2 text-[12px] font-semibold leading-snug">This Invoice is under reverse charge mechanism. Recipient of the Service will pay the amount under RCM.</p>}
           </div>
           <div className={`border-b ${EDGE} p-3 sm:border-b-0 sm:border-r`}>
             <h4 className="mb-2 text-center text-[13px] font-extrabold uppercase tracking-wide">Bank Details</h4>
