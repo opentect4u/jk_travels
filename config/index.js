@@ -386,6 +386,20 @@ module.exports = {
   },
 
   /** Upcoming bookings screen (Booking > Bookings > Upcoming): the booked / allotted bookings inside a date frame, with row actions. */
+  /** Dashboard (services/dashboard.service.js): every widget is shown only to a user who may open the screen it points to. */
+  dashboard: {
+    overdueInvoiceDays: 30, // a live sales invoice older than this with a balance is "overdue"
+    slipOverdueDays: 1, // a dispatched trip that ended more than this many days ago and has no duty slip yet
+    expiryWarnDays: 30, // vehicle / driver documents expiring within this many days
+    trendPastDays: 13, trendAheadDays: 7, // the bookings chart: today - 13 .. today + 7
+    salesMonths: 6, // the sales vs purchase chart: this month and the 5 before
+    todayTrips: 10, topCustomers: 5, activityRows: 6,
+    refreshSeconds: 60, // the screen reloads itself this often
+    // the "Latest activity" feed: real changes, failed sign-ins and server errors (5xx); not page views, clicks, scope switches or form mistakes
+    activityTypes: ["CREATE", "UPDATE", "DELETE", "LOGIN_FAILED", "ERROR"],
+    activityHideUpdateModules: ["auth"], // e.g. "chose the working mode (Global / branch)"
+    activityHidePathEnds: ["preview", "price"], // POSTs that only calculate (invoice preview, duty price) change nothing
+  },
   upcomingBookings: {
     /** The default date frame is today + (days - 1): 2 = today and tomorrow. */
     defaultDays: 2,
