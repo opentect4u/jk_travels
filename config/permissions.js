@@ -50,16 +50,20 @@ const CATALOG = [
     page("bookings", "Bookings (new booking)", ["view", "add"]),
     page("sales-duty-slips", "Sales - Duties (duty slip received list, close duty)", ["view", "edit", "cancel"]),
     page("purchase-duty-slips", "Purchase - Duties (duty slip received list, close duty, edit duty slip)", ["view", "edit"]),
-    page("sales-invoices", "Sales - Invoice (add a sales invoice from unbilled duties; view activity, print, download, email, edit, cancel, attachments)", ["view", "add", "cancel", "edit", "email", "attach"]),
+    page("sales-invoices", "Sales - Invoice (add a sales invoice from unbilled duties; view activity, print, download, email, edit, cancel, attachments, dispatch and track)", ["view", "add", "cancel", "edit", "email", "attach", "dispatch"]),
     page("sales-receipts", "Sales - Receipts (money received from customers: add, edit, cancel, email)", ["view", "add", "edit", "cancel", "email"]),
     page("sales-settlements", "Sales - Settlement (match receipts with invoices: create, cancel, email)", ["view", "add", "cancel", "email"]),
     page("purchase-payments", "Purchase - Payment (money paid to suppliers: add, edit, cancel, email)", ["view", "add", "edit", "cancel", "email"]),
     page("purchase-settlements", "Purchase - Settlement (match payments with purchase invoices: create, cancel, email)", ["view", "add", "cancel", "email"]),
-    page("purchase-invoices", "Purchase - Invoice (add a purchase invoice from unbilled purchase duties; lists, view & print, cancel)", ["view", "add", "cancel"]),
+    page("purchase-invoices", "Purchase - Invoice (add a purchase invoice from unbilled purchase duties; lists, view & print, activity, download, email, cancel)", ["view", "add", "cancel", "email"]),
     page("group-bookings", "Group booking (create a group, upload its bookings from Excel, edit it, cancel or add / remove its bookings)", ["view", "add", "edit", "cancel"]),
     page("upcoming-bookings", "Upcoming bookings (list, view booking and row actions)", ["view", "labels", "remarks", "dutyslip", "placard", "clone", "details", "cancel", "confirm", "allot", "dispatch", "notify", "edit", "export"]),
   ] }] },
-  { group: "Report", sections: [{ section: "Supplier rates", pages: [page("supplier-rate-view", "Suppliers / Vendor Rate Details (report and rate list)", ["view"])] }] },
+  { group: "Report", sections: [{ section: "Reports", pages: [
+    page("reports-sales", "Sales & receivables reports (sales register, customer outstanding, receipts register)", ["view", "export"]),
+    page("reports-purchase", "Purchase & payables reports (purchase register, supplier outstanding, payments register, TDS, GST summary)", ["view", "export"]),
+    page("reports-operations", "Operations reports (booking register, customer / supplier business, vehicle / driver duties, cancelled bookings, document expiry)", ["view", "export"]),
+  ] }, { section: "Supplier rates", pages: [page("supplier-rate-view", "Suppliers / Vendor Rate Details (report and rate list)", ["view"])] }] },
   { group: "User Management", sections: [{ section: "Users and system", pages: [page("users", "User Management", ["view", "lock", "reset"]), page("audit", "Audit Trail", ["view", "delete"])] }] },
 ];
 

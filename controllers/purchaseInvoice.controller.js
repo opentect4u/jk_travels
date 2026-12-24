@@ -20,7 +20,17 @@ async function file(req, res) {
   res.sendFile(store.fullPath(name), (err) => err && !res.headersSent && res.status(404).json({ success: false, error: { code: "FILE_MISSING", message: "The file is missing on the server." } }));
 }
 
+async function pdf(req, res) {
+  const { buffer, name } = await Service.pdf(req, idOf(req.params.id));
+  res.set({ "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${name}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+  res.send(buffer);
+}
+
 module.exports = {
+  pdf,
+  activity: async (req, res) => ok(res, await Service.activity(req, idOf(req.params.id))),
+  emailDefaults: async (req, res) => ok(res, await Service.emailDefaults(req, idOf(req.params.id))),
+  email: async (req, res) => ok(res, await Service.email(req, idOf(req.params.id))),
   options: async (req, res) => ok(res, await Service.options(req)),
   cities: async (req, res) => ok(res, await Service.cities(req, idOf(req.params.id))),
   search: async (req, res) => ok(res, await Service.search(req)),

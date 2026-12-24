@@ -81,7 +81,7 @@ const slips = async (ids, tx) => {
      s.s_early_start_count AS "earlyCount", s.s_early_start_allowance AS "earlyRate", s.s_night_allowance_count AS "nightCount", s.s_night_allowance AS "nightRate",
      s.s_extra_duty_allowance_count AS "extraDutyCount", s.s_extra_duty_allowance AS "extraDutyRate", s.s_driver_daily_allowance AS "driverDailyRate",
      s.parking_amount::float AS parking, s.toll_tax::float AS toll, s.add_value::float AS "addValue", s.discount::float AS discount, s.sales_value::float AS "salesValue", s.total_sales_value::float AS "totalValue",
-     s.usage_day AS "days", s.last_day_wave AS "lastDayWave", s.bill_type_for_edit AS "billType",
+     s.usage_day AS "days", s.last_day_wave AS "lastDayWave", s.bill_type_for_edit AS "billType", NULLIF(btrim(s.remarks), '') AS remarks,
      (SELECT COALESCE(json_agg(json_build_object('id', i.booking_sales_billing_item_id, 'label', btrim(b.billing_item), 'amount', i.amount) ORDER BY i.booking_sales_billing_item_id), '[]'::json)
         FROM public.td_booking_sales_billing_item i LEFT JOIN public.md_billing_item b ON b.billing_item_id = i.billing_item_id WHERE i.booking_sales_id = s.booking_sales_id) AS items`,
     `public.td_booking_details bd ${SLIP}`, "bd.booking_details_id = ANY($1::int[]) AND s.booking_details_id IS NOT NULL", "", [ids], tx);
@@ -130,7 +130,7 @@ const lockNumbers = (tx) => f_select("pg_advisory_xact_lock(hashtext('sales-invo
 
 // ---- save -------------------------------------------------------------------------------------------------------------------------------
 const HEADER_COLS = ["company_details_id", "billing_from", "financial_year", "invoice_seq", "invoice_no", "invoice_date", "due_date", "period_from", "period_to", "po_number", "notes",
-  "company_customer_details_id", "company_customer_division_details_id", "city_id", "company_customer_division_address_details_id", "bill_name", "bill_division", "bill_address", "bill_phone", "bill_pan", "bill_gstin", "invoice_type",
+  "company_customer_details_id", "company_customer_division_details_id", "city_id", "company_customer_division_address_details_id", "bill_name", "bill_division", "bill_address", "bill_phone", "bill_pan", "bill_gstin", "invoice_type", "gst_applicable",
   "taxable_total", "non_taxable_total", "discount_total", "surcharge_total", "tax_total", "note_total", "advance_total", "round_off", "invoice_total", "payable_total", "create_by"];
 
 const insertInvoice = async (row, tx) =>
@@ -162,7 +162,7 @@ const invoiceById = async (id, scope, tx) => {
   const head = (await f_select(
     `i.sales_invoice_id AS id, i.invoice_no AS "invoiceNo", i.billing_from AS "billingFrom", to_char(i.invoice_date, 'YYYY-MM-DD') AS "invoiceDate", to_char(i.due_date, 'YYYY-MM-DD') AS "dueDate",
      to_char(i.period_from, 'YYYY-MM-DD') AS "periodFrom", to_char(i.period_to, 'YYYY-MM-DD') AS "periodTo", i.po_number AS "poNumber", i.notes, i.status,
-     i.bill_name AS "billName", i.bill_division AS "billDivision", i.bill_address AS "billAddress", i.bill_phone AS "billPhone", i.bill_pan AS "billPan", i.bill_gstin AS "billGstin", i.invoice_type AS "invoiceType",
+     i.bill_name AS "billName", i.bill_division AS "billDivision", i.bill_address AS "billAddress", i.bill_phone AS "billPhone", i.bill_pan AS "billPan", i.bill_gstin AS "billGstin", i.invoice_type AS "invoiceType", i.gst_applicable AS "gstApplicable",
      i.taxable_total::float AS "taxable", i.non_taxable_total::float AS "nonTaxable", i.discount_total::float AS discount, i.surcharge_total::float AS surcharge, i.tax_total::float AS tax,
      i.note_total::float AS "notesTotal", i.advance_total::float AS advance, i.round_off::float AS "roundOff", i.invoice_total::float AS total, i.payable_total::float AS payable,
      btrim(st.state_name) AS "billState", st.state_code AS "billStateCode", btrim(b.company_name) AS "branchName", NULLIF(btrim(b.registered_address), '') AS "branchAddress", NULLIF(btrim(b.contact_no), '') AS "branchPhone", NULLIF(btrim(b.email), '') AS "branchEmail", NULLIF(btrim(b.gst_no), '') AS "branchGstin", NULLIF(btrim(b.pan_no), '') AS "branchPan"`,
@@ -186,7 +186,7 @@ const likeText = (t) => `%${t.replace(/[\\%_]/g, "\\$&")}%`;
  * One page of the caller's invoices + the totals of the whole filtered list (cancelled invoices are not counted in the totals).
  * `f.stage`: unpaid (live, something left to pay) | paid (live, nothing left to pay) | cancelled | all.  Returns { rows, total, sums }.
  */
-const listPage = async (scope, f, q, tx) => {
+const filterOf = (scope, f, q) => {
   const params = [...scope.params];
   const add = (v) => { params.push(v); return `$${params.length}`; };
   const where = [scope.sql];
@@ -203,7 +203,11 @@ const listPage = async (scope, f, q, tx) => {
   const s = q.search(params.length + 1);
   params.push(...s.params);
   where.push(s.sql);
-  const cond = where.join(" AND ");
+  return { params, add, cond: where.join(" AND ") };
+};
+
+const listPage = async (scope, f, q, tx) => {
+  const { params, add, cond } = filterOf(scope, f, q);
   const sums = (await f_select(`COUNT(*)::int AS total, COALESCE(SUM(i.taxable_total + i.non_taxable_total) FILTER (WHERE i.status = '1'), 0)::float AS taxable, COALESCE(SUM(i.tax_total) FILTER (WHERE i.status = '1'), 0)::float AS tax, COALESCE(SUM(i.invoice_total) FILTER (WHERE i.status = '1'), 0)::float AS amount, COALESCE(SUM(i.settled_amount) FILTER (WHERE i.status = '1'), 0)::float AS received, COALESCE(SUM(i.payable_total - i.settled_amount) FILTER (WHERE i.status = '1'), 0)::float AS balance`, LIST_FROM, cond, "", params, tx)).rows[0];
   const limit = add(q.pageSize), offset = add(q.offset);
   const rows = (await f_select(
@@ -213,6 +217,21 @@ const listPage = async (scope, f, q, tx) => {
      (SELECT s.settlement_no FROM public.td_sales_settlement_item x JOIN public.td_sales_settlement s ON s.sales_settlement_id = x.sales_settlement_id WHERE x.kind = 'invoice' AND x.ref_id = i.sales_invoice_id AND s.status = '1' ORDER BY s.sales_settlement_id DESC LIMIT 1) AS "settlementNo", to_char(i.cancel_at, 'YYYY-MM-DD HH24:MI') AS "cancelledAt", (SELECT e.name FROM public.md_employee_details e WHERE e.employee_details_id = i.cancel_by) AS "cancelledBy", (SELECT COUNT(*)::int FROM public.td_sales_invoice_booking b WHERE b.sales_invoice_id = i.sales_invoice_id) AS bookings`,
     LIST_FROM, cond, `${q.orderBy}, i.sales_invoice_id DESC LIMIT ${limit} OFFSET ${offset}`, params, tx)).rows;
   return { rows, total: sums.total, sums: { taxable: sums.taxable, tax: sums.tax, amount: sums.amount, received: sums.received, balance: sums.balance } };
+};
+
+/** Every invoice of the filtered list (no paging), one row each, with the booked-by names, guests and start dates of its bookings (also those of a cancelled invoice). */
+const exportRows = async (scope, f, q, max, tx) => {
+  const { params, add, cond } = filterOf(scope, f, q);
+  const limit = add(max + 1);
+  const links = `public.td_sales_invoice_booking ib JOIN public.td_booking_details bd ON bd.booking_details_id = ib.booking_details_id WHERE ib.sales_invoice_id = i.sales_invoice_id`;
+  return (await f_select(
+    `i.invoice_no AS "invoiceNo", i.billing_from AS "billingFrom", i.status, i.bill_name AS customer, i.bill_division AS division, i.bill_gstin AS gstin,
+     to_char(i.invoice_date, 'YYYY-MM-DD') AS "invoiceDate", (i.taxable_total + i.non_taxable_total)::float AS taxable, i.tax_total::float AS tax, i.invoice_total::float AS total,
+     i.payable_total::float AS payable, i.settled_amount::float AS received,
+     (SELECT string_agg(n, '; ' ORDER BY n) FROM (SELECT DISTINCT btrim(bd.name) AS n FROM ${links} AND btrim(bd.name) <> '') x) AS "bookedBy",
+     (SELECT string_agg(n, '; ' ORDER BY n) FROM (SELECT DISTINCT btrim(p.name) AS n FROM ${links.replace("WHERE", "JOIN public.td_booking_passengers_details p ON p.booking_details_id = bd.booking_details_id WHERE")} AND btrim(p.name) <> '') x) AS guests,
+     (SELECT string_agg(to_char(d, 'DD-MM-YYYY'), '; ' ORDER BY d) FROM (SELECT DISTINCT bd.start_date AS d FROM ${links}) x) AS "startDates"`,
+    LIST_FROM, cond, `${q.orderBy}, i.sales_invoice_id DESC LIMIT ${limit}`, params, tx)).rows;
 };
 
 /** Cancel a live invoice: its row, its booking links and the billed state of its bookings go back. Returns { invoiceNo, bookingIds }, or null when the invoice is not live / not the caller's. */
@@ -301,7 +320,7 @@ const bookingIdsOf = async (id, tx) =>
 /** Replaces the invoice's header and totals (an edit). The old lines stay, inactive. */
 const rewriteInvoice = async (id, row, employeeId, tx) => {
   const cols = ["invoice_date", "due_date", "period_from", "period_to", "po_number", "notes", "company_customer_details_id", "company_customer_division_details_id", "city_id", "bill_name", "bill_division", "bill_phone",
-    "company_customer_division_address_details_id", "bill_address", "bill_pan", "bill_gstin", "invoice_type",
+    "company_customer_division_address_details_id", "bill_address", "bill_pan", "bill_gstin", "invoice_type", "gst_applicable",
     "taxable_total", "non_taxable_total", "discount_total", "surcharge_total", "tax_total", "note_total", "advance_total", "round_off", "invoice_total", "payable_total"];
   const done = (await f_insert("public.td_sales_invoice", `${cols.map((c, n) => `${c} = $${n + 3}`).join(", ")}, update_at = now(), update_by = $2`, "",
     "sales_invoice_id = $1 AND status = '1' AND settled_amount = 0", 1, [id, employeeId, ...cols.map((c) => row[c])], tx)).rowCount;
@@ -330,4 +349,14 @@ const editValues = async (id, tx) =>
      po_number AS "poNumber", notes, company_customer_division_address_details_id AS "addressId", bill_name AS "billName", bill_division AS "billDivision", company_customer_division_details_id AS "divisionId"`,
     "public.td_sales_invoice", "sales_invoice_id = $1", "", [id], tx)).rows[0];
 
-module.exports = { divisionCities, addActivity, activityOf, headOf, attachmentsOf, attachmentById, insertAttachment, detachAttachment, countAttachments, updateDetails, editValues, editBase, bookingSource, savedLines, bookingIdsOf, rewriteInvoice, renumber, releaseBookings, setSerial, emailsOf, invoiceById, listPage, cancel, LIST_SORTABLE, LIST_SEARCHABLE, eligible, slips, guestsOfDivision, customerOf, addressesOf, groupsOfDivision, lastSequence, lockNumbers, insertInvoice, insertLine, insertInvoiceBooking, markBilled, lockBookings };
+// ---- dispatch / track ------------------------------------------------------------------------------------------------------------------
+const dispatchEvents = async (id, tx) =>
+  (await f_select(`d.sales_invoice_dispatch_id AS id, d.event_type AS "type", to_char(d.event_date, 'YYYY-MM-DD') AS "date", d.mode, d.courier_name AS courier, d.tracking_no AS "trackingNo",
+     d.person, d.remarks, to_char(d.create_at, 'YYYY-MM-DD HH24:MI') AS "at", e.name AS "by"`,
+    "public.td_sales_invoice_dispatch d LEFT JOIN public.md_employee_details e ON e.employee_details_id = d.create_by", "d.sales_invoice_id = $1", "ORDER BY d.sales_invoice_dispatch_id", [id], tx)).rows;
+
+const insertDispatchEvent = (id, e, employeeId, tx) =>
+  f_insert(null, null, null, "", 0, [id, e.type, e.date, e.mode ?? "", e.courier ?? "", e.trackingNo ?? "", e.person ?? "", e.remarks ?? "", employeeId], tx,
+    "INSERT INTO public.td_sales_invoice_dispatch (sales_invoice_id, event_type, event_date, mode, courier_name, tracking_no, person, remarks, create_by) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)");
+
+module.exports = { exportRows, dispatchEvents, insertDispatchEvent, divisionCities, addActivity, activityOf, headOf, attachmentsOf, attachmentById, insertAttachment, detachAttachment, countAttachments, updateDetails, editValues, editBase, bookingSource, savedLines, bookingIdsOf, rewriteInvoice, renumber, releaseBookings, setSerial, emailsOf, invoiceById, listPage, cancel, LIST_SORTABLE, LIST_SEARCHABLE, eligible, slips, guestsOfDivision, customerOf, addressesOf, groupsOfDivision, lastSequence, lockNumbers, insertInvoice, insertLine, insertInvoiceBooking, markBilled, lockBookings };

@@ -9,6 +9,7 @@ const idOf = (raw, what = "booking") => {
   return id;
 };
 
+const guestNames = async (req, res) => ok(res, await Service.guestNames(req));
 const formOptions = async (req, res) => ok(res, await Service.formOptions(req));
 const download = async (req, res) => {
   const { buffer, filename, contentType } = await Service.download(req);
@@ -49,4 +50,4 @@ const clone = async (req, res) => ok(res, await Service.clone(req, idOf(req.para
 const printDutySlip = async (req, res) => ok(res, await Service.printed(req, idOf(req.params.id), "dutySlip"));
 const printPlacard = async (req, res) => ok(res, await Service.printed(req, idOf(req.params.id), "placard"));
 
-module.exports = { download, editGet, editPrice, editSave, formOptions, list, view, setLabels, setRemarks, cancel, dispatch, undispatch, slipReceived, confirmationOptions, sendConfirmation, detailsOptions, sendDetails, vehicleOptions, sendVehicle, unconfirm, confirm, allotOptions, allotSupplierDetails, allotOwn, allotSupplier, allotClear, allotPartsOptions, allotParts, addGuest, guestSuggestions, removeGuest, clone, printDutySlip, printPlacard };
+module.exports = { guestNames, download, editGet, editPrice, editSave, formOptions, list, view, setLabels, setRemarks, cancel, dispatch, undispatch, slipReceived, confirmationOptions, sendConfirmation, detailsOptions, sendDetails, vehicleOptions, sendVehicle, unconfirm, confirm, allotOptions, allotSupplierDetails, allotOwn, allotSupplier, allotClear, allotPartsOptions, allotParts, addGuest, guestSuggestions, removeGuest, clone, printDutySlip, printPlacard };

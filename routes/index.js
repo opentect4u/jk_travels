@@ -27,6 +27,7 @@ router.use("/sales-receipts", require("./salesReceipt.routes"));
 router.use("/sales-settlements", require("./salesSettlement.routes"));
 router.use("/purchase-invoices", require("./purchaseInvoice.routes"));
 router.use("/purchase-payments", require("./purchasePayment.routes"));
+router.use("/reports", require("./report.routes"));
 router.use("/purchase-settlements", require("./purchaseSettlement.routes"));
 // next modules plug in here
 

@@ -31,9 +31,19 @@ async function attachmentFile(req, res) {
   res.sendFile(store.fullPath(name), (err) => err && !res.headersSent && res.status(404).json({ success: false, error: { code: "FILE_MISSING", message: "The file is missing on the server." } }));
 }
 
+async function exportList(req, res) {
+  const { buffer, filename, contentType } = await Service.exportExcel(req);
+  res.set({ "Content-Type": contentType, "Content-Disposition": `attachment; filename="${filename}"`, "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+  res.send(buffer);
+}
+
 module.exports = {
+  exportList,
   pdf,
   attachmentFile,
+  track: async (req, res) => ok(res, await Service.track(req, idOf(req.params.id))),
+  dispatch: async (req, res) => ok(res, await Service.dispatch(req, idOf(req.params.id)), 201),
+  trackUpdate: async (req, res) => ok(res, await Service.trackUpdate(req, idOf(req.params.id)), 201),
   activity: async (req, res) => ok(res, await Service.activity(req, idOf(req.params.id))),
   emailDefaults: async (req, res) => ok(res, await Service.emailDefaults(req, idOf(req.params.id))),
   email: async (req, res) => ok(res, await Service.email(req, idOf(req.params.id))),

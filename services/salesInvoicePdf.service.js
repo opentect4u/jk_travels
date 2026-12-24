@@ -3,6 +3,7 @@
  * one block per booking with its sub rows, the totals, company / bank details and the signature box. Input = the object `salesInvoice.service.view` returns.
  */
 const PDFDocument = require("pdfkit");
+const { RCM_NOTE } = require("../utils/invoiceTax");
 const { round2 } = require("../utils/invoiceCalc");
 
 const M = 28; // page margin
@@ -93,7 +94,7 @@ function draw(doc, v) {
 
   for (const b of blocks) {
     const d = b[0].detail ?? {};
-    const detailText = [`Booking ID : ${d.bookingNo ?? ""}`, `Guest Name : ${d.guests ?? ""}`, `Date : ${d.date ?? ""}`, `Vehicle No : ${d.vehicleNo || "-"}   |   Vehicle Type : ${d.vehicleType || "-"}`, `Duty Type : ${d.dutyType || "-"}   |   City : ${d.city || "-"}`, `Total Usage : ${d.usage ?? ""}`].join("\n");
+    const detailText = [`Booking ID : ${d.bookingNo ?? ""}`, `Guest Name : ${d.guests ?? ""}`, `Date : ${d.date ?? ""}`, `Vehicle No : ${d.vehicleNo || "-"}   |   Vehicle Type : ${d.vehicleType || "-"}`, `Duty Type : ${d.dutyType || "-"}   |   City : ${d.city || "-"}`, `Total Usage : ${d.usage ?? ""}`, ...(d.remarks ? [`Remarks : ${d.remarks}`] : [])].join("\n");
     const first = row(["", detailText, b[0].rate !== null ? inr(b[0].rate) : "", b[0].qty ?? "", inr(b[0].amount), null]);
     const subs = b.slice(1).map((l) => row(["", l.description, l.rate !== null ? inr(l.rate) : "", l.qty !== null ? `${l.qty}${l.unit ? ` ${l.unit}` : ""}` : "", inr(l.amount), null]));
     const total = first.h + subs.reduce((t, s) => t + s.h, 0);
@@ -138,7 +139,7 @@ function draw(doc, v) {
   // company, bank, signature
   const bank = c.bank ?? {};
   const facts = (pairs) => pairs.filter(([, t]) => t);
-  const cd = facts([["GST No", c.gstin], ["PAN No", c.pan], ["SAC Code", c.sac], ["Note", c.note]]);
+  const cd = facts([["GST No", c.gstin], ["PAN No", c.pan], ["SAC Code", c.sac], ["Note", c.note], ["", v.gstApplicable === false ? RCM_NOTE : ""]]);
   const bd = facts([["Bank Name", bank.name], ["Branch", bank.branch], ["A/C Type", bank.type], ["A/C Name", bank.holder], ["A/C No", bank.number], ["IFSC Code", bank.ifsc]]);
   const colW = (W - 120) / 2;
   const sizeOf = (pairs) => pairs.reduce((t, [, x]) => t + Math.max(11, high(x, colW - 70, false, 8.5)) + 2, 0) + 26;
@@ -149,7 +150,9 @@ function draw(doc, v) {
   const block = (x, title, pairs) => {
     font(true, 8.5); doc.text(title, x, sTop + 5, { width: colW, align: "center" });
     let yy = sTop + 20;
-    for (const [k, t] of pairs) { font(true, 8.5); doc.text(k, x + 6, yy, { width: 60 }); font(false, 8.5); doc.text(`: ${t}`, x + 66, yy, { width: colW - 72 }); yy += Math.max(11, high(t, colW - 70, false, 8.5)) + 2; }
+    for (const [k, t] of pairs) {
+      if (!k) { font(true, 8); doc.text(t, x + 6, yy, { width: colW - 12 }); yy += high(t, colW - 12, true, 8) + 2; continue; } // a full-width line (the reverse charge narration)
+      font(true, 8.5); doc.text(k, x + 6, yy, { width: 60 }); font(false, 8.5); doc.text(`: ${t}`, x + 66, yy, { width: colW - 72 }); yy += Math.max(11, high(t, colW - 70, false, 8.5)) + 2; }
   };
   block(M, "COMPANY DETAILS", cd); block(M + colW, "BANK DETAILS", bd);
   font(true, 8.5); doc.text("STAMP & SIGNATURE", M + colW * 2, sTop + 5, { width: 120, align: "center" });

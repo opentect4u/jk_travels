@@ -27,6 +27,7 @@ module.exports = {
   file,
   list: async (req, res) => ok(res, await Service.list(req)),
   options: async (req, res) => ok(res, await Service.options(req)),
+  guestNames: async (req, res) => ok(res, await require("../services/bookingList.service").guestNames(req)),
   view: async (req, res) => ok(res, await Service.view(req, idOf(req.params.id))),
   closeForm: async (req, res) => ok(res, await Close.form(req, idOf(req.params.id))),
   closePrice: async (req, res) => ok(res, await Close.price(req, idOf(req.params.id))),

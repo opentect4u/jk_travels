@@ -23,7 +23,9 @@ const usageOf = async (ids, tx) =>
   ids.length === 0 ? [] : (await f_select(
     `bd.booking_details_id AS id, bd.purchase_bill_type AS "billType", COALESCE(bd.total_pv, 0)::float AS pv, COALESCE(bd.total_sales_value, 0)::float AS sv,
      s.booking_details_id IS NOT NULL AS saved, COALESCE(s.scanned_duty_slip, '') <> '' AS "hasSlip",
-     (COALESCE(s.scanned_duty_slip, '') <> '' OR COALESCE(s.parking_attachment, '') <> '' OR COALESCE(s.toll_tax_attachment, '') <> '' OR EXISTS (SELECT 1 FROM public.td_booking_purchase_billing_item i WHERE i.booking_details_id = bd.booking_details_id AND COALESCE(i.attachment, '') <> '')) AS "hasFiles", COALESCE(s.usage_day, 0)::float AS "usageDay", COALESCE(s.usage_hr, 0)::int AS hr, COALESCE(s.usage_min, 0)::int AS min, COALESCE(s.usage_km, 0)::float AS km`,
+     (COALESCE(s.scanned_duty_slip, '') <> '' OR COALESCE(s.parking_attachment, '') <> '' OR COALESCE(s.toll_tax_attachment, '') <> '' OR EXISTS (SELECT 1 FROM public.td_booking_purchase_billing_item i WHERE i.booking_details_id = bd.booking_details_id AND COALESCE(i.attachment, '') <> '')) AS "hasFiles", COALESCE(s.usage_day, 0)::float AS "usageDay", COALESCE(s.usage_hr, 0)::int AS hr, COALESCE(s.usage_min, 0)::int AS min, COALESCE(s.usage_km, 0)::float AS km,
+     CASE WHEN s.start_date::text ~ '^\d{4}-\d{2}-\d{2}' THEN left(s.start_date::text, 10) END AS "slipStartDate", CASE WHEN s.start_time::text ~ '^\d{1,2}:\d{2}' THEN left(s.start_time::text, 5) END AS "slipStartTime",
+     CASE WHEN s.end_date::text ~ '^\d{4}-\d{2}-\d{2}' THEN left(s.end_date::text, 10) END AS "slipEndDate", CASE WHEN s.end_time::text ~ '^\d{1,2}:\d{2}' THEN left(s.end_time::text, 5) END AS "slipEndTime"`,
     `public.td_booking_details bd LEFT JOIN LATERAL (SELECT * FROM public.td_booking_purchase x WHERE x.booking_details_id = bd.booking_details_id ORDER BY x.booking_purchase_id DESC LIMIT 1) s ON true`,
     "bd.booking_details_id = ANY($1::int[])", "", [ids], tx)).rows;
 

@@ -14,9 +14,9 @@ const storage = multer.diskStorage({
 
 const parser = multer({
   storage,
-  limits: { fileSize: U.maxFileBytes, files: 2, fields: 30, fieldSize: 4 * 1024 },
-  fileFilter: (req, file, cb) => (U.types[path.extname(file.originalname).toLowerCase()] ? cb(null, true) : cb(new AppError(400, "FILE_TYPE", `${file.fieldname === "gstAttach" ? "GST" : "PAN"} attachment must be a PDF, JPG, PNG or WEBP file.`, { fields: { [file.fieldname]: "Only PDF, JPG, PNG or WEBP files are allowed." } }))),
-}).fields([{ name: "gstAttach", maxCount: 1 }, { name: "panAttach", maxCount: 1 }]);
+  limits: { fileSize: U.maxFileBytes, files: 3, fields: 30, fieldSize: 4 * 1024 },
+  fileFilter: (req, file, cb) => (U.types[path.extname(file.originalname).toLowerCase()] ? cb(null, true) : cb(new AppError(400, "FILE_TYPE", `${file.fieldname === "gstAttach" ? "GST" : file.fieldname === "msmeAttach" ? "MSME" : "PAN"} attachment must be a PDF, JPG, PNG or WEBP file.`, { fields: { [file.fieldname]: "Only PDF, JPG, PNG or WEBP files are allowed." } }))),
+}).fields([{ name: "gstAttach", maxCount: 1 }, { name: "panAttach", maxCount: 1 }, { name: "msmeAttach", maxCount: 1 }]);
 
 /** multipart/form-data parser for the branch form: text fields -> req.body, files -> req.files.{gstAttach,panAttach}[0]. */
 module.exports = (req, res, next) =>

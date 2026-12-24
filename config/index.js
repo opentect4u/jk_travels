@@ -292,7 +292,9 @@ module.exports = {
     maxLength: { description: 250, poNumber: 100, notes: 500, guestName: 150, guestAddress: 500, guestPhone: 30, guestPan: 20, guestGstin: 20 },
     numberDigits: 9, // JKT + 2627 + 000004085
     gstPresets: [{ key: "gst", label: "CGST 9% + SGST 9%", taxes: [["CGST", 9], ["SGST", 9]] }, { key: "igst", label: "IGST 18%", taxes: [["IGST", 18]] }],
-    activity: { created: "Sales invoice created", cancelled: "Sales invoice cancelled", viewed: "Viewed and printed", downloaded: "PDF downloaded", edited: "Invoice edited", bookingAdded: "Added to invoice", bookingTaken: "Taken off invoice", emailed: "Invoice emailed to", attached: "Attachment added:", detached: "Attachment removed:", opened: "Attachment opened:" },
+    homeState: "West Bengal", // an address in this state is taxed CGST + SGST, any other state IGST
+    activity: { created: "Sales invoice created", cancelled: "Sales invoice cancelled", viewed: "Viewed and printed", downloaded: "PDF downloaded", edited: "Invoice edited", bookingAdded: "Added to invoice", bookingTaken: "Taken off invoice", emailed: "Invoice emailed to", attached: "Attachment added:", detached: "Attachment removed:", opened: "Attachment opened:", dispatched: "Invoice dispatched", tracked: "Dispatch update:" },
+    dispatch: { modes: ["Courier", "Speed post", "By hand", "Other"], maxLength: { courier: 100, tracking: 60, person: 100, remarks: 300 } },
     /** Supporting files of an invoice: many per invoice, one file per upload request. */
     attachmentUpload: { dir: "uploads/sales-invoices", groups: { file: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] }, kinds: { file: { folder: "files", group: "file", maxBytes: 2 * 1024 * 1024, label: "Attachment" } } },
     maxAttachments: 20, // live attachments on one invoice
@@ -312,7 +314,8 @@ module.exports = {
     maxExtraRows: 40, maxQty: 9_999_999, maxPercent: 100, defaultDays: 30,
     gstPresets: [{ key: "gst", label: "CGST 9% + SGST 9%", taxes: [["CGST", 9], ["SGST", 9]] }, { key: "igst", label: "IGST 18%", taxes: [["IGST", 18]] }],
     attachmentUpload: { dir: "uploads/purchase-invoices", groups: { file: [".pdf", ".jpg", ".jpeg", ".png", ".webp"] }, kinds: { attachment: { folder: "files", group: "file", maxBytes: 1024 * 1024, label: "Supplier invoice" } } },
-    activity: { created: "Purchase invoice created", cancelled: "Purchase invoice cancelled" },
+    activity: { created: "Purchase invoice created", cancelled: "Purchase invoice cancelled", viewed: "Viewed and printed", downloaded: "PDF downloaded", emailed: "Invoice emailed to" },
+    email: { maxRecipients: 5, maxSubject: 150, maxMessage: 1000 },
   },
 
   /** Operations > Sales - Receipts: money received from a customer (matched with invoices later by a sales settlement). */
@@ -393,7 +396,7 @@ module.exports = {
     maxGuestFilterLength: 100,
     /** td_booking_details.status values: what the list shows, what a cancelled booking gets. */
     statuses: [{ value: "2", label: "Booked" }, { value: "3", label: "Allotted" }],
-    /** The tabs of the screen: each shows these td_booking_details.status values (null = every status, cancelled ones too). The first is the default. */
+    /** The tabs of the screen: each shows these td_booking_details.status values (null = every status except cancelled). The first is the default. */
     tabs: [
       /** `range` = the dates a tab opens with, in months from the current month: from = first day of (month + fromMonths), or today when fromMonths is null; to = last day of (month + toMonths). */
       { value: "upcoming", label: "Upcoming", statuses: ["2", "3"], range: { fromMonths: null, toMonths: 3 } },
@@ -401,7 +404,7 @@ module.exports = {
       { value: "allotted", label: "Allotted", statuses: ["3"], range: { fromMonths: -4, toMonths: 1 } },
       { value: "dispatched", label: "Dispatched", statuses: ["4"], range: { fromMonths: -4, toMonths: 1 } },
       { value: "cancelled", label: "Cancelled", statuses: ["8"], range: { fromMonths: -4, toMonths: 1 } }, // not specified by the client: same as Booked / Allotted / Dispatched
-      { value: "all", label: "All", statuses: null, range: { fromMonths: -4, toMonths: 1 } }, // not specified by the client: same as Booked / Allotted / Dispatched
+      { value: "all", label: "All", statuses: null, range: { fromMonths: -4, toMonths: 1 } }, // every status except Cancelled (that has its own tab); dates not specified by the client: same as Booked / Allotted / Dispatched
     ],
     /** Excel / PDF download of the filtered list: at most this many bookings, and the status names of the file. */
     download: { maxRows: 5000, statusLabels: { 2: "Booked", 3: "Allotted", 4: "Dispatched", 5: "Dispatched", 6: "Dispatched", 7: "Dispatched", 8: "Cancelled" } },
@@ -429,7 +432,7 @@ module.exports = {
     maxLength: { cancelReason: 500, placard: 60 },
     activity: {
       cancelled: "Booking cancelled", labels: "Labels changed", remarks: "Remarks changed", guestAdded: "Guest added", guestRemoved: "Guest removed",
-      allotOwn: "Own vehicle allotted:", reallotOwn: "Own vehicle re-allotted:", reallotSupplier: "Supplier re-allotted:", allotCleared: "Allotment cleared", dispatched: "Booking dispatched", confirmationSent: "Booking confirmation sent to", detailsSent: "Guest details sent to", vehicleSent: "Vehicle and driver details sent to", dispatchCancelled: "Dispatch cancelled", slipReceived: "Duty slip received", slipReceivedCancelled: "Duty slip received cancelled", supplierParts: "Vehicle and driver set for supplier", allotSupplier: "Supplier allotted:", detailsNeeded: "Vehicle and driver details are still needed", unconfirmed: "Booking unconfirmed", confirmed: "Booking confirmed", clonedFrom: "Created as a copy of booking", clonedTo: "Booking copied to", dutySlip: "Duty slip printed", placard: "Placard printed",
+      allotOwn: "Own vehicle allotted:", changeDriver: "Driver changed on own vehicle:", reallotOwn: "Own vehicle re-allotted:", reallotSupplier: "Supplier re-allotted:", allotCleared: "Allotment cleared", dispatched: "Booking dispatched", confirmationSent: "Booking confirmation sent to", detailsSent: "Guest details sent to", vehicleSent: "Vehicle and driver details sent to", dispatchCancelled: "Dispatch cancelled", slipReceived: "Duty slip received", slipReceivedCancelled: "Duty slip received cancelled", supplierParts: "Vehicle and driver set for supplier", allotSupplier: "Supplier allotted:", detailsNeeded: "Vehicle and driver details are still needed", unconfirmed: "Booking unconfirmed", confirmed: "Booking confirmed", clonedFrom: "Created as a copy of booking", clonedTo: "Booking copied to", dutySlip: "Duty slip printed", placard: "Placard printed",
     },
   },
 
@@ -583,7 +586,7 @@ module.exports = {
   branch: {
     codeMinLength: 2,
     codeMaxLength: 3, // legacy form limit
-    maxLength: { name: 100, type: 50, code: 3, mobile: 20, email: 100, address: 500, gstNo: 15, panNo: 10 },
+    maxLength: { name: 100, type: 50, code: 3, mobile: 20, email: 100, address: 500, gstNo: 15, panNo: 10, msmeNo: 30 },
     /** GST / PAN attachments (stored on disk, only the generated file name is saved in the database). */
     upload: {
       dir: "uploads/branches", // relative to the backend folder

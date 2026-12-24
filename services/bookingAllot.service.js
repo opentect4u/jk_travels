@@ -67,7 +67,8 @@ async function allotOwn(req, id) {
     if (driverChanged) await Allot.setVehicleDriver(vehicle.id, driver.id, tx);
     await Allot.insertVehicleRow(b, { own: true, vehicleId: vehicle.id, vendorCarId: 0 }, tx);
     await Allot.insertDriverRow(b, { own: true, driverId: driver.id, vendorDriverId: 0, vehicleNo: vehicle.carNo, name: driver.name, phone: driver.phone, phone2: driver.phone2 }, tx);
-    await Booking.insertActivity(b.id, `${b.re ? A.reallotOwn : A.allotOwn} ${vehicle.carNo} - ${driver.name} (${driver.phone})${driverChanged ? `; ${driver.name} is now the regular driver of ${vehicle.carNo}` : ""}`.slice(0, 250), employeeOf(req), tx);
+    const driverOnly = req.body?.driverOnly === true && b.re;
+    await Booking.insertActivity(b.id, `${driverOnly ? A.changeDriver : b.re ? A.reallotOwn : A.allotOwn} ${vehicle.carNo} - ${driver.name} (${driver.phone})${driverChanged ? `; ${driver.name} is now the regular driver of ${vehicle.carNo}` : ""}`.slice(0, 250), employeeOf(req), tx);
   });
   return { id: b.id };
 }

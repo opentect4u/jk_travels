@@ -21,7 +21,7 @@ async function loadVisible(req) {
   return found;
 }
 /** Never send stored file names to the browser. */
-const publicView = ({ _gstFile, _panFile, ...rest }) => rest; // eslint-disable-line no-unused-vars
+const publicView = ({ _gstFile, _panFile, _msmeFile, ...rest }) => rest; // eslint-disable-line no-unused-vars
 
 /** GET /branches?page&pageSize&sort&dir&search */
 async function list(req, res) {
@@ -62,12 +62,12 @@ async function update(req, res) {
   ok(res, { id: existing.id });
 }
 
-/** GET /branches/:id/files/:kind  (kind = gst | pan) - the attachment, only for users who may see that branch. */
+/** GET /branches/:id/files/:kind  (kind = gst | pan | msme) - the attachment, only for users who may see that branch. */
 async function file(req, res) {
   const kind = req.params.kind;
-  if (kind !== "gst" && kind !== "pan") throw badRequest("VALIDATION_ERROR", "Unknown attachment.");
+  if (kind !== "gst" && kind !== "pan" && kind !== "msme") throw badRequest("VALIDATION_ERROR", "Unknown attachment.");
   const existing = await loadVisible(req);
-  const name = kind === "gst" ? existing._gstFile : existing._panFile;
+  const name = kind === "gst" ? existing._gstFile : kind === "pan" ? existing._panFile : existing._msmeFile;
   if (!name) throw new AppError(404, "NOT_FOUND", "No attachment saved.");
   res.type(contentTypeOf(name)).set("Content-Disposition", `inline; filename="${kind}-${existing.code}${name.slice(name.lastIndexOf("."))}"`);
   res.sendFile(fullPath(name), (err) => err && !res.headersSent && res.status(404).json({ success: false, error: { code: "NOT_FOUND", message: "The file is missing on the server." } }));

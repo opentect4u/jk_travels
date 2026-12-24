@@ -57,29 +57,30 @@ const findFull = async (id, scope, tx) =>
     `c.company_details_id AS id, c.company_type AS type, c.company_name AS name, c.company_code AS code, c.state_id AS "stateId", c.city_id AS "cityId",
      c.contact_no AS mobile, c.email, c.registered_address AS "registeredAddress", c.working_address AS "workingAddress",
      c.gst_no AS "gstNo", c.pan_no AS "panNo", (c.gst_attach <> '') AS "hasGstAttach", (c.pan_attach <> '') AS "hasPanAttach",
-     c.gst_attach AS "_gstFile", c.pan_attach AS "_panFile"`,
+     c.msme_no AS "msmeNo", (c.msme_attach <> '') AS "hasMsmeAttach",
+     c.gst_attach AS "_gstFile", c.pan_attach AS "_panFile", c.msme_attach AS "_msmeFile"`,
     FULL_TABLE, `c.company_details_id = $${scope.params.length + 1} AND ${scope.sql}`, "", [...scope.params, id], tx)).rows[0] || null;
 
 const codeTaken = async (code, exceptId = 0, tx) =>
   (await f_select("1", "public.md_company_details", "upper(company_code) = upper($1) AND company_details_id <> $2", "", [code, exceptId], tx)).rowCount > 0;
 
-const FIELD_COLUMNS = ["company_type", "company_name", "company_code", "state_id", "city_id", "contact_no", "email", "registered_address", "working_address", "gst_no", "pan_no"];
-const fieldValues = (b) => [b.type, b.name, b.code, b.stateId, b.cityId, b.mobile, b.email, b.registeredAddress, b.workingAddress, b.gstNo, b.panNo];
+const FIELD_COLUMNS = ["company_type", "company_name", "company_code", "state_id", "city_id", "contact_no", "email", "registered_address", "working_address", "gst_no", "pan_no", "msme_no"];
+const fieldValues = (b) => [b.type, b.name, b.code, b.stateId, b.cityId, b.mobile, b.email, b.registeredAddress, b.workingAddress, b.gstNo, b.panNo, b.msmeNo];
 
-/** Returns the new id. `files` = { gst, pan } stored file names ("" = none). */
+/** Returns the new id. `files` = { gst, pan, msme } stored file names ("" = none). */
 async function insert(b, files, tx) {
-  const cols = [...FIELD_COLUMNS, "gst_attach", "pan_attach", "sequence"];
+  const cols = [...FIELD_COLUMNS, "gst_attach", "pan_attach", "msme_attach", "sequence"];
   const r = await f_insert("public.md_company_details", `(${cols.join(", ")})`, `(${cols.map((_, i) => `$${i + 1}`).join(", ")})`, "", 0,
-    [...fieldValues(b), files.gst, files.pan, 0], tx,
+    [...fieldValues(b), files.gst, files.pan, files.msme, 0], tx,
     `INSERT INTO public.md_company_details (${cols.join(", ")}) VALUES (${cols.map((_, i) => `$${i + 1}`).join(", ")}) RETURNING company_details_id`);
   return r.rows[0].company_details_id;
 }
 
-/** `files` = { gst, pan }: undefined = keep the stored file, "" = remove it, a name = replace it. */
+/** `files` = { gst, pan, msme }: undefined = keep the stored file, "" = remove it, a name = replace it. */
 async function update(id, b, files, tx) {
   const sets = FIELD_COLUMNS.map((c, i) => `${c} = $${i + 1}`);
   const params = fieldValues(b);
-  for (const [col, v] of [["gst_attach", files.gst], ["pan_attach", files.pan]]) {
+  for (const [col, v] of [["gst_attach", files.gst], ["pan_attach", files.pan], ["msme_attach", files.msme]]) {
     if (v === undefined) continue;
     params.push(v);
     sets.push(`${col} = $${params.length}`);

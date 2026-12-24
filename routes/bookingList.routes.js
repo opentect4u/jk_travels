@@ -9,6 +9,7 @@ const requireScope = require("../middleware/requireScope");
 const PAGE = "upcoming-bookings";
 router.use(authenticate, requireScope);
 
+router.get("/guest-names", permit(PAGE, "view"), ctrl.guestNames);
 router.get("/form-options", permit(PAGE, "view"), ctrl.formOptions);
 router.get("/", permit(PAGE, "view"), ctrl.list);
 router.get("/export", permit(PAGE, "export"), ctrl.download); // before "/:id"

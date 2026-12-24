@@ -93,7 +93,9 @@ const list = async (scope, f, q, { soon, tz }, tx, opts = {}) => {
   const where = [scope.sql, `bd.start_date BETWEEN ${add(f.from)}::date AND ${add(f.to)}::date`];
   // f.statuses null = the "All" tab (every status); the Cancelled tab asks for status 8 itself, so only the other tabs hide cancel-flagged rows
   if (f.statuses) where.push(`bd.status = ANY(${add(f.statuses)}::text[])`);
-  if (f.statuses && !f.statuses.includes("8")) where.push(`COALESCE(bd.cancel, '0') = '0'`);
+  // only the Cancelled tab shows cancelled bookings; "All" (statuses null) shows every other status
+  if (!f.statuses) where.push(`bd.status <> '8'`);
+  if (!f.statuses || !f.statuses.includes("8")) where.push(`COALESCE(bd.cancel, '0') = '0'`);
   if (f.purchaseBillType) where.push(`bd.purchase_bill_type = ANY(${add([].concat(f.purchaseBillType))}::text[])`);
   if (f.carType) where.push(`bd.booking_car_type = ${add(f.carType)} AND bd.vendor_details_id > 0`); // a supplier's car: the supplier is known
   if (f.salesBillType) where.push(`bd.sales_bill_type = ANY(${add([].concat(f.salesBillType))}::text[])`);
@@ -155,6 +157,13 @@ const suppliers = async (scope, tx) =>
   (await f_select(`vendor_details_id AS id, btrim(vendor_name) AS label`, "public.md_vendor_details", `${scope.sql} AND status = '1'`, "ORDER BY lower(btrim(vendor_name))", scope.params, tx)).rows;
 const groups = async (scope, tx) =>
   (await f_select(`booking_group_details_id AS id, btrim(group_name) AS label, company_customer_division_details_id AS "divisionId"`, "public.td_booking_group_details", `${scope.sql} AND status = '1'`, "ORDER BY lower(btrim(group_name))", scope.params, tx)).rows;
+/** The guest names saved for a customer (optionally one division) in the branches the user may see: the Guest filter's list, each name once. */
+const guestNamesOf = async (scope, customerId, divisionId, tx) => {
+  const params = [...scope.params, customerId];
+  let where = `${scope.sql} AND status = '1' AND company_customer_details_id = $${params.length} AND btrim(name) <> ''`;
+  if (divisionId) { params.push(divisionId); where += ` AND company_customer_division_details_id = $${params.length}`; }
+  return (await f_select("DISTINCT btrim(name) AS label", "public.md_booking_passengers_master_details", where, "ORDER BY 1 LIMIT 3000", params, tx)).rows.map((r) => r.label);
+};
 const cities = async (tx) => (await f_select("city_id AS id, btrim(city) AS label", "public.md_city", "status = '1'", "ORDER BY lower(btrim(city))", [], tx)).rows;
 const vehicleTypes = async (tx) => (await f_select("vehicle_type_id AS id, btrim(vehicle_type) AS label", "public.md_vehicle_type", "status = '1'", "ORDER BY lower(btrim(vehicle_type))", [], tx)).rows;
 const labels = async (tx) =>
@@ -225,4 +234,4 @@ const markVehicleDetailsSent = (id, { bookedBy, guest, fingerprint }, tx) =>
      vd_guest_hash = CASE WHEN $2 THEN $3::text ELSE vd_guest_hash END`,
     "", "booking_details_id = $4", 1, [bookedBy, guest, fingerprint, id], tx);
 
-module.exports = { markVehicleDetailsSent, allotmentContacts, markDetailsSent, notifyFlags, markNotified, list, findOne, findForWrite, dispatchGate, suppliers, groups, cities, vehicleTypes, labels, deleteLabels, setRemarks, setBookingType, allotmentComplete, setStatus, markSlipReceived, markDispatchedAgain, cancel, guestsOf, deleteGuest, forClone, SORTABLE, SEARCHABLE };
+module.exports = { guestNamesOf, markVehicleDetailsSent, allotmentContacts, markDetailsSent, notifyFlags, markNotified, list, findOne, findForWrite, dispatchGate, suppliers, groups, cities, vehicleTypes, labels, deleteLabels, setRemarks, setBookingType, allotmentComplete, setStatus, markSlipReceived, markDispatchedAgain, cancel, guestsOf, deleteGuest, forClone, SORTABLE, SEARCHABLE };

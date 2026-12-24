@@ -75,7 +75,7 @@ function rowsOf(s) {
 }
 
 /** The words of the booking row (the invoice shows them as written here). */
-function detailOf(b) {
+function detailOf(b, remarks) {
   const guests = (b.guests ?? []).map((g) => [g.name, g.externalId ? `(ID : ${g.externalId})` : ""].filter(Boolean).join(" ")).filter(Boolean);
   // the invoice shows the FIRST guest; the user may pick another guest of the booking or type a name (guestOptions = all guests of the booking)
   const usage = `${b.usageHr || 0} Hours ${b.usageMin || 0} Min / ${Math.round((b.usageKm || 0) * 100) / 100} KMs`;
@@ -83,6 +83,7 @@ function detailOf(b) {
     bookingNo: b.bookingNo, guests: guests[0] ?? "—", guestOptions: guests,
     date: b.startDate === b.endDate ? showDate(b.startDate) : `${showDate(b.startDate)} to ${showDate(b.endDate)}`,
     vehicleNo: b.vehicleNo ?? "", vehicleType: b.billingVehicleType ?? b.usedVehicleType ?? "", dutyType: b.dutyType ?? "", city: b.city ?? "", usage,
+    ...(remarks ? { remarks } : {}), // what was written in the duty slip's Remarks when the duty was closed
   };
 }
 
@@ -94,7 +95,7 @@ async function blocksFor(bookings, tx) {
     if (!s) throw new AppError(409, "NO_DUTY_SLIP", `Booking ${b.bookingNo} has no closed duty slip.`);
     const rows = rowsOf(s);
     const sum = round2(rows.reduce((t, r) => t + r.sign * r.amount, 0));
-    return { id: b.id, salesId: s.salesId, bookingNo: b.bookingNo, detail: detailOf(b), rows, dutyTotal: s.totalValue, rowsTotal: sum, matchesDuty: Math.abs(sum - round2(s.totalValue)) < 0.5, taxable: true };
+    return { id: b.id, salesId: s.salesId, bookingNo: b.bookingNo, detail: detailOf(b, s.remarks), rows, dutyTotal: s.totalValue, rowsTotal: sum, matchesDuty: Math.abs(sum - round2(s.totalValue)) < 0.5, taxable: true };
   });
 }
 
@@ -106,7 +107,7 @@ async function options(req) {
   // the city filters offer only the cities saved on the division's addresses
   const divisionCities = divisions.length ? await Inv.divisionCities(divisions.map((d) => d.id)) : [];
   return {
-    billingFrom: C.billingFrom.map(({ value, label, code }) => ({ value, label, code })), divisions, cities, divisionCities, ...defaultFrame(), invoiceDate: today(), gstPresets: C.gstPresets.map(({ key, label, taxes }) => ({ key, label, taxes })),
+    billingFrom: C.billingFrom.map(({ value, label, code }) => ({ value, label, code })), divisions, cities, divisionCities, ...defaultFrame(), invoiceDate: today(), gstPresets: C.gstPresets.map(({ key, label, taxes }) => ({ key, label, taxes })), homeState: C.homeState,
     limits: { maxRows: C.maxRows, maxBookings: C.maxBookings, maxExtraRows: C.maxExtraRows, maxAmount: C.maxAmount, maxQty: C.maxQty, maxLength: C.maxLength },
   };
 }
@@ -175,6 +176,7 @@ async function chosen(req, f, rawIds, invoiceId) {
   return ids.map((id) => found.find((b) => b.id === id));
 }
 
+const { taxPlan } = require("../utils/invoiceTax");
 const UNREGISTERED = "Un-Registered";
 /** B2C bill-to defaults from the chosen bookings: the first guest of the first booking (name, phone) and that booking's reporting address; PAN / GSTIN empty = Un-Registered. */
 function guestDefaults(bookings) {
@@ -249,14 +251,23 @@ function readMeta(body) {
 }
 
 /** The lines of an invoice from what the user sent (`given` = per booking edits, `extras` = extra rows) and the totals; field errors are thrown. */
-function buildLines(blocks, given, extras) {
+/** The extra rows in the order they print: the user's rows, then the automatic taxes, then credit / debit notes and advances (which come after tax). */
+function orderExtras(extras, taxes) {
+  const last = new Set(["credit", "debit", "advance", "tds"]);
+  const mine = extras.filter((x) => x?.kind !== "tax"); // taxes are never typed: they come from the address
+  return [...mine.filter((x) => !last.has(x?.kind)), ...taxes.map(([description, percent]) => ({ kind: "tax", description, percent })), ...mine.filter((x) => last.has(x?.kind))];
+}
+
+/** `plan` = taxPlan(): without GST applicable nothing is taxable. */
+function buildLines(blocks, given, extrasIn, plan) {
+  const extras = orderExtras(extrasIn, plan.taxes);
   const lines = [];
   let position = 0;
   const lineErrors = {};
   blocks.forEach((block, bi) => {
     const sr = bi + 1;
     const sent = given.find((g) => posInt(g?.id) === block.id) ?? {};
-    const taxable = sent.taxable !== false;
+    const taxable = plan.applicable && sent.taxable !== false;
     const guestName = str(sent.guestName);
     if (guestName.length > C.maxLength.description) lineErrors[`guest.${block.id}`] = `At most ${C.maxLength.description} characters.`;
     block.rows.forEach((row) => {
@@ -282,7 +293,7 @@ function buildLines(blocks, given, extras) {
     const description = str(x.description);
     if (description.length > C.maxLength.description) lineErrors[k] = `At most ${C.maxLength.description} characters.`;
     if ((kind === "custom" || kind === "note") && !description) lineErrors[k] = "Enter a description.";
-    const l = { position: position++, sr: null, kind, line_key: "", booking_details_id: null, description, detail: null, rate: null, qty: null, unit: "", percent: null, amount: 0, taxable: kind === "custom" ? x.taxable !== false : true };
+    const l = { position: position++, sr: null, kind, line_key: "", booking_details_id: null, description, detail: null, rate: null, qty: null, unit: "", percent: null, amount: 0, taxable: kind === "custom" ? plan.applicable && x.taxable !== false : true };
     if (kind === "custom") { l.rate = number(x.rate, k, lineErrors); l.qty = number(x.qty, k, lineErrors, { max: C.maxQty, decimals: 3 }); l.amount = round2(l.rate * l.qty); }
     else if (kind === "tax") { l.percent = number(x.percent, k, lineErrors, { max: C.maxPercent, decimals: 3 }); l.description = description || "Tax"; }
     else if (kind !== "note") {
@@ -314,6 +325,13 @@ const extrasOf = (body) => {
   return extras;
 };
 
+/** A B2C invoice has no bill-to address; its taxes follow the address of the division (the one asked for, else the one in the booking's city, else the first). */
+async function guestTaxAddress(body, divisionId, cityId, tx) {
+  const addresses = await Inv.addressesOf(divisionId, tx);
+  const wanted = posInt(body.addressId) || 0;
+  return addresses.find((a) => a.id === wanted) ?? addresses.find((a) => a.cityId === cityId) ?? addresses[0] ?? null;
+}
+
 async function create(req) {
   const body = req.body ?? {};
   const f = readFilters(body);
@@ -332,10 +350,12 @@ async function create(req) {
     const blocks = await blocksFor(bookings, tx);
     const b2c = invoiceType === "B2C";
     const address = b2c ? null : await addressChoice(body, f.divisionId, tx);
+    const taxAddress = b2c ? await guestTaxAddress(body, f.divisionId, f.cityId, tx) : address;
+    const plan = taxPlan(taxAddress, C);
     const info = await Inv.customerOf(f.customerId, f.divisionId, tx);
     const party = b2c ? { name: guest.name, division: "", address: guest.address, phone: guest.phone, pan: guest.pan, gstin: guest.gstin }
       : { name: info.customer, division: info.division, address: address?.address ?? "", phone: info.customerPhone ?? info.divisionPhone ?? "", pan: address?.pan ?? "", gstin: address?.gstin ?? "" };
-    const priced = buildLines(blocks, given, extras);
+    const priced = buildLines(blocks, given, extras, plan);
     const T = priced.totals;
 
     // number
@@ -349,7 +369,7 @@ async function create(req) {
     const invoiceId = await Inv.insertInvoice({
       company_details_id: branchId, billing_from: f.billingFrom, financial_year: fy, invoice_seq: seq, invoice_no: invoiceNo, invoice_date: meta.invoiceDate, due_date: meta.dueDate || null, period_from: meta.periodFrom || null, period_to: meta.periodTo || null,
       po_number: meta.poNumber, notes: meta.notes, company_customer_details_id: f.customerId, company_customer_division_details_id: f.divisionId, city_id: f.cityId, company_customer_division_address_details_id: address?.id ?? 0,
-      bill_name: party.name, bill_division: party.division, bill_address: party.address, bill_phone: party.phone, bill_pan: party.pan, bill_gstin: party.gstin, invoice_type: invoiceType,
+      bill_name: party.name, bill_division: party.division, bill_address: party.address, bill_phone: party.phone, bill_pan: party.pan, bill_gstin: party.gstin, invoice_type: invoiceType, gst_applicable: plan.applicable,
       taxable_total: T.taxable, non_taxable_total: T.nonTaxable, discount_total: T.discount, surcharge_total: T.surcharge, tax_total: T.tax, note_total: T.notes, advance_total: T.advance, round_off: T.roundOff,
       invoice_total: T.invoiceTotal, payable_total: T.payable, create_by: employeeOf(req),
     }, tx);
@@ -410,7 +430,7 @@ async function editData(req, id) {
     else if (Math.abs(Number(l.amount)) !== row.amount) put({ amount: text(Math.abs(l.amount)) });
   }
   // the extra rows
-  const extras = saved.filter((l) => l.kind !== "booking" && l.kind !== "extra").map((l) => {
+  const extras = saved.filter((l) => l.kind !== "booking" && l.kind !== "extra" && l.kind !== "tax").map((l) => {
     const percentMode = (l.kind === "discount" || l.kind === "surcharge") && l.percent !== null;
     return {
       kind: l.kind, description: l.description ?? "", rate: text(l.rate), qty: text(l.qty), taxable: l.taxable !== false, mode: percentMode ? "percent" : "amount",
@@ -471,7 +491,8 @@ async function update(req, id) {
     }
     if (b2c) bill = { customerId: base.customerId, divisionId: base.divisionId, name: guest.name, division: "", phone: guest.phone };
     const address = b2c ? null : await addressChoice(body, bill.divisionId, tx);
-    const priced = buildLines(blocks, given, extras);
+    const plan = taxPlan(b2c ? await guestTaxAddress(body, bill.divisionId, base.cityId, tx) : address, C);
+    const priced = buildLines(blocks, given, extras, plan);
     const T = priced.totals;
 
     const removed = before.filter((x) => !ids.includes(x)), added = ids.filter((x) => !before.includes(x));
@@ -495,7 +516,7 @@ async function update(req, id) {
     const ok = await Inv.rewriteInvoice(id, {
       invoice_date: meta.invoiceDate, due_date: meta.dueDate || null, period_from: meta.periodFrom || null, period_to: meta.periodTo || null, po_number: meta.poNumber, notes: meta.notes,
       company_customer_details_id: bill.customerId, company_customer_division_details_id: bill.divisionId, city_id: billChanged && baseType === "B2B" && address?.cityId ? address.cityId : base.cityId, bill_name: bill.name, bill_division: bill.division, bill_phone: bill.phone,
-      company_customer_division_address_details_id: address?.id ?? 0, bill_address: b2c ? guest.address : address?.address ?? "", bill_pan: b2c ? guest.pan : address?.pan ?? "", bill_gstin: b2c ? guest.gstin : address?.gstin ?? "", invoice_type: invoiceType,
+      company_customer_division_address_details_id: address?.id ?? 0, bill_address: b2c ? guest.address : address?.address ?? "", bill_pan: b2c ? guest.pan : address?.pan ?? "", bill_gstin: b2c ? guest.gstin : address?.gstin ?? "", invoice_type: invoiceType, gst_applicable: plan.applicable,
       taxable_total: T.taxable, non_taxable_total: T.nonTaxable, discount_total: T.discount, surcharge_total: T.surcharge, tax_total: T.tax, note_total: T.notes, advance_total: T.advance, round_off: T.roundOff,
       invoice_total: T.invoiceTotal, payable_total: T.payable,
     }, employeeOf(req), tx);
@@ -516,8 +537,8 @@ async function update(req, id) {
 }
 
 /** GET /sales-invoices?stage=unpaid|paid|cancelled|all&...  the invoice list (a page + the totals of the whole filtered list). */
-async function list(req) {
-  const qy = req.query ?? {};
+/** The filters of the list screen, checked (shared by the list and its Excel download). */
+function listFilters(qy) {
   const stage = ["unpaid", "paid", "cancelled", "all"].includes(qy.stage) ? qy.stage : "unpaid";
   const f = { stage }, e = {};
   // the "All" list may be narrowed to one status
@@ -528,7 +549,11 @@ async function list(req) {
   for (const k of ["from", "to"]) { const v = str(qy[k]); if (v) { if (isRealDate(v)) f[k] = v; else e[k] = "Enter a valid date."; } }
   if (f.from && f.to && f.to < f.from) e.to = "The to date is before the from date.";
   if (Object.keys(e).length) throw fieldsError(e);
-  const q = parseListQuery(qy, { sortable: Inv.LIST_SORTABLE, defaultSort: "invoiceDate", defaultDir: "desc", searchable: Inv.LIST_SEARCHABLE });
+  return { f, stage, q: parseListQuery(qy, { sortable: Inv.LIST_SORTABLE, defaultSort: "invoiceDate", defaultDir: "desc", searchable: Inv.LIST_SEARCHABLE }) };
+}
+
+async function list(req) {
+  const { f, stage, q } = listFilters(req.query ?? {});
   const { rows, total, sums } = await Inv.listPage(scopeFilter(req, "i.company_details_id"), f, q);
   return { ...listResult(rows.map((r) => ({ ...r, billingLabel: billingOf(r.billingFrom)?.label ?? "" })), total, q), sums, stage };
 }
@@ -669,4 +694,79 @@ async function detach(req, id, attachmentId) {
   return { id: attachmentId };
 }
 
-module.exports = { list, cancel, view, activity, pdf, emailDefaults, email, editData, previewEdit, update, attachments, attach, attachmentFile, detach, options, divisionLists, search, preview, create, rowsOf, readFilters };
+// ---- dispatch / track ------------------------------------------------------------------------------------------------------------------
+const TODAY = today;
+const validDate = isRealDate;
+/** What may be recorded next, from the latest event. */
+const nextSteps = (events) => {
+  const last = events[events.length - 1]?.type;
+  if (!last || last === "RETURNED") return ["DISPATCH"];
+  if (last === "DELIVERED") return [];
+  return ["IN_TRANSIT", "DELIVERED", "RETURNED"];
+};
+
+/** GET /:id/track : the dispatch history, the current status and what can be recorded next. */
+async function track(req, id) {
+  const h = await Inv.headOf(id, invScope(req));
+  if (!h) throw notFound();
+  const events = await Inv.dispatchEvents(id);
+  return { invoiceNo: h.invoiceNo, invoiceDate: h.invoiceDate, live: h.status === "1", status: events[events.length - 1]?.type ?? "NOT_DISPATCHED", events, next: h.status === "1" ? nextSteps(events) : [], modes: C.dispatch.modes };
+}
+
+/** POST /:id/dispatch : the invoice has been sent to the customer (first time, or again after it came back). */
+async function dispatch(req, id) {
+  const L = C.dispatch.maxLength, b = req.body ?? {};
+  const e = {};
+  const date = str(b.date), mode = str(b.mode), courier = str(b.courier), trackingNo = str(b.trackingNo), person = str(b.person), remarks = str(b.remarks);
+  if (!validDate(date)) e.date = "Enter the dispatch date."; else if (date > TODAY()) e.date = "The dispatch date cannot be in the future.";
+  if (!C.dispatch.modes.includes(mode)) e.mode = "Choose how it was sent.";
+  if (mode === "Courier" || mode === "Speed post") { if (!courier && mode === "Courier") e.courier = "Enter the courier name."; if (!trackingNo) e.trackingNo = "Enter the tracking / docket number."; }
+  if (courier.length > L.courier) e.courier = `At most ${L.courier} characters.`;
+  if (trackingNo.length > L.tracking) e.trackingNo = `At most ${L.tracking} characters.`;
+  if (person.length > L.person) e.person = `At most ${L.person} characters.`;
+  if (remarks.length > L.remarks) e.remarks = `At most ${L.remarks} characters.`;
+  await withTransaction(async (tx) => {
+    const h = await Inv.headOf(id, invScope(req), tx, true);
+    if (!h) throw notFound();
+    if (h.status !== "1") throw new AppError(409, "INVOICE_CANCELLED", "A cancelled invoice cannot be dispatched.");
+    if (!e.date && date < h.invoiceDate) e.date = "The dispatch date cannot be before the invoice date.";
+    if (Object.keys(e).length) throw fieldsError(e);
+    if (!nextSteps(await Inv.dispatchEvents(id, tx)).includes("DISPATCH")) throw new AppError(409, "ALREADY_DISPATCHED", "This invoice is already dispatched. Use Track to record what happened to it.");
+    await Inv.insertDispatchEvent(id, { type: "DISPATCHED", date, mode, courier, trackingNo, person, remarks }, employeeOf(req), tx);
+    await Inv.addActivity(id, `${C.activity.dispatched}: ${mode}${courier ? ` ${courier}` : ""}${trackingNo ? `, ${trackingNo}` : ""}`, employeeOf(req), tx);
+  });
+  return { id };
+}
+
+/** POST /:id/track : record In transit / Delivered / Returned. */
+async function trackUpdate(req, id) {
+  const L = C.dispatch.maxLength, b = req.body ?? {};
+  const e = {};
+  const type = str(b.status), date = str(b.date), person = str(b.person), remarks = str(b.remarks);
+  if (!["IN_TRANSIT", "DELIVERED", "RETURNED"].includes(type)) e.status = "Choose the new status.";
+  if (!validDate(date)) e.date = "Enter the date."; else if (date > TODAY()) e.date = "The date cannot be in the future.";
+  if (person.length > L.person) e.person = `At most ${L.person} characters.`;
+  if (remarks.length > L.remarks) e.remarks = `At most ${L.remarks} characters.`;
+  if (type === "DELIVERED" && !person && !e.person) e.person = "Enter who received it.";
+  await withTransaction(async (tx) => {
+    const h = await Inv.headOf(id, invScope(req), tx, true);
+    if (!h) throw notFound();
+    if (h.status !== "1") throw new AppError(409, "INVOICE_CANCELLED", "A cancelled invoice cannot be tracked.");
+    const events = await Inv.dispatchEvents(id, tx);
+    const last = events[events.length - 1];
+    if (!e.date && last && date < last.date) e.date = "The date cannot be before the previous update.";
+    if (Object.keys(e).length) throw fieldsError(e);
+    if (!nextSteps(events).includes(type)) throw new AppError(409, "BAD_STATUS", last ? "That update is not possible after the current status." : "Dispatch the invoice first.");
+    await Inv.insertDispatchEvent(id, { type, date, person, remarks }, employeeOf(req), tx);
+    await Inv.addActivity(id, `${C.activity.tracked} ${{ IN_TRANSIT: "in transit", DELIVERED: "delivered", RETURNED: "returned" }[type]}`, employeeOf(req), tx);
+  });
+  return { id };
+}
+
+/** GET /sales-invoices/export : the whole filtered list as an Excel file. */
+async function exportExcel(req) {
+  const { f, q } = listFilters(req.query ?? {});
+  return require("./salesInvoiceExport.service").build(req, f, q);
+}
+
+module.exports = { exportExcel, track, dispatch, trackUpdate, list, cancel, view, activity, pdf, emailDefaults, email, editData, previewEdit, update, attachments, attach, attachmentFile, detach, options, divisionLists, search, preview, create, rowsOf, readFilters };

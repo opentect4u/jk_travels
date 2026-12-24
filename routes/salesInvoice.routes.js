@@ -11,11 +11,15 @@ const PAGE = "sales-invoices";
 router.use(authenticate, requireScope);
 
 router.get("/", permit(PAGE, "view"), ctrl.list);
+router.get("/export", permit(PAGE, "view"), ctrl.exportList); // before "/:id"
 router.get("/options", permit(PAGE, "view"), ctrl.options);
 router.get("/division/:id", permit(PAGE, "view"), ctrl.division);
 router.get("/search", permit(PAGE, "view"), ctrl.search);
 router.get("/:id", permit(PAGE, "view"), ctrl.view);
 router.get("/:id/activity", permit(PAGE, "view"), ctrl.activity);
+router.get("/:id/track", permit(PAGE, "view"), ctrl.track);
+router.post("/:id/dispatch", csrfProtection, permit(PAGE, "dispatch"), ctrl.dispatch);
+router.post("/:id/track", csrfProtection, permit(PAGE, "dispatch"), ctrl.trackUpdate);
 router.get("/:id/pdf", permit(PAGE, "view"), ctrl.pdf);
 router.get("/:id/email", permit(PAGE, "email"), ctrl.emailDefaults);
 router.post("/:id/email", csrfProtection, permit(PAGE, "email"), ctrl.email);

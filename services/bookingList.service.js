@@ -71,6 +71,13 @@ async function listWith(req, query, fixed = {}, sort = { sort: "garage", dir: "a
   return { ...listResult(rows, total, q), from: f.from, to: f.to };
 }
 
+/** GET /guest-names?customerId=n[&divisionId=n] : the guests of one customer, for the Guest filter. */
+async function guestNames(req) {
+  const customerId = posInt(req.query.customerId);
+  if (!customerId) return [];
+  return List.guestNamesOf(scopeFilter(req, "company_details_id"), customerId, posInt(req.query.divisionId) || 0);
+}
+
 /** Dropdown data of the filter bar and the dialogs, plus the colour-code settings the screen explains in its legend. */
 async function formOptions(req) {
   const [divisions, suppliers, groups, cities, vehicleTypes, labels] = await Promise.all([
@@ -447,4 +454,4 @@ async function printed(req, id, kind) {
   return { id: b.id };
 }
 
-module.exports = { scopeOf: bookingScope, listWith, download, list, formOptions, view, setLabels, setRemarks, cancel, dispatch, undispatch, slipReceived, setConfirmed, addGuest, guestSuggestions, removeGuest, clone, printed, confirmationOptions, sendConfirmation, detailsOptions, sendDetails };
+module.exports = { guestNames, scopeOf: bookingScope, listWith, download, list, formOptions, view, setLabels, setRemarks, cancel, dispatch, undispatch, slipReceived, setConfirmed, addGuest, guestSuggestions, removeGuest, clone, printed, confirmationOptions, sendConfirmation, detailsOptions, sendDetails };

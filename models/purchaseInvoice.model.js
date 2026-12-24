@@ -201,7 +201,7 @@ const cancel = async (id, scope, employeeId, unbilledType, billedType, tx) => {
 const invoiceById = async (id, scope, tx) => {
   const n = scope.params.length;
   const head = (await f_select(
-    `i.purchase_invoice_id AS id, i.invoice_no AS "invoiceNo", i.status, to_char(i.invoice_date, 'YYYY-MM-DD') AS "invoiceDate", NULLIF(btrim(i.supplier_invoice_no), '') AS "supplierInvoiceNo",
+    `i.purchase_invoice_id AS id, i.vendor_details_id AS "supplierId", i.invoice_no AS "invoiceNo", i.status, to_char(i.invoice_date, 'YYYY-MM-DD') AS "invoiceDate", NULLIF(btrim(i.supplier_invoice_no), '') AS "supplierInvoiceNo",
      to_char(i.supplier_invoice_date, 'YYYY-MM-DD') AS "supplierInvoiceDate", i.bill_name AS "billName", i.bill_address AS "billAddress", i.bill_gstin AS "billGstin", i.bill_pan AS "billPan", btrim(st.state_name) AS "billState",
      i.state_code AS "stateCode", NULLIF(btrim(v.contact_no1), '') AS "supplierPhone", i.gross_total::float AS gross, i.discount_total::float AS discount, i.taxable_total::float AS taxable, (i.gst_applicable = '1') AS "gstApplicable",
      i.gst_per::float AS "gstPer", i.gst_total::float AS gst, i.round_off::float AS "roundOff", i.invoice_total::float AS total, (i.tds_applicable = '1') AS "tdsApplicable", i.tds_per::float AS "tdsPer",
@@ -227,4 +227,14 @@ const invoiceById = async (id, scope, tx) => {
   return { ...head, duties };
 };
 
-module.exports = { insertLine, linesOf, guestsOf, slips, listPage, cancel, invoiceById, LIST_SORTABLE, LIST_SEARCHABLE, eligible, suppliers, supplierById, citiesOf, addressOf, lastSequence, lockNumbers, supplierInvoiceUsed, insertInvoice, insertInvoiceBooking, markBilled, lockBookings, fileOf };
+const addActivity = (id, text, employeeId, tx) =>
+  f_insert(null, null, null, "", 0, [id, text, employeeId], tx, "INSERT INTO public.td_purchase_invoice_activity (purchase_invoice_id, activity, employee_details_id) VALUES ($1, $2, $3)");
+
+const activityOf = async (id, tx) =>
+  (await f_select(`a.activity, to_char(a.activity_at, 'YYYY-MM-DD HH24:MI') AS "at", e.name AS "by"`,
+    "public.td_purchase_invoice_activity a LEFT JOIN public.md_employee_details e ON e.employee_details_id = a.employee_details_id", "a.purchase_invoice_id = $1", "ORDER BY a.activity_at DESC, a.purchase_invoice_activity_id DESC", [id], tx)).rows;
+
+const supplierEmail = async (supplierId, tx) =>
+  (await f_select("NULLIF(btrim(email), '') AS email", "public.md_vendor_details", "vendor_details_id = $1", "", [supplierId], tx)).rows[0]?.email ?? null;
+
+module.exports = { addActivity, activityOf, supplierEmail, insertLine, linesOf, guestsOf, slips, listPage, cancel, invoiceById, LIST_SORTABLE, LIST_SEARCHABLE, eligible, suppliers, supplierById, citiesOf, addressOf, lastSequence, lockNumbers, supplierInvoiceUsed, insertInvoice, insertInvoiceBooking, markBilled, lockBookings, fileOf };

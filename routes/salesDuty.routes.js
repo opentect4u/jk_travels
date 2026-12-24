@@ -11,6 +11,7 @@ const PAGE = "sales-duty-slips";
 router.use(authenticate, requireScope);
 
 router.get("/options", permit(PAGE, "view"), ctrl.options);
+router.get("/guest-names", permit(PAGE, "view"), ctrl.guestNames);
 router.get("/", permit(PAGE, "view"), ctrl.list);
 router.get("/:id", permit(PAGE, "view"), ctrl.view);
 router.get("/:id/files", permit(PAGE, "view"), ctrl.files);

@@ -24,7 +24,7 @@ async function list(req) {
   const by = new Map((await Close.usageOf(page.rows.map((r) => r.id))).map((u) => [u.id, u]));
   const rows = page.rows.map((r) => {
     const u = by.get(r.id);
-    return { ...r, usage: { days: u?.usageDay ?? 0, hr: u?.hr ?? 0, min: u?.min ?? 0, km: u?.km ?? 0, pv: u?.pv ?? 0, sv: u?.sv ?? 0, saved: u?.saved ?? false, billType: u?.billType ?? "", hasSlip: u?.hasSlip ?? false, hasFiles: u?.hasFiles ?? false } };
+    return { ...r, usage: { days: u?.usageDay ?? 0, hr: u?.hr ?? 0, min: u?.min ?? 0, km: u?.km ?? 0, pv: u?.pv ?? 0, sv: u?.sv ?? 0, saved: u?.saved ?? false, billType: u?.billType ?? "", hasSlip: u?.hasSlip ?? false, hasFiles: u?.hasFiles ?? false, startAt: u?.slipStartDate ? `${u.slipStartDate} ${u.slipStartTime ?? ""}`.trim() : null, endAt: u?.slipEndDate ? `${u.slipEndDate} ${u.slipEndTime ?? ""}`.trim() : null } };
   });
   return { ...page, rows };
 }

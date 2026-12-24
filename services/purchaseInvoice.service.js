@@ -19,6 +19,9 @@ const { scopeFilter } = require("../utils/scope");
 const { parseListQuery, listResult } = require("../utils/listQuery");
 const { priceLines, invoiceNumber, round2 } = require("../utils/purchaseInvoiceCalc");
 const { financialYear } = require("../utils/invoiceCalc");
+const Notify = require("./notify.service");
+const { purchaseInvoicePdf } = require("./purchaseInvoicePdf.service");
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 const C = config.purchaseInvoices;
 const D = config.purchaseDuties;
@@ -294,6 +297,7 @@ async function create(req) {
       const done = await Inv.markBilled(ids, invoiceId, D.billedBillType, D.unbilledBillType, tx);
       if (done !== ids.length) throw new AppError(409, "NOT_BILLABLE", "Some of the ticked duties were just billed. Search again.");
       for (const b of bookings) await Booking.insertActivity(b.id, `${C.activity.created}: ${invoiceNo}`, employeeOf(req), tx);
+      await Inv.addActivity(invoiceId, C.activity.created, employeeOf(req), tx);
       return { id: invoiceId, invoiceNo, total: T.invoiceTotal, payable: T.payable, tds: T.tds, bookings: bookings.length };
     });
   } catch (err) { await dropUpload(req); throw err; }
@@ -324,6 +328,7 @@ async function cancel(req, id) {
     const r = await Inv.cancel(id, invScope(req), employeeOf(req), D.unbilledBillType, D.billedBillType, tx);
     if (!r) return null;
     for (const bid of r.bookingIds) await Booking.insertActivity(bid, `${C.activity.cancelled}: ${r.invoiceNo}`, employeeOf(req), tx);
+    await Inv.addActivity(id, C.activity.cancelled, employeeOf(req), tx);
     return r;
   });
   if (!done) throw new AppError(409, "NOT_CANCELLABLE", "This invoice was not found, is already cancelled, or is settled (a settled invoice cannot be cancelled).");
@@ -386,7 +391,7 @@ function fromHeader(inv) {
 }
 
 /** GET /purchase-invoices/:id : a saved invoice for the view / print dialog. */
-async function view(req, id) {
+async function view(req, id, { quiet = false } = {}) {
   const inv = await Inv.invoiceById(id, invScope(req));
   if (!inv) throw new AppError(404, "NOT_FOUND", "Invoice not found.");
   const lines = await Inv.linesOf(id);
@@ -395,6 +400,7 @@ async function view(req, id) {
   const minutes = rows.reduce((t, r) => t + r.usageHr * 60 + r.usageMin, 0);
   const totals = { hr: Math.floor(minutes / 60), min: minutes % 60, km: round2(rows.reduce((t, r) => t + r.usageKm, 0)), price: sum("price"), exHr: sum("exHr"), exKm: sum("exKm"), toll: sum("toll"), parking: sum("parking"), driverAllowance: sum("driverAllowance"), others: sum("others"), subtotal: sum("subtotal") };
   const jk = config.salesInvoices.billingFrom[0].company; // the company the invoice is addressed to ("To")
+  if (!quiet) await Inv.addActivity(id, C.activity.viewed, employeeOf(req));
   return {
     id: inv.id, invoiceNo: inv.invoiceNo, status: inv.status, invoiceDate: inv.invoiceDate, supplierInvoiceNo: inv.supplierInvoiceNo, supplierInvoiceDate: inv.supplierInvoiceDate, cancelledAt: inv.cancelledAt, hasFile: inv.hasFile, notes: inv.notes ?? "",
     to: { name: C.printCompanyName, address: jk.address, phones: jk.phones, gstin: jk.gstin, pan: jk.pan, state: C.homeStateName, stateCode: C.homeStateCode },
@@ -410,4 +416,60 @@ async function fileOf(req, id) {
   return { name: r.file, label: `Supplier invoice ${r.invoiceNo}` };
 }
 
-module.exports = { options, cities, search, preview, create, fileOf, list, view, cancel };
+/** The saved invoice head (404 when it is not the caller's). */
+async function load(req, id) {
+  const inv = await Inv.invoiceById(id, invScope(req));
+  if (!inv) throw new AppError(404, "NOT_FOUND", "Invoice not found.");
+  return inv;
+}
+
+/** GET /:id/activity : what happened to the invoice. */
+async function activity(req, id) {
+  const inv = await load(req, id);
+  return { invoiceNo: inv.invoiceNo, rows: await Inv.activityOf(id) };
+}
+
+/** GET /:id/pdf : the invoice as a PDF file. */
+async function pdf(req, id) {
+  const v = await view(req, id, { quiet: true });
+  const buffer = await purchaseInvoicePdf(v);
+  await Inv.addActivity(id, C.activity.downloaded, employeeOf(req));
+  return { buffer, name: `${v.invoiceNo}.pdf` };
+}
+
+/** GET /:id/email : who to send it to (the supplier's saved email) and the starting text. */
+async function emailDefaults(req, id) {
+  const inv = await load(req, id);
+  if (inv.status !== "1") throw new AppError(409, "NOT_EMAILABLE", "A cancelled invoice cannot be emailed.");
+  const known = await Inv.supplierEmail(inv.supplierId);
+  const co = C.printCompanyName;
+  return {
+    invoiceNo: inv.invoiceNo, to: known ? [known.toLowerCase()] : [], subject: `Purchase invoice ${inv.invoiceNo} - ${co}`,
+    message: `Dear ${inv.billName},\n\nPlease find our purchase invoice ${inv.invoiceNo} dated ${showDate(inv.invoiceDate)} attached.\n\nRegards,\n${co}`,
+    limits: C.email,
+  };
+}
+
+/** POST /:id/email {to, subject, message}: the PDF goes to the addresses (SIMULATED until an email service is connected: see notify.service.js). */
+async function email(req, id) {
+  const b = req.body ?? {};
+  const inv = await load(req, id);
+  if (inv.status !== "1") throw new AppError(409, "NOT_EMAILABLE", "A cancelled invoice cannot be emailed.");
+  const e = {};
+  const raw = Array.isArray(b.to) ? b.to : str(b.to).split(/[,;\s]+/);
+  const to = [...new Set(raw.map((x) => str(x).toLowerCase()).filter(Boolean))];
+  if (!to.length) e.to = "Enter at least one email address.";
+  else if (to.length > C.email.maxRecipients) e.to = `At most ${C.email.maxRecipients} addresses.`;
+  else { const bad = to.find((x) => !EMAIL.test(x)); if (bad) e.to = `"${bad}" is not a valid email address.`; }
+  const subject = str(b.subject), message = str(b.message);
+  if (!subject) e.subject = "Enter the subject."; else if (subject.length > C.email.maxSubject) e.subject = `At most ${C.email.maxSubject} characters.`;
+  if (message.length > C.email.maxMessage) e.message = `At most ${C.email.maxMessage} characters.`;
+  if (Object.keys(e).length) throw fieldsError(e);
+  const attachment = { filename: `${inv.invoiceNo}.pdf`, content: await purchaseInvoicePdf(await view(req, id, { quiet: true })) };
+  let simulated = false;
+  for (const addr of to) { const d = await Notify.deliver("email", addr, `${subject}\n\n${message}`, { attachments: [attachment] }); if (!d.ok) throw new AppError(502, "EMAIL_FAILED", `The email to ${addr} could not be sent.`); simulated = simulated || d.simulated; }
+  await Inv.addActivity(id, simulated ? `Invoice email recorded, NOT sent (no email service connected yet): ${to.join(", ")}` : `${C.activity.emailed} ${to.join(", ")}`, employeeOf(req));
+  return { sent: to.length, simulated };
+}
+
+module.exports = { activity, pdf, emailDefaults, email, options, cities, search, preview, create, fileOf, list, view, cancel };
